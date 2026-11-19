@@ -6,7 +6,6 @@ import {
   signUpWithPassword,
   type AuthResult,
 } from "@/lib/auth/marketplace-auth";
-import { logAuth } from "@/lib/auth/auth-logger";
 import { saveInquiryClientProfile } from "@/lib/profiles/profile-service";
 import {
   readPendingInquirySignup,
@@ -19,11 +18,7 @@ import {
   type QuickAccountSource,
 } from "@/lib/inquiry/inquiry-session-flags";
 import type { AuthSession } from "@/types/auth";
-import {
-  AUTH_SITE_ORIGIN_ERROR,
-  getAuthCallbackUrl,
-} from "@/lib/auth/site-origin";
-import { buildCompleteAccountNextPath } from "@/lib/auth/account-setup";
+import { getAuthCallbackUrl } from "@/lib/auth/site-origin";
 
 export type QuickClientAuthResult =
   | { ok: true; session: AuthSession; mode: "session" }
@@ -48,6 +43,17 @@ function firstNameFromEmail(email: string): string {
   return local.replace(/[._+-]+/g, " ").slice(0, 40) || "there";
 }
 
+/** Password the person never sees. They choose a real one after the inquiry sends. */
+function ephemeralClientPassword(): string {
+  const randomPart =
+    typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 10)
+      : Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) =>
+          b.toString(16).padStart(2, "0")
+        ).join("");
+  return `Smoac-${randomPart}!aA1`;
+}
+
 function mapPasswordSignupResult(
   result: AuthResult & { userId?: string },
   email: string,
@@ -59,7 +65,7 @@ function mapPasswordSignupResult(
   if (result.ok === "confirm_email") {
     return { ok: "email_sent", email };
   }
-  if (/already/i.test(result.message)) {
+  if (/already registered|already exists|already been registered/i.test(result.message)) {
     return { ok: false, message: alreadyMsg, code: "existing_account" };
   }
   return { ok: false, message: result.message };
@@ -98,6 +104,11 @@ async function startQuickClientAccountWithPassword(params: {
   returnPath: string;
   accountSource: QuickAccountSource;
   resumeQuery: "inquiry" | "save" | "account";
+  /**
+   * "pending" when the password was generated so the inquiry can send
+   * without waiting on a sign-in email. The person sets their own next.
+   */
+  passwordSetupStatus?: "pending" | "complete";
 }): Promise<QuickClientAuthResult> {
   const alreadyMsg = existingAccountMessage(params.accountSource);
   const nextPath = params.returnPath.startsWith("/")
@@ -129,6 +140,7 @@ async function startQuickClientAccountWithPassword(params: {
     return mapped;
   }
 
+  const passwordSetupStatus = params.passwordSetupStatus ?? "complete";
   const supabase = getMarketplaceAuthClient();
   if (supabase) {
     const profile = await saveInquiryClientProfile(
@@ -138,11 +150,48 @@ async function startQuickClientAccountWithPassword(params: {
         email: params.email,
         firstName: params.firstName,
         accountSource: params.accountSource,
-        passwordSetupStatus: "complete",
+        passwordSetupStatus,
       }
     );
     if (!profile.ok) {
       return { ok: false, message: profile.message };
+    }
+
+    if (passwordSetupStatus === "pending") {
+      /* Minimal signup marks the generated password complete. This person
+         still needs to choose one. A bookkeeping failure must not discard
+         the session — retrying would then look like an existing account. */
+      try {
+        await supabase.auth.updateUser({
+          data: { password_setup_status: "pending" },
+        });
+        await supabase
+          .from("profiles")
+          .update({ password_setup_status: "pending" })
+          .eq("user_id", mapped.session.userId);
+
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const rebuilt = await buildAuthSessionFromSupabaseUser(supabase, user);
+          if (rebuilt && rebuilt.role === "client") {
+            return {
+              ok: true,
+              session: { ...rebuilt, passwordSetupStatus: "pending" },
+              mode: "session",
+            };
+          }
+        }
+      } catch {
+        /* Session already exists. Send the inquiry. */
+      }
+
+      return {
+        ok: true,
+        session: { ...mapped.session, passwordSetupStatus: "pending" },
+        mode: "session",
+      };
     }
   }
 
@@ -151,8 +200,10 @@ async function startQuickClientAccountWithPassword(params: {
 
 /**
  * Shared low-friction client signup for inquiry + save flows.
- * Password signup (save / account menu) creates the client immediately.
- * Inquiry still prefers magic link / OTP, with an ephemeral password fallback.
+ * A chosen password (save / account menu) creates the client immediately.
+ * Inquiry has no password yet. Sign-up still creates the session directly:
+ * magic-link mail fails after Auth has already created the user, and the
+ * old fallback then told every new address they already had an account.
  */
 export async function startQuickClientAccount(params: {
   firstName?: string;
@@ -167,7 +218,6 @@ export async function startQuickClientAccount(params: {
   const password = params.password?.trim() ?? "";
   const firstName =
     params.firstName?.trim() || (password ? firstNameFromEmail(email) : "");
-  const alreadyMsg = existingAccountMessage(params.accountSource);
 
   if (!password && !firstName) {
     return { ok: false, message: "Enter your first name." };
@@ -189,119 +239,15 @@ export async function startQuickClientAccount(params: {
     resumeQuery: params.resumeQuery,
   });
 
-  if (password) {
-    return startQuickClientAccountWithPassword({
-      firstName,
-      email,
-      password,
-      returnPath: params.returnPath,
-      accountSource: params.accountSource,
-      resumeQuery: params.resumeQuery,
-    });
-  }
-
-  if (!isMarketplaceSupabaseActive()) {
-    if (process.env.NODE_ENV === "production") {
-      return {
-        ok: false,
-        message:
-          "Sign-up is not available in this build. Configure Supabase and rebuild.",
-      };
-    }
-
-    const result = await signUpWithPassword("client", email, `Smoac!${Date.now()}x9`, {
-      firstName,
-    });
-    if (result.ok === true) {
-      return { ok: true, session: result.session, mode: "session" };
-    }
-    if (result.ok === "confirm_email") {
-      return { ok: "email_sent", email };
-    }
-    if (/already/i.test(result.message)) {
-      return { ok: false, message: alreadyMsg, code: "existing_account" };
-    }
-    return { ok: false, message: result.message };
-  }
-
-  const supabase = getMarketplaceAuthClient();
-  if (!supabase) {
-    return { ok: false, message: "Authentication is not available." };
-  }
-
-  const nextPath = buildCompleteAccountNextPath(params.resumeQuery);
-  const redirectTo = getAuthCallbackUrl(nextPath);
-  if (!redirectTo) {
-    return { ok: false, message: AUTH_SITE_ORIGIN_ERROR };
-  }
-
-  logAuth("quick_otp.start", {
+  return startQuickClientAccountWithPassword({
+    firstName,
     email,
-    source: params.accountSource,
-    redirectTo,
+    password: password || ephemeralClientPassword(),
+    returnPath: params.returnPath,
+    accountSource: params.accountSource,
+    resumeQuery: params.resumeQuery,
+    passwordSetupStatus: password ? "complete" : "pending",
   });
-
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: {
-      emailRedirectTo: redirectTo,
-      data: {
-        role: "client",
-        first_name: firstName,
-        account_source: params.accountSource,
-        password_setup_status: "pending",
-      },
-      shouldCreateUser: true,
-    },
-  });
-
-  if (error) {
-    logAuth("quick_otp.failed", { message: error.message });
-
-    if (/otp|magic|email|disabled|not allowed/i.test(error.message)) {
-      /* randomUUID is unavailable in non-secure contexts (LAN HTTP) */
-      const randomPart =
-        typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID().slice(0, 10)
-          : Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) =>
-              b.toString(16).padStart(2, "0")
-            ).join("");
-      const generated = `Smoac-${randomPart}!aA1`;
-      const signup = await signUpWithPassword("client", email, generated, {
-        firstName,
-      });
-      if (signup.ok === true) {
-        const profile = await saveInquiryClientProfile(
-          supabase,
-          signup.session.userId,
-          {
-            email,
-            firstName,
-            accountSource: params.accountSource,
-          }
-        );
-        if (!profile.ok) {
-          return { ok: false, message: profile.message };
-        }
-        return { ok: true, session: signup.session, mode: "session" };
-      }
-      if (signup.ok === "confirm_email") {
-        return { ok: "email_sent", email };
-      }
-      if (/already/i.test(signup.message)) {
-        return { ok: false, message: alreadyMsg, code: "existing_account" };
-      }
-      return { ok: false, message: signup.message };
-    }
-
-    if (/already|registered|exists/i.test(error.message)) {
-      return { ok: false, message: alreadyMsg, code: "existing_account" };
-    }
-
-    return { ok: false, message: error.message };
-  }
-
-  return { ok: "email_sent", email };
 }
 
 export async function startInquiryQuickAccount(params: {

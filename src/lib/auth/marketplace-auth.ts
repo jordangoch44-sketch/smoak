@@ -762,6 +762,15 @@ export async function signUpWithPassword(
     return { ok: false, message: "Sign up failed — no user returned." };
   }
 
+  /* Confirm-email projects hide an existing account as a user with no identities. */
+  if (Array.isArray(user.identities) && user.identities.length === 0) {
+    logAuth("signup.existing_account", { email: trimmedEmail });
+    return {
+      ok: false,
+      message: "An account with this email already exists. Try signing in.",
+    };
+  }
+
   logAuth("signup.auth_user_created", { userId: user.id, email: trimmedEmail });
 
   /* Persist pending payload so confirm-email → first login can finish setup */
