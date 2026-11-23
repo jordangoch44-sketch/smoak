@@ -37,6 +37,7 @@ import {
   signInClientForInquiry,
 } from "@/lib/auth/inquiry-auth";
 import { setAuthSession } from "@/lib/auth-session-store";
+import { isConsultationRequestMessage } from "@/lib/consultation-request";
 import { trackInquiryEvent } from "@/lib/inquiry/inquiry-analytics";
 import {
   draftToSubmitInput,
@@ -135,7 +136,11 @@ function emptyDraft(
   profilePath: string
 ): PendingInquiryDraft {
   const existing = readPendingInquiryDraft();
-  if (existing && existing.specialistId === specialistId) {
+  if (
+    existing &&
+    existing.specialistId === specialistId &&
+    !isConsultationRequestMessage(existing.message)
+  ) {
     return {
       ...existing,
       inquiryAction: DEFAULT_INQUIRY_ACTION,
@@ -257,8 +262,21 @@ export function SpecialistInquirySheet({
   /* Persist outside render — localStorage can throw (quota / private mode). */
   useEffect(() => {
     if (!open || !syncedOpenKey) return;
+    const stored = readPendingInquiryDraft();
+    if (
+      stored &&
+      stored.specialistId === specialistId &&
+      isConsultationRequestMessage(stored.message) &&
+      !draft.message.trim() &&
+      draft.inquiryTopics.length === 0
+    ) {
+      if (stored.inquiryAction !== "book_consultation") {
+        clearPendingInquiryDraft();
+      }
+      return;
+    }
     writePendingInquiryDraft(draft);
-  }, [open, syncedOpenKey, draft]);
+  }, [open, syncedOpenKey, draft, specialistId]);
 
   useEffect(() => {
     document.body.classList.toggle("inquiry-sheet-open", open);

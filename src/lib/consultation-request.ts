@@ -21,6 +21,11 @@ export interface ConsultationRequestDetails {
 const REQUEST_MARKER =
   /^\[\[consultation-request\|(in_person|phone|zoom_facetime)\|(\d{4}-\d{2}-\d{2})\|(\d{2}:\d{2})\]\]\s*/;
 
+/** A saved booking should not reopen inside a normal inquiry. */
+export function isConsultationRequestMessage(message: string): boolean {
+  return message.includes("[[consultation-request|");
+}
+
 const DECISION_MARKER =
   /^\[\[consultation-decision\|(accepted|declined)\|([^\s\]]+)\]\]\s*/;
 

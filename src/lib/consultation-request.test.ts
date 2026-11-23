@@ -6,6 +6,7 @@ import {
   composeConsultationRequestBody,
   formatConsultationRequestSentence,
   isConsultationDecisionBody,
+  isConsultationRequestMessage,
   parseConsultationRequest,
   stripConsultationMarker,
 } from "@/lib/consultation-request";
@@ -31,6 +32,12 @@ describe("consultation requests", () => {
       }),
       /^Request an In-person consultation /
     );
+  });
+
+  it("recognizes a saved consultation so a normal inquiry can ignore it", () => {
+    const body = composeConsultationRequestBody(REQUEST);
+    assert.equal(isConsultationRequestMessage(body), true);
+    assert.equal(isConsultationRequestMessage("Can we train mornings?"), false);
   });
 
   it("keeps a machine marker the inbox can strip", () => {
