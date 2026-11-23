@@ -63,6 +63,8 @@ export interface QuickClientAccountSignupFieldsProps {
   onEmailChange: (value: string) => void;
   /** Inquiry sheet — paragraph above fields */
   supportText?: ReactNode;
+  /** Inquiry sheet — note under the email field */
+  privacyText?: string;
   ofAge: boolean;
   onOfAgeChange: (value: boolean) => void;
 }
@@ -75,6 +77,7 @@ export function QuickClientAccountSignupFields({
   onFirstNameChange,
   onEmailChange,
   supportText,
+  privacyText = "We share your email with the specialist so they can reply. You can finish your profile later.",
   ofAge,
   onOfAgeChange,
 }: QuickClientAccountSignupFieldsProps) {
@@ -110,10 +113,7 @@ export function QuickClientAccountSignupFields({
       {variant === "login-gate" ? (
         <p className={classes.helper}>You can complete your profile anytime.</p>
       ) : (
-        <p className={classes.privacy}>
-          We share your email with the specialist so they can reply. You can
-          finish your profile later.
-        </p>
+        <p className={classes.privacy}>{privacyText}</p>
       )}
       <LegalAgreementNotice
         className={variant === "inquiry-sheet" ? "auth-legal-notice--start" : undefined}

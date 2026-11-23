@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { formatIndexableProviderLocation } from "@/lib/seo/specialist-search-places";
 import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
-import { isLikelyVideoUrl } from "@/lib/media/video-file";
+import { SPECIALIST_SHARE_IMAGE } from "@/lib/seo/specialist-share-image";
 import { absoluteUrl } from "@/lib/seo/site-url";
-import { trainerProfilePath } from "@/lib/trainer-profile-path";
+import {
+  publicTrainerSlug,
+  trainerProfilePath,
+  type TrainerPublicIdentity,
+} from "@/lib/trainer-profile-path";
 import type { Trainer } from "@/types/trainer";
 
 function truncate(text: string, max: number): string {
@@ -12,27 +16,19 @@ function truncate(text: string, max: number): string {
   return `${trimmed.slice(0, max - 1).trimEnd()}…`;
 }
 
-function pickTrainerOgImage(trainer: Trainer): string | undefined {
-  const firstPin = trainer.pinnedPhotos?.[0]?.trim() ?? "";
-  const pinPoster = trainer.gallery?.find(
-    (item) => item.type === "video" && item.src.trim() === firstPin
-  )?.poster;
-  const candidates = [
-    trainer.heroImage,
-    trainer.image,
-    trainer.galleryImages?.[0],
-    pinPoster,
-    firstPin,
-  ];
-  for (const raw of candidates) {
-    const url = raw?.trim() ?? "";
-    if (!url || isLikelyVideoUrl(url)) continue;
-    if (/^(https?:\/\/|\/)/i.test(url)) return url;
-  }
-  return undefined;
+export function specialistShareImageUrl(
+  origin: string,
+  trainer: TrainerPublicIdentity
+): string {
+  const base = origin.replace(/\/$/, "");
+  const key = encodeURIComponent(publicTrainerSlug(trainer));
+  return `${base}/api/og/specialist/${key}?v=2`;
 }
 
-export function buildTrainerPageMetadata(trainer: Trainer): Metadata {
+export function buildTrainerPageMetadata(
+  trainer: Trainer,
+  shareImageUrl: string
+): Metadata {
   const profession =
     resolveTrainerProfessionCategory(trainer) ||
     trainer.profession?.trim() ||
@@ -54,7 +50,6 @@ export function buildTrainerPageMetadata(trainer: Trainer): Metadata {
     160
   );
   const canonical = absoluteUrl(trainerProfilePath(trainer));
-  const image = pickTrainerOgImage(trainer);
 
   return {
     title,
@@ -67,13 +62,20 @@ export function buildTrainerPageMetadata(trainer: Trainer): Metadata {
       url: canonical,
       type: "website",
       siteName: "SMOAC",
-      ...(image ? { images: [{ url: image, alt: trainer.name }] } : {}),
+      images: [
+        {
+          url: shareImageUrl,
+          width: SPECIALIST_SHARE_IMAGE.width,
+          height: SPECIALIST_SHARE_IMAGE.height,
+          alt: `${trainer.name} on SMOAC`,
+        },
+      ],
     },
     twitter: {
-      card: image ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title: trainer.name,
       description,
-      ...(image ? { images: [image] } : {}),
+      images: [shareImageUrl],
     },
   };
 }

@@ -164,7 +164,10 @@ export function useSpecialistReviews(
     sort,
     setSort,
     ownReview,
-    canLeaveReview: Boolean(isReady && isClient && !ownReview),
+    /** Anyone who has not already reviewed, including signed-out visitors. */
+    canLeaveReview: Boolean(
+      isReady && !ownReview && (session?.role !== "client" || totalLoaded)
+    ),
     refresh,
     applySubmittedReview,
   };

@@ -38,7 +38,6 @@ import { getSpecialistSubscriptionForSession } from "@/lib/specialist-dashboard-
 import { isSpecialistPremium } from "@/lib/specialist-premium";
 import {
   loadSpecialistInquiryLeads,
-  markAllSpecialistInquiriesRead,
   markSpecialistInquiryRead,
 } from "@/lib/inquiry/inquiry-inbox";
 import {
@@ -51,7 +50,6 @@ import {
   isInquiryFlaggedUnread,
   unflagInquiryUnread,
 } from "@/lib/inquiry/inquiry-unread-flag-store";
-import { markAllSpecialistInquiryNotificationsRead } from "@/lib/inquiry/specialist-inquiry-notifications";
 import { ensureSpecialistWelcomeInquiry } from "@/lib/inquiry/specialist-welcome-inquiry";
 import type {
   SpecialistDashboardRanking,
@@ -228,18 +226,6 @@ export function useSpecialistDashboard() {
     );
   }
 
-  async function handleDismissInquiryNotifications() {
-    if (!trainerId) return;
-    const unreadIds = inquiryLeads
-      .filter((lead) => lead.unread)
-      .map((lead) => lead.id);
-    await markAllSpecialistInquiriesRead(trainerId, unreadIds);
-    markAllSpecialistInquiryNotificationsRead(trainerId);
-    setInquiryLeads((prev) =>
-      prev.map((item) => (item.unread ? { ...item, unread: false } : item))
-    );
-  }
-
   async function handleHideInquiry(conversationId: string) {
     if (!trainerId || !conversationId) return;
     unflagInquiryUnread(trainerId, conversationId);
@@ -388,15 +374,6 @@ export function useSpecialistDashboard() {
     afterLogoutNavigation("/profile");
   }
 
-  const unreadInquiryLeads = mergedLeads.filter((lead) => lead.unread);
-  const inquiryUnreadCount = unreadInquiryLeads.length;
-  const latestInquirySummary =
-    unreadInquiryLeads[0] != null
-      ? `${unreadInquiryLeads[0].name} · ${
-          unreadInquiryLeads[0].messagePreview || unreadInquiryLeads[0].intent
-        }`
-      : null;
-
   return {
     isReady,
     session,
@@ -419,11 +396,8 @@ export function useSpecialistDashboard() {
     isPremium,
     dashboardMode,
     firstName,
-    inquiryUnreadCount,
-    latestInquirySummary,
     handleSignOut,
     handleOpenInquiryLead,
-    handleDismissInquiryNotifications,
     handleHideInquiry,
     handleMarkInquiriesRead,
     handleMarkInquiriesUnread,

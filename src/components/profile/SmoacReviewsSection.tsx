@@ -9,7 +9,7 @@ import {
 } from "@/lib/reviews/specialist-review-types";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { cn, getInitials } from "@/lib/utils";
-import { WriteSpecialistReviewModal } from "./WriteSpecialistReviewModal";
+import { WriteSpecialistReviewForm } from "./WriteSpecialistReviewModal";
 import { ProfileGoogleReviewsLink } from "./ProfileGoogleReviewsLink";
 import type { Trainer } from "@/types";
 
@@ -23,8 +23,6 @@ interface SmoacReviewsSectionProps {
   onLoadMore: () => void;
   sort?: SpecialistReviewSort;
   onSortChange?: (sort: SpecialistReviewSort) => void;
-  reviewModalOpen: boolean;
-  onReviewModalOpenChange: (open: boolean) => void;
   onSubmitted: (review: SpecialistReview) => void;
   canLeaveReview?: boolean;
   scrollToOwnReview?: boolean;
@@ -160,34 +158,23 @@ export function SmoacReviewsSection({
   onLoadMore,
   sort = "newest",
   onSortChange,
-  reviewModalOpen,
-  onReviewModalOpenChange,
   onSubmitted,
   canLeaveReview = false,
   trainer,
 }: SmoacReviewsSectionProps) {
   const sortId = useId();
-  const firstName = specialistName.trim().split(/\s+/)[0] || specialistName;
+  const [holdComposer, setHoldComposer] = useState(false);
   const showSort = reviews.length > 0 && Boolean(onSortChange);
+  const showComposer = canLeaveReview || holdComposer;
 
   return (
-    <>
-      <section
-        id="smoac-reviews"
-        className="smoac-reviews-feed"
-        aria-label="SMOAC Reviews"
-      >
+    <section
+      id="smoac-reviews"
+      className="smoac-reviews-feed"
+      aria-label="SMOAC Reviews"
+    >
         {trainer ? (
           <ProfileGoogleReviewsLink trainer={trainer} variant="sheet" />
-        ) : null}
-
-        {canLeaveReview ? (
-          <FastActivateButton
-            className="smoac-leave-review-btn"
-            onActivate={() => onReviewModalOpenChange(true)}
-          >
-            Trained with {firstName}? Leave a review
-          </FastActivateButton>
         ) : null}
 
         {showSort ? (
@@ -216,6 +203,18 @@ export function SmoacReviewsSection({
           </div>
         ) : null}
 
+        {showComposer ? (
+          <WriteSpecialistReviewForm
+            specialistId={specialistId}
+            specialistName={specialistName}
+            onSubmitted={(review) => {
+              setHoldComposer(true);
+              onSubmitted(review);
+            }}
+            onDismiss={() => setHoldComposer(false)}
+          />
+        ) : null}
+
         {reviews.length > 0 ? (
           <ul className="smoac-reviews-feed__list">
             {reviews.map((review) => (
@@ -238,14 +237,5 @@ export function SmoacReviewsSection({
           </FastActivateButton>
         ) : null}
       </section>
-
-      <WriteSpecialistReviewModal
-        open={reviewModalOpen}
-        onClose={() => onReviewModalOpenChange(false)}
-        specialistId={specialistId}
-        specialistName={specialistName}
-        onSubmitted={onSubmitted}
-      />
-    </>
   );
 }

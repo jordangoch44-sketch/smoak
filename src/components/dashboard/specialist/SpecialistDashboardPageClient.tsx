@@ -21,7 +21,6 @@ import {
   SpecialistActivationBoard,
   SpecialistProfileStrengthCard,
 } from "@/components/dashboard/specialist/SpecialistActivationBoard";
-import { InquiryNotificationBanner } from "@/components/dashboard/specialist/InquiryNotificationBanner";
 import { ProTrialLastChanceBanner } from "@/components/dashboard/specialist/ProTrialLastChanceBanner";
 import { SpecialistDashboardProfilePreview } from "@/components/dashboard/specialist/SpecialistDashboardProfilePreview";
 import { SpecialistFirstTour } from "@/components/dashboard/specialist/SpecialistFirstTour";
@@ -206,11 +205,8 @@ export function SpecialistDashboardPageClient() {
     rankingRating,
     firstName,
     dashboardMode,
-    inquiryUnreadCount,
-    latestInquirySummary,
     handleSignOut,
     handleOpenInquiryLead,
-    handleDismissInquiryNotifications,
     handleHideInquiry,
     handleMarkInquiriesRead,
     handleMarkInquiriesUnread,
@@ -552,15 +548,6 @@ export function SpecialistDashboardPageClient() {
           : "overview"
         : "status";
 
-  function openProfileInquiries() {
-    const latest = data.newLeads.find((lead) => lead.unread);
-    if (latest) {
-      replaceConversationParam(latest.id);
-      return;
-    }
-    router.replace(SPECIALIST_DASHBOARD_INQUIRIES_HREF, { scroll: false });
-  }
-
   const inquiryPreviewProps = showsInquiries
     ? {
         inquiryLeads: data.newLeads,
@@ -701,29 +688,15 @@ export function SpecialistDashboardPageClient() {
     );
   }
 
-  const liveDot =
-    isLivePublished ? (
-      <span
-        className="dashboard-live-indicator"
-        title={
-          inquiryUnreadCount > 0
-            ? `${inquiryUnreadCount} new inquiry${inquiryUnreadCount === 1 ? "" : "s"}`
-            : "Live on Marketplace"
-        }
-        aria-label={
-          inquiryUnreadCount > 0
-            ? `Live on Marketplace, ${inquiryUnreadCount} inquiry${inquiryUnreadCount === 1 ? "" : "s"} to review`
-            : "Live on Marketplace"
-        }
-      >
-        <span className="dashboard-live-indicator__dot" aria-hidden />
-        {inquiryUnreadCount > 0 ? (
-          <span className="dashboard-live-indicator__alert" aria-hidden>
-            {inquiryUnreadCount > 9 ? "9+" : inquiryUnreadCount}
-          </span>
-        ) : null}
-      </span>
-    ) : null;
+  const liveDot = isLivePublished ? (
+    <span
+      className="dashboard-live-indicator"
+      title="Live on Marketplace"
+      aria-label="Live on Marketplace"
+    >
+      <span className="dashboard-live-indicator__dot" aria-hidden />
+    </span>
+  ) : null;
 
   const profilePlanLabel = onProTrial
     ? formatProTrialBadgeLabel(session.premiumTrialDaysRemaining)
@@ -851,19 +824,6 @@ export function SpecialistDashboardPageClient() {
           <ProTrialLastChanceBanner
             daysRemaining={session.premiumTrialDaysRemaining}
             onUpgrade={() => setUpgradeOpen(true)}
-          />
-        ) : null}
-
-        {showsInquiries &&
-        headerSurface !== "profile" &&
-        !showActivationBoard ? (
-          <InquiryNotificationBanner
-            unreadCount={inquiryUnreadCount}
-            latestSummary={latestInquirySummary}
-            onReview={openProfileInquiries}
-            onDismiss={() => {
-              void handleDismissInquiryNotifications();
-            }}
           />
         ) : null}
 

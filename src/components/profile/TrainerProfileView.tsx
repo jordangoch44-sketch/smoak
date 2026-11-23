@@ -60,8 +60,8 @@ export function TrainerProfileView({
 }) {
   const hydrated = useHydrated();
   const isSpecialistLive = variant === "specialist-live";
-  const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [sheetTab, setSheetTab] = useState<ProfileSheetTabId>("overview");
+  const [pendingReviewScroll, setPendingReviewScroll] = useState(false);
   const {
     aggregate,
     reviews: smoacReviews,
@@ -92,10 +92,10 @@ export function TrainerProfileView({
     if (!isLeaveReviewQuery(params.get("review"))) return;
 
     setSheetTab("reviews");
-    setReviewModalOpen(true);
+    setPendingReviewScroll(true);
 
     /* Strip after this effect commits. Clearing in the effect itself drops
-     * the query during React strict remount, so the popup never stays open. */
+     * the query during React strict remount, so the reviews tab never stays open. */
     const timeout = window.setTimeout(() => {
       try {
         const nextParams = new URLSearchParams(window.location.search);
@@ -112,6 +112,14 @@ export function TrainerProfileView({
 
     return () => window.clearTimeout(timeout);
   }, [hydrated, isSpecialistLive, trainer.id]);
+
+  useEffect(() => {
+    if (!pendingReviewScroll || sheetTab !== "reviews") return;
+    const node = document.getElementById("smoac-leave-review");
+    if (!node) return;
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+    setPendingReviewScroll(false);
+  }, [pendingReviewScroll, sheetTab, canLeaveReview]);
 
   return (
     <div
@@ -133,7 +141,7 @@ export function TrainerProfileView({
             ? undefined
             : () => {
                 setSheetTab("reviews");
-                setReviewModalOpen(true);
+                setPendingReviewScroll(true);
               }
         }
         onClaimFreeSession={
@@ -184,10 +192,8 @@ export function TrainerProfileView({
                 onLoadMore={() => void loadMore()}
                 sort={sort}
                 onSortChange={setSort}
-                reviewModalOpen={reviewModalOpen}
-                onReviewModalOpenChange={setReviewModalOpen}
                 onSubmitted={applySubmittedReview}
-                canLeaveReview={isSpecialistLive ? false : canLeaveReview}
+                canLeaveReview={canLeaveReview}
                 trainer={trainer}
               />
             }

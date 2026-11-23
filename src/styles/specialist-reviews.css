@@ -2,6 +2,7 @@
 
 .review-modal-root,
 .review-modal,
+.smoac-review-composer,
 .smoac-reviews {
   --aurora-lavender-rgb: var(--smoac-color-violet-rgb);
   --aurora-violet-rgb: var(--smoac-color-indigo-rgb);
@@ -200,6 +201,50 @@
 .review-modal__textarea:focus {
   border-color: rgba(var(--aurora-lavender-rgb), 0.55);
   box-shadow: 0 0 0 1px rgba(var(--aurora-lavender-rgb), 0.25);
+}
+
+.review-modal__textarea--rejected,
+.review-modal__textarea--rejected:focus {
+  border-color: #ff5a5a;
+  box-shadow: 0 0 0 1px rgba(255, 90, 90, 0.45);
+}
+
+.review-modal__textarea--shake,
+.review-modal__submit--shake {
+  animation: review-reject-shake 0.42s ease;
+}
+
+.smoac-review-composer .review-modal__submit--rejected {
+  border-color: rgba(255, 90, 90, 0.7);
+  background: linear-gradient(135deg, #c43b3b 0%, #9d2b2b 100%);
+  box-shadow: 0 0 18px rgba(255, 80, 80, 0.28);
+  color: #fff;
+}
+
+@keyframes review-reject-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-modal__textarea--shake,
+  .review-modal__submit--shake {
+    animation: none;
+  }
 }
 
 .review-modal__textarea::placeholder {
@@ -536,6 +581,48 @@ body.review-modal-open .profile-toolbar {
   font-size: 0.6875rem;
   line-height: 1.35;
   color: rgba(255, 255, 255, 0.42);
+}
+
+.smoac-review-composer {
+  scroll-margin-top: 5.5rem;
+  overflow: hidden;
+  border: 1px solid rgba(var(--aurora-lavender-rgb), 0.32);
+  border-radius: 1rem;
+  background:
+    linear-gradient(
+      165deg,
+      rgba(var(--aurora-lavender-rgb), 0.14) 0%,
+      transparent 42%
+    ),
+    rgba(45, 47, 54, 0.96);
+}
+
+.smoac-review-composer .review-modal__header {
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+.smoac-review-composer .review-modal__body {
+  overflow: visible;
+}
+
+.smoac-review-composer .review-modal__footer {
+  background: transparent;
+  border-top-color: rgba(255, 255, 255, 0.06);
+}
+
+.smoac-review-composer .review-modal__submit:disabled {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.38);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.smoac-review-composer .review-modal__submit--ready {
+  opacity: 1;
+  filter: none;
+  cursor: pointer;
 }
 
 .smoac-leave-review-btn {

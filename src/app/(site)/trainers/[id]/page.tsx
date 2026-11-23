@@ -9,7 +9,11 @@ import {
 import { loadSmoacReviewAggregatesForServer } from "@/lib/reviews/load-review-aggregates-server";
 import { serializeReviewAggregates } from "@/lib/reviews/specialist-review-types";
 import { getLiveTrainerCityRanking } from "@/lib/smoac-rankings";
-import { buildTrainerPageMetadata } from "@/lib/seo/trainer-metadata";
+import { publicOriginFromRequest } from "@/lib/seo/request-origin";
+import {
+  buildTrainerPageMetadata,
+  specialistShareImageUrl,
+} from "@/lib/seo/trainer-metadata";
 import { buildTrainerProfileJsonLd } from "@/lib/seo/trainer-json-ld";
 import {
   decodePublicTrainerKey,
@@ -40,7 +44,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     loadPublicTrainerByIdForServer(id),
   ]);
   if (!trainer) return { title: "Specialist Not Found" };
-  return buildTrainerPageMetadata(preferCanonicalTrainerSlug(trainer, catalog));
+  const published = preferCanonicalTrainerSlug(trainer, catalog);
+  const origin = await publicOriginFromRequest();
+  return buildTrainerPageMetadata(published, specialistShareImageUrl(origin, published));
 }
 
 export default async function TrainerProfilePage({ params }: PageProps) {

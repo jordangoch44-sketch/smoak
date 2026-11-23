@@ -250,27 +250,6 @@
   height: 0.72em;
 }
 
-.dashboard-live-indicator__alert {
-  position: absolute;
-  top: -0.42em;
-  right: -0.55em;
-  z-index: 2;
-  display: inline-flex;
-  min-width: 0.95em;
-  height: 0.95em;
-  align-items: center;
-  justify-content: center;
-  padding-inline: 0.18em;
-  border-radius: 999px;
-  background: #ff3b30;
-  box-shadow: 0 0 0 1.5px #0c0a12;
-  color: #fff;
-  font-size: 0.62em;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.03em;
-}
-
 .dashboard-live-indicator__dot {
   position: relative;
   display: block;
@@ -7606,73 +7585,6 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
   max-width: 100%;
 }
 
-/* Inquiry notify + portal inbox (email handoff) */
-
-.specialist-inquiry-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.15rem;
-  border-radius: 1rem;
-  border: 1px solid rgba(212, 175, 120, 0.35);
-  background:
-    linear-gradient(135deg, rgba(212, 175, 120, 0.16), rgba(255, 255, 255, 0.03));
-}
-
-.specialist-inquiry-banner__eyebrow {
-  margin: 0;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(248, 226, 186, 0.88);
-}
-
-.specialist-inquiry-banner__title {
-  margin: 0.35rem 0 0;
-  font-size: 1.05rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: rgba(255, 255, 255, 0.95);
-}
-
-.specialist-inquiry-banner__body {
-  margin: 0.4rem 0 0;
-  max-width: 40rem;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.specialist-inquiry-banner__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.specialist-inquiry-banner__primary,
-.specialist-inquiry-banner__secondary {
-  min-height: 2.25rem;
-  padding: 0 0.9rem;
-  border-radius: 9999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.specialist-inquiry-banner__primary {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.92);
-  color: #121212;
-}
-
-.specialist-inquiry-banner__secondary {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: transparent;
-  color: rgba(255, 255, 255, 0.78);
-}
-
 /* Finished-workout notice: one line, translucent red. */
 .workout-finished-banner {
   position: relative;
@@ -13762,7 +13674,6 @@ a.ig-profile-edit__row {
 .dashboard-page--specialist .dashboard-accordion,
 .dashboard-page--specialist .dashboard-glass-premium,
 .dashboard-page--specialist .specialist-pro-ghost__stage,
-.dashboard-page--specialist .specialist-inquiry-banner,
 .dashboard-page--specialist .specialist-last-chance-banner {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: var(--dash-smoac-fill);
@@ -13882,7 +13793,6 @@ a.ig-profile-edit__row {
 
 .dashboard-page--specialist .dashboard-primary-btn,
 .dashboard-page--specialist .specialist-dash-profile__editor-save,
-.dashboard-page--specialist .specialist-inquiry-banner__primary,
 .dashboard-page--specialist .specialist-last-chance-banner__primary {
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: var(--smoac-color);
@@ -13895,7 +13805,6 @@ a.ig-profile-edit__row {
 @media (hover: hover) {
   .dashboard-page--specialist .dashboard-primary-btn:hover,
   .dashboard-page--specialist .specialist-dash-profile__editor-save:hover,
-  .dashboard-page--specialist .specialist-inquiry-banner__primary:hover,
   .dashboard-page--specialist .specialist-last-chance-banner__primary:hover:not(:disabled) {
     background: var(--smoac-color);
     color: #fff;
@@ -13913,7 +13822,6 @@ a.ig-profile-edit__row {
 }
 
 .dashboard-page--specialist .dashboard-secondary-btn,
-.dashboard-page--specialist .specialist-inquiry-banner__secondary,
 .dashboard-page--specialist .specialist-dash-profile__editor-cancel {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
@@ -13945,7 +13853,6 @@ a.ig-profile-edit__row {
   box-shadow: var(--smoac-color-glow);
 }
 
-.dashboard-page--specialist .specialist-inquiry-banner__eyebrow,
 .dashboard-page--specialist .specialist-last-chance-banner__eyebrow {
   background-image: var(--smoac-color);
   -webkit-background-clip: text;

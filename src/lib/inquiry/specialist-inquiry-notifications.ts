@@ -93,15 +93,6 @@ export function markSpecialistInquiryNotificationRead(
   writeAll(all);
 }
 
-export function markAllSpecialistInquiryNotificationsRead(
-  specialistId: string
-): void {
-  const all = readAll().map((row) =>
-    row.specialistId === specialistId ? { ...row, read: true } : row
-  );
-  writeAll(all);
-}
-
 export function subscribeSpecialistInquiryNotifications(
   listener: () => void
 ): () => void {

@@ -3,7 +3,7 @@
 /**
  * Live SMOAC client reviews — Supabase `specialist_reviews` via `/api/reviews/submit`.
  *
- * Powers: `SmoacReviewsSection`, `WriteSpecialistReviewModal`, `useSpecialistReviews`.
+ * Powers: `SmoacReviewsSection`, `WriteSpecialistReviewForm`, `useSpecialistReviews`.
  *
  * Data: published rows only; submit enforces client role, one review per specialist,
  * platform-wide cooldown (see migration RPC).

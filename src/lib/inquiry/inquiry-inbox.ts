@@ -475,21 +475,6 @@ export async function markSpecialistInquiryRead(
   await markInquiryThreadRead(conversationId, "specialist");
 }
 
-/** Mark every unread client message for this specialist as read (banner dismiss). */
-export async function markAllSpecialistInquiriesRead(
-  specialistId: string,
-  conversationIds: readonly string[]
-): Promise<void> {
-  const ids = [...new Set(conversationIds.filter(Boolean))];
-  if (!specialistId || ids.length === 0) return;
-
-  await Promise.all(
-    ids.map((conversationId) =>
-      markSpecialistInquiryRead(specialistId, conversationId)
-    )
-  );
-}
-
 function decorateClientInquiryItems(
   clientUserId: string,
   items: ClientInquiryListItem[]
