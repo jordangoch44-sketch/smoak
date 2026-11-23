@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { persistInquiryReply } from "@/lib/inquiry/inquiry-persist";
 import { sendInquiryMessagePush } from "@/lib/push/inquiry-push";
+import { isConsultationDecisionBody } from "@/lib/consultation-request";
 import { validateThreadMessage } from "@/lib/inquiry/inquiry-message-body";
 import { resolveSpecialistUserId } from "@/lib/specialist-notify-email";
 import type { InquiryConversationRow, SubmitInquiryReplyResult } from "@/types/inquiry";
@@ -98,6 +99,19 @@ export async function POST(request: Request) {
       {
         ok: false,
         message: "You cannot reply to this conversation.",
+      } satisfies SubmitInquiryReplyResult,
+      { status: 403 }
+    );
+  }
+
+  if (
+    senderRole !== "specialist" &&
+    isConsultationDecisionBody(validation.message)
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Only the specialist can accept or decline this consultation.",
       } satisfies SubmitInquiryReplyResult,
       { status: 403 }
     );

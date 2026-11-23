@@ -37,6 +37,7 @@ interface ProfileSheetTabsProps {
   services?: ReactNode;
   results?: ReactNode;
   reviews?: ReactNode;
+  faqs?: ReactNode;
 }
 
 export function ProfileSheetTabs({
@@ -46,6 +47,7 @@ export function ProfileSheetTabs({
   services = null,
   results = null,
   reviews = null,
+  faqs = null,
 }: ProfileSheetTabsProps) {
   const baseId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -58,7 +60,7 @@ export function ProfileSheetTabs({
     services,
     results,
     reviews,
-    faqs: null,
+    faqs,
   };
 
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {

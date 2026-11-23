@@ -18,6 +18,7 @@ import {
 import { pushSpecialistInquiryNotification } from "@/lib/inquiry/specialist-inquiry-notifications";
 import {
   composeInquiryThreadBody,
+  displayInquiryMessageBody,
   validateThreadMessage,
 } from "@/lib/inquiry/inquiry-message-body";
 import {
@@ -43,11 +44,17 @@ function notifySpecialistPortal(input: {
   clientFirstName: string;
   inquiryAction: SubmitInquiryInput["inquiryAction"];
   inquiryTopics: string[];
+  message?: string;
 }): void {
   const action = labelForInquiryAction(input.inquiryAction);
   const topics = labelsForInquiryTopics(input.inquiryTopics);
+  const visible = input.message ? displayInquiryMessageBody(input.message) : "";
   const summary =
-    topics.length > 0 ? `${action} · ${topics.slice(0, 2).join(", ")}` : action;
+    input.inquiryAction === "book_consultation" && visible
+      ? visible
+      : topics.length > 0
+        ? `${action} · ${topics.slice(0, 2).join(", ")}`
+        : action;
 
   pushSpecialistInquiryNotification({
     specialistId: input.specialistId,
@@ -142,6 +149,7 @@ export async function submitSpecialistInquiry(
             clientFirstName: normalized.clientFirstName,
             inquiryAction: normalized.inquiryAction,
             inquiryTopics: normalized.inquiryTopics,
+            message: normalized.message,
           });
           trackInquiryEvent("inquiry_sent", {
             specialistId: normalized.specialistId,
@@ -194,6 +202,7 @@ export async function submitSpecialistInquiry(
       clientFirstName: normalized.clientFirstName,
       inquiryAction: normalized.inquiryAction,
       inquiryTopics: normalized.inquiryTopics,
+      message: normalized.message,
     });
 
     const origin = siteOrigin();

@@ -71,8 +71,10 @@ interface ProfileHeroProps {
   onEditProfilePhoto?: () => void;
   /** Public profile — claim CTA opens inquire */
   onClaimFreeSession?: () => void;
-  /** Opens the inquiry sheet. Book Consultation is visual until booking is wired. */
+  /** Opens the inquiry sheet. */
   onInquire: () => void;
+  /** Opens the consultation request. */
+  onBookConsultation?: () => void;
   onUpgrade?: () => void;
 }
 
@@ -88,6 +90,7 @@ export function ProfileHero({
   onEditProfilePhoto,
   onClaimFreeSession,
   onInquire,
+  onBookConsultation,
   onUpgrade,
 }: ProfileHeroProps) {
   const isSpecialistLive = variant === "specialist-live";
@@ -406,10 +409,13 @@ export function ProfileHero({
                   <SendIcon className="profile-hero__offer-icon" />
                   Inquire Now
                 </FastActivateButton>
-                <button type="button" className="smoac-control profile-hero__consult">
+                <FastActivateButton
+                  className="smoac-control profile-hero__consult"
+                  onActivate={onBookConsultation ?? (() => undefined)}
+                >
                   <CalendarIcon className="profile-hero__offer-icon" />
                   Book Consultation
-                </button>
+                </FastActivateButton>
               </div>
               {leaveReview ? (
                 <FastActivateButton

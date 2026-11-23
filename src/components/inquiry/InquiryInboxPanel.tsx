@@ -23,6 +23,8 @@ import {
 } from "@/lib/inquiry/inquiry-client-preview";
 import { isDemoInquiryConversationId } from "@/lib/inquiry/inquiry-paths";
 import { isPersistableInquiryId } from "@/lib/inquiry/inquiry-inbox-state";
+import { parseConsultationDecision } from "@/lib/consultation-request";
+import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import { submitInquiryReply } from "@/lib/inquiry/inquiry-submit";
 import { lockOverlayDocumentScroll } from "@/lib/lock-overlay-scroll";
 import { PageWaitState } from "@/components/brand/PageWaitState";
@@ -434,14 +436,28 @@ export function InquiryInboxPanel({
     sendingRef.current = true;
     setSending(true);
     setError(null);
+    const decision =
+      viewer === "specialist" ? parseConsultationDecision(message) : null;
     const optimistic: InquiryThreadPayload = {
       ...thread,
       messages: [
-        ...thread.messages,
+        ...thread.messages.map((item) =>
+          decision &&
+          item.consultation &&
+          item.id === decision.aboutMessageId
+            ? {
+                ...item,
+                consultation: {
+                  ...item.consultation,
+                  status: decision.status,
+                },
+              }
+            : item
+        ),
         {
           id: `local-${Date.now()}`,
           senderRole: viewer,
-          body: message,
+          body: displayInquiryMessageBody(message),
           createdAt: new Date().toISOString(),
         },
       ],

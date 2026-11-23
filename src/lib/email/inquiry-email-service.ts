@@ -7,6 +7,7 @@ import {
   wrapTransactionalEmailHtml,
   type EmailDetailRow,
 } from "@/lib/email/email-html-shell";
+import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import {
   labelsForInquiryTopics,
   labelForInquiryAction,
@@ -33,7 +34,7 @@ export async function sendInquiryMessageReceivedEmail(
   try {
     const recipient = input.recipientFirstName.trim() || "there";
     const sender = input.senderName.trim() || "Someone";
-    const message = input.message.trim();
+    const message = displayInquiryMessageBody(input.message);
     const action =
       input.inquiryAction != null
         ? labelForInquiryAction(input.inquiryAction)

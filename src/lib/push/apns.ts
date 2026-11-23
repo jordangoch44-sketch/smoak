@@ -11,6 +11,10 @@ export interface ApnsAlert {
   body: string;
   path: string;
   collapseId?: string;
+  /** Red count on the home-screen icon. Omit to leave the current number alone. */
+  badge?: number;
+  /** Update the icon count without a banner or sound. */
+  badgeOnly?: boolean;
 }
 
 interface ApnsResult {
@@ -84,13 +88,19 @@ function sendOnClient(
   jwt: string,
   alert: ApnsAlert
 ): Promise<ApnsResult> {
-  const payload = JSON.stringify({
-    aps: {
-      alert: { title: alert.title, body: alert.body },
-      sound: "default",
-    },
-    path: alert.path,
-  });
+  const badgeOnly = alert.badgeOnly === true;
+  const payload = JSON.stringify(
+    badgeOnly
+      ? { aps: { badge: alert.badge ?? 0 } }
+      : {
+          aps: {
+            alert: { title: alert.title, body: alert.body },
+            sound: "default",
+            ...(typeof alert.badge === "number" ? { badge: alert.badge } : {}),
+          },
+          path: alert.path,
+        }
+  );
 
   const headers: http2.OutgoingHttpHeaders = {
     ":method": "POST",
@@ -98,7 +108,7 @@ function sendOnClient(
     authorization: `bearer ${jwt}`,
     "apns-topic": BUNDLE_ID,
     "apns-push-type": "alert",
-    "apns-priority": "10",
+    "apns-priority": badgeOnly ? "5" : "10",
   };
   const collapseId = alert.collapseId?.trim();
   if (collapseId) headers["apns-collapse-id"] = collapseId.slice(0, 64);

@@ -840,12 +840,25 @@ export function SpecialistInquirySheet({
                       </div>
                     </div>
                   ) : (
-                    <h2 id={titleId} className="inquiry-sheet__title">
-                      {view === "success"
-                        ? "You're all set"
-                        : view === "awaiting_email"
-                          ? "Check your email"
-                          : "Sign in to send"}
+                    <h2
+                      id={titleId}
+                      className={cn(
+                        "inquiry-sheet__title",
+                        view === "success" && "inquiry-sheet__title--done"
+                      )}
+                    >
+                      {view === "success" ? (
+                        <>
+                          You're all set
+                          <span className="inquiry-sheet__title-check" aria-hidden>
+                            <CheckIcon />
+                          </span>
+                        </>
+                      ) : view === "awaiting_email" ? (
+                        "Check your email"
+                      ) : (
+                        "Sign in to send"
+                      )}
                     </h2>
                   )}
                 </div>

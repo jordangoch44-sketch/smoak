@@ -84,6 +84,7 @@ const SECTION_ICONS: Record<string, ComponentType<GlyphProps>> = {
   "Training options": DumbbellIcon,
   [PRICING_PACKAGES_SECTION_TITLE]: DollarIcon,
   "Client Results": TrophyIcon,
+  FAQs: HelpCircleIcon,
 };
 
 export function ProfileSectionHeader({

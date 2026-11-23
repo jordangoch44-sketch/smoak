@@ -12,6 +12,10 @@ export interface UserPushInput {
   /** Site path opened when the notification is tapped. */
   path: string;
   collapseId?: string;
+  /** Red count on the app icon. */
+  badge?: number;
+  /** Set the icon count without a banner or sound. */
+  badgeOnly?: boolean;
 }
 
 function clip(value: string, max: number): string {
@@ -40,10 +44,12 @@ export async function sendUserPush(input: UserPushInput): Promise<void> {
 
 async function deliverUserPush(input: UserPushInput): Promise<void> {
   const userId = input.userId.trim();
-  const path = safePath(input.path);
-  const title = clip(input.title, 80);
-  const body = clip(input.body, 180);
+  const badgeOnly = input.badgeOnly === true;
+  const path = badgeOnly ? "/" : safePath(input.path);
+  const title = badgeOnly ? "badge" : clip(input.title, 80);
+  const body = badgeOnly ? "badge" : clip(input.body, 180);
   if (!userId || !path || !title || !body) return;
+  if (badgeOnly && typeof input.badge !== "number") return;
   if (!apnsConfigured()) return;
 
   const supabase = createSupabaseServiceClient();
@@ -78,6 +84,8 @@ async function deliverUserPush(input: UserPushInput): Promise<void> {
         body,
         path,
         collapseId: input.collapseId,
+        badge: input.badge,
+        badgeOnly: input.badgeOnly,
       });
       results.forEach((result, index) => {
         if (result.dropToken) drop.push(tokens[index] ?? "");

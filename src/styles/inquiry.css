@@ -246,6 +246,25 @@ html.inquiry-keyboard-open .inquiry-sheet__backdrop {
   max-width: none;
 }
 
+.inquiry-sheet__title--done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.inquiry-sheet__title-check {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #34d399;
+}
+
+.inquiry-sheet__title-check svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
 .inquiry-sheet__identity .inquiry-sheet__subtitle {
   margin-top: 0.18rem;
 }
@@ -285,6 +304,11 @@ html.inquiry-keyboard-open .inquiry-sheet__backdrop {
   height: 3.25rem;
 }
 
+.inquiry-avatar--xl {
+  width: 5.5rem;
+  height: 5.5rem;
+}
+
 .inquiry-avatar img {
   width: 100%;
   height: 100%;
@@ -311,6 +335,10 @@ html.inquiry-keyboard-open .inquiry-sheet__backdrop {
 .inquiry-avatar--md .inquiry-avatar__initials,
 .inquiry-avatar--lg .inquiry-avatar__initials {
   font-size: 0.82rem;
+}
+
+.inquiry-avatar--xl .inquiry-avatar__initials {
+  font-size: 1.25rem;
 }
 
 .inquiry-sheet__eyebrow {
@@ -717,4 +745,259 @@ body.inquiry-sheet-open .profile-toolbar {
   .inquiry-sheet__submit:active {
     transform: none;
   }
+}
+
+/* Centered consultation card — same sheet, not the bottom drawer. */
+.inquiry-sheet-root--center {
+  justify-content: center;
+  align-items: center;
+  padding: 1.25rem;
+}
+
+.inquiry-sheet-root--center .inquiry-sheet {
+  width: min(28rem, 100%);
+  max-height: min(90dvh, 760px);
+  border-radius: 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.inquiry-sheet-root--center .inquiry-sheet__chrome {
+  padding-top: 0.85rem;
+}
+
+.inquiry-sheet-root--center.inquiry-sheet-root--keyboard {
+  align-items: flex-start;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.inquiry-sheet-root--center.inquiry-sheet-root--keyboard .inquiry-sheet {
+  max-height: min(var(--inquiry-keyboard-pane, 70dvh), 760px);
+}
+
+.inquiry-sheet__topics--stack {
+  grid-template-columns: 1fr;
+}
+
+.inquiry-sheet__topics--stack .inquiry-sheet__topic {
+  justify-content: flex-start;
+  gap: 0.7rem;
+  padding-left: 1.15rem;
+}
+
+.inquiry-sheet__topic-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+
+.inquiry-sheet__submit--wait:disabled {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.34);
+  cursor: default;
+  filter: none;
+}
+
+select.inquiry-sheet__input {
+  color-scheme: dark;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, 0.55) 50%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.55) 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.15rem) 55%,
+    calc(100% - 0.8rem) 55%;
+  background-size:
+    0.35rem 0.35rem,
+    0.35rem 0.35rem;
+  background-repeat: no-repeat;
+  padding-right: 2.2rem;
+}
+
+.inquiry-sheet--confirm .inquiry-sheet__body {
+  flex: 0 0 auto;
+  padding-top: 0.9rem;
+  padding-bottom: 0.2rem;
+}
+
+.inquiry-consult__chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+}
+
+.inquiry-consult__chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.28rem;
+  min-height: 1.65rem;
+  padding: 0.1rem 0.5rem 0.1rem 0.4rem;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 181, 253, 0.55);
+  background: rgba(167, 139, 250, 0.16);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  animation: inquiry-chip-in 0.22s ease;
+}
+
+.inquiry-consult__chip-icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+}
+
+.inquiry-sheet--confirm .inquiry-consult__chips {
+  gap: 0.35rem;
+}
+
+.inquiry-sheet--confirm .inquiry-consult__chip {
+  min-height: 2.15rem;
+  padding: 0.22rem 0.55rem 0.22rem 0.42rem;
+  gap: 0.32rem;
+  font-size: 0.92rem;
+}
+
+.inquiry-sheet--confirm .inquiry-consult__chip-icon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+@keyframes inquiry-chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inquiry-consult__chip {
+    animation: none;
+  }
+}
+
+.inquiry-consult__comments {
+  display: block;
+}
+
+.inquiry-consult__comments-input {
+  min-height: 5.5rem;
+  padding-bottom: 0.9rem;
+}
+
+.inquiry-consult__to {
+  margin: 0.55rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  color: #fff;
+}
+
+.inquiry-sheet__identity .inquiry-consult__request {
+  margin: 0.4rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.inquiry-calendar__nav {
+  display: grid;
+  grid-template-columns: 2.15rem 1fr 2.15rem;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.inquiry-calendar__label {
+  margin: 0;
+  text-align: center;
+  font-size: 1.02rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+
+.inquiry-calendar__shift {
+  display: inline-flex;
+  width: 2.15rem;
+  height: 2.15rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.inquiry-calendar__shift:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.inquiry-calendar__weekdays,
+.inquiry-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.2rem;
+}
+
+.inquiry-calendar__weekdays {
+  margin-top: 0.85rem;
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.inquiry-calendar__grid {
+  margin-top: 0.35rem;
+}
+
+.inquiry-calendar__day {
+  display: inline-flex;
+  aspect-ratio: 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.inquiry-calendar__day:disabled {
+  color: rgba(255, 255, 255, 0.22);
+  cursor: default;
+}
+
+.inquiry-calendar__day--today:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.inquiry-calendar__day--selected,
+.inquiry-calendar__day--selected:disabled {
+  border-color: rgba(196, 181, 253, 0.85);
+  background: rgba(167, 139, 250, 0.16);
+  color: #fff;
+}
+
+.inquiry-calendar__time {
+  display: block;
+  margin-top: 1.15rem;
+}
+
+.inquiry-calendar__time .inquiry-sheet__input {
+  margin-top: 0.7rem;
 }

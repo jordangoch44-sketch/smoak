@@ -15,7 +15,7 @@ import { useHydrated } from "@/hooks/useHydrated";
 import { useTrainerWithOverrides } from "@/hooks/useTrainerWithOverrides";
 import { peekPrimedTrainer } from "@/lib/primed-trainer-profile";
 import { PageWaitState } from "@/components/brand/PageWaitState";
-import { ProfileInquiryAction } from "@/components/inquiry";
+import { ConsultationBookSheet, ProfileInquiryAction } from "@/components/inquiry";
 import {
   getApprovedSpecialistProfilesHydratedServerSnapshot,
   getApprovedSpecialistProfilesHydratedSnapshot,
@@ -80,6 +80,7 @@ export function TrainerProfilePageClient({
         ? overlayTrainerMembership(liveOrPrimed, ssrTrainer)
         : liveOrPrimed;
   const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [consultationOpen, setConsultationOpen] = useState(false);
   const [inquiryIntent, setInquiryIntent] = useState<
     "default" | "claim_free_session"
   >("default");
@@ -88,6 +89,7 @@ export function TrainerProfilePageClient({
     setSheetRouteId(routeId);
     setInquiryOpen(false);
     setInquiryIntent("default");
+    setConsultationOpen(false);
   }
 
   useEffect(() => {
@@ -188,6 +190,23 @@ export function TrainerProfilePageClient({
             : undefined
         }
         onInquire={() => openInquiry("default")}
+        onBookConsultation={() => {
+          recordSpecialistEngagement({
+            event: "contact_click",
+            specialistId: trainer.id,
+            surface: "profile",
+            oncePerSession: true,
+          });
+          setConsultationOpen(true);
+        }}
+      />
+
+      <ConsultationBookSheet
+        open={consultationOpen}
+        onClose={() => setConsultationOpen(false)}
+        specialistId={trainer.id}
+        specialistName={trainer.name}
+        specialistImage={trainer.image}
       />
 
       <ProfileInquiryAction

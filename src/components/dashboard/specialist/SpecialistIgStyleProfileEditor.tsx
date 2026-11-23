@@ -37,6 +37,10 @@ import {
 import type { SpecialistProfileEditForm } from "@/types/specialist-profile-edit";
 import type { Gender, Trainer } from "@/types/trainer";
 import { formatTrainingOptionsLabel } from "@/types/specialist-training-options";
+import {
+  SPECIALIST_FAQ_QUESTIONS,
+  countAnsweredSpecialistFaqs,
+} from "@/lib/specialist-faqs";
 
 export type IgEditRowId =
   | "hero"
@@ -50,6 +54,7 @@ export type IgEditRowId =
   | "specialties"
   | "service-area"
   | "philosophy"
+  | "faqs"
   | "ideal-clients"
   | "session-experience"
   | "credentials"
@@ -337,6 +342,7 @@ export function SpecialistIgStyleProfileEditor({
     formDefaults.email.trim() && "Email",
   ].filter(Boolean);
   const stylePreview = profileStyleAccentLabel(formDefaults.profileAccent);
+  const faqAnswered = countAnsweredSpecialistFaqs(formDefaults.faqAnswers);
 
   const isHighlighted = (key: string) =>
     highlightedSection === key ||
@@ -622,6 +628,19 @@ export function SpecialistIgStyleProfileEditor({
           }
           highlighted={isHighlighted("philosophy")}
           onClick={() => onEditSection("philosophy")}
+        />
+        <IgEditRow
+          id="ig-edit-row-faqs"
+          sectionKey="faqs"
+          label="FAQs"
+          value={
+            faqAnswered === 0
+              ? "Add"
+              : `${faqAnswered} of ${SPECIALIST_FAQ_QUESTIONS.length}`
+          }
+          incomplete={faqAnswered === 0}
+          highlighted={isHighlighted("faqs")}
+          onClick={() => onEditSection("faqs")}
         />
       </div>
 

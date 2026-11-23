@@ -340,6 +340,74 @@
   color: #fff;
 }
 
+.inquiry-thread__bubble-wrap:has(.inquiry-thread__decision) {
+  max-width: min(100%, 18.5rem);
+}
+
+.inquiry-thread__decision {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.inquiry-thread__decision-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.inquiry-thread__decision-accept,
+.inquiry-thread__decision-decline {
+  min-height: 2.15rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  touch-action: manipulation;
+}
+
+.inquiry-thread__decision-accept {
+  border: none;
+  background: #cbbdf8;
+  color: #1b1430;
+}
+
+.inquiry-thread__decision-decline {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.inquiry-thread__decision-accept:disabled,
+.inquiry-thread__decision-decline:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.inquiry-thread__decision-status {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.inquiry-thread__decision-status--accepted {
+  color: #34d399;
+}
+
+.inquiry-thread__decision-status--declined {
+  color: rgba(255, 255, 255, 0.46);
+}
+
+.inquiry-thread__decision-note {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.46);
+}
+
 .inquiry-thread__time {
   font-size: 0.65rem;
   color: rgba(255, 255, 255, 0.4);

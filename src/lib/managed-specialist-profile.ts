@@ -269,6 +269,7 @@ export function syncProfileOverridesFromApplication(
       generated.profileStyle ??
       existing?.profileStyle ??
       undefined,
+    faqAnswers: existing?.faqAnswers ?? generated.faqAnswers,
   });
 }
 

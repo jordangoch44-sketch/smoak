@@ -67,11 +67,22 @@ export type SubmitInquiryReplyResult =
     }
   | { ok: false; message: string };
 
+export interface InquiryConsultationDetails {
+  type: "in_person" | "phone" | "zoom_facetime";
+  /** Local calendar day, YYYY-MM-DD. */
+  date: string;
+  /** 24-hour HH:mm. */
+  time: string;
+  status: "pending" | "accepted" | "declined";
+}
+
 export interface InquiryThreadMessage {
   id: string;
   senderRole: "client" | "specialist";
   body: string;
   createdAt: string;
+  /** Present on a client consultation request. Later replies stay normal messages. */
+  consultation?: InquiryConsultationDetails;
 }
 
 export interface InquiryThreadPayload {

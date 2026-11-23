@@ -33,7 +33,6 @@ import type { SpecialistOnboardingState } from "@/types/specialist-application";
 import {
   AUTH_SITE_ORIGIN_ERROR,
   getAuthCallbackUrl,
-  getAuthSiteOrigin,
 } from "@/lib/auth/site-origin";
 import { updatePasswordSetupStatus } from "@/lib/auth/password-setup-status";
 import { getDashboardPathForRole } from "@/lib/auth-routes";
@@ -853,36 +852,30 @@ export async function resetPasswordForEmail(email: string): Promise<{
   if (!trimmedEmail) {
     return { ok: false, message: "Enter your email address." };
   }
-
-  if (!isMarketplaceSupabaseActive()) {
-    return {
-      ok: false,
-      message: "Password reset requires Supabase. Configure .env.local first.",
-    };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    return { ok: false, message: "Enter a valid email address." };
   }
 
-  const supabase = getMarketplaceAuthClient();
-  if (!supabase) {
-    return { ok: false, message: "Authentication is not available." };
-  }
-
-  const siteUrl = getAuthSiteOrigin();
-  if (!siteUrl) {
-    return { ok: false, message: AUTH_SITE_ORIGIN_ERROR };
-  }
-  const redirectTo = `${siteUrl}/login/reset-password`;
-
-  const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-    redirectTo,
-  });
-
-  if (error) {
-    return { ok: false, message: error.message };
+  try {
+    const response = await fetch("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: trimmedEmail }),
+    });
+    const data = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      message?: string;
+    } | null;
+    if (data && typeof data.ok === "boolean" && typeof data.message === "string") {
+      return { ok: data.ok, message: data.message };
+    }
+  } catch {
+    /* fall through */
   }
 
   return {
-    ok: true,
-    message: "If an account exists for that email, a reset link has been sent.",
+    ok: false,
+    message: "Could not send the reset email. Try again in a moment.",
   };
 }
 

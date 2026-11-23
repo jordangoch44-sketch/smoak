@@ -3615,18 +3615,21 @@ body.review-modal-open .specialist-live-chrome {
   z-index: 0;
   box-sizing: border-box;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.48);
+  border: 1px solid rgba(var(--smoac-color-violet-rgb), 0.55);
   background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.2) 0%,
-    rgba(255, 255, 255, 0.03) 42%,
-    rgba(255, 255, 255, 0.07) 100%
+    var(--smoac-color-angle),
+    rgba(var(--smoac-color-warm-rgb), 0.46) 0%,
+    rgba(var(--smoac-color-rose-rgb), 0.4) 28%,
+    rgba(var(--smoac-color-violet-rgb), 0.48) 52%,
+    rgba(var(--smoac-color-indigo-rgb), 0.42) 78%,
+    rgba(var(--smoac-color-cool-rgb), 0.4) 100%
   );
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.72),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(var(--smoac-color-violet-rgb), 0.28),
+    var(--smoac-color-glow);
   pointer-events: none;
 }
 
@@ -4039,4 +4042,73 @@ body.review-modal-open .specialist-live-chrome {
 .profile-image-preview__img {
   object-fit: cover;
   object-position: 50% 20%;
+}
+
+.profile-faqs {
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.35rem;
+}
+
+.profile-faqs__empty {
+  margin: 0.85rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.profile-faq {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.profile-faq:last-child {
+  border-bottom: 0;
+}
+
+.profile-faq summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.9rem 0.1rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #fff;
+}
+
+.profile-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.profile-faq summary::after {
+  content: "+";
+  flex: 0 0 auto;
+  margin-top: 0.05rem;
+  font-size: 1.15rem;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.profile-faq[open] summary::after {
+  content: "–";
+}
+
+.profile-faq summary:focus-visible {
+  outline: 2px solid rgba(var(--aurora-lavender-rgb), 0.7);
+  outline-offset: 2px;
+  border-radius: 0.35rem;
+}
+
+.profile-faq p {
+  margin: 0;
+  padding: 0 0.1rem 0.95rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

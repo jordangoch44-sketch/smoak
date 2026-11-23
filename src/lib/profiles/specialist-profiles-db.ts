@@ -20,6 +20,10 @@ import { parseGallerySlideshowFrames } from "@/lib/media/slideshow-frame";
 import { asTrainerIntroVideo } from "@/lib/specialist-intro-video";
 import { overlayGoogleSocialIfMissing } from "@/lib/google-reviews-display";
 import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
+import {
+  countAnsweredSpecialistFaqs,
+  normalizeSpecialistFaqAnswers,
+} from "@/lib/specialist-faqs";
 import { applySpecialistProfileOverrides } from "@/lib/specialist-profile-overrides";
 import { parseGender } from "@/lib/gender";
 import { parseTravelToClients } from "@/types/specialist-service-area";
@@ -370,6 +374,9 @@ function trainerFromProfileData(
     heroImage,
     introVideo: asTrainerIntroVideo(profileData.introVideo),
     bio: asString(profileData.bio),
+    ...(countAnsweredSpecialistFaqs(profileData.faqAnswers) > 0
+      ? { faqAnswers: normalizeSpecialistFaqAnswers(profileData.faqAnswers) }
+      : {}),
     bestFor: asStringArray(profileData.bestFor),
     coachingStyle: asStringArray(profileData.coachingStyle),
     whyClientsChoose: asStringArray(profileData.whyClientsChoose),

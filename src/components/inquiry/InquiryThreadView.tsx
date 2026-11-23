@@ -11,7 +11,9 @@ import {
   type ReactNode,
 } from "react";
 import type { InquiryThreadPayload } from "@/types/inquiry";
+import { composeConsultationDecisionBody } from "@/lib/consultation-request";
 import { INQUIRY_MESSAGE_MAX_LENGTH } from "@/lib/inquiry-options";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { ChevronLeftIcon, SendIcon } from "@/components/ui/icons";
 import { InquiryAvatar } from "./InquiryAvatar";
 import { TrustActionSheet } from "@/components/trust/TrustActionSheet";
@@ -44,6 +46,85 @@ function readKeyboardFrame(): { open: boolean; top: number; height: number } {
   const inset = Math.max(0, window.innerHeight - height - top);
   if (inset <= KEYBOARD_INSET_PX) return { open: false, top: 0, height: 0 };
   return { open: true, top: Math.round(top), height: Math.round(height) };
+}
+
+function ConsultationDecision({
+  viewer,
+  canReply,
+  sending,
+  messageId,
+  consultation,
+  onSend,
+}: {
+  viewer: "client" | "specialist";
+  canReply: boolean;
+  sending: boolean;
+  messageId: string;
+  consultation: NonNullable<
+    InquiryThreadPayload["messages"][number]["consultation"]
+  >;
+  onSend: (message: string) => void;
+}) {
+  if (viewer === "specialist" && consultation.status === "pending" && canReply) {
+    function decide(status: "accepted" | "declined") {
+      const body = composeConsultationDecisionBody({
+        status,
+        aboutMessageId: messageId,
+        type: consultation.type,
+        date: consultation.date,
+        time: consultation.time,
+      });
+      if (!body) return;
+      onSend(body);
+    }
+
+    return (
+      <div className="inquiry-thread__decision">
+        <div className="inquiry-thread__decision-actions">
+          <FastActivateButton
+            className="smoac-control inquiry-thread__decision-accept"
+            disabled={sending}
+            onActivate={() => decide("accepted")}
+          >
+            Accept
+          </FastActivateButton>
+          <FastActivateButton
+            className="smoac-control inquiry-thread__decision-decline"
+            disabled={sending}
+            onActivate={() => decide("declined")}
+          >
+            Decline
+          </FastActivateButton>
+        </div>
+        <p className="inquiry-thread__decision-note">
+          Message them if you need a different day or time.
+        </p>
+      </div>
+    );
+  }
+
+  if (consultation.status === "pending") return null;
+
+  const accepted = consultation.status === "accepted";
+  return (
+    <div className="inquiry-thread__decision">
+      <p
+        className={cn(
+          "inquiry-thread__decision-status",
+          accepted
+            ? "inquiry-thread__decision-status--accepted"
+            : "inquiry-thread__decision-status--declined"
+        )}
+      >
+        {accepted ? "Accepted" : "Declined"}
+      </p>
+      {viewer === "specialist" && accepted ? (
+        <p className="inquiry-thread__decision-note">
+          You can still message them with a phone number, a link, or where to meet.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function formatBubbleTime(iso: string): string {
@@ -247,6 +328,16 @@ export function InquiryThreadView({
                     >
                       {message.body}
                     </p>
+                    {message.consultation ? (
+                      <ConsultationDecision
+                        viewer={viewer}
+                        canReply={thread.canReply}
+                        sending={sending}
+                        messageId={message.id}
+                        consultation={message.consultation}
+                        onSend={onSend}
+                      />
+                    ) : null}
                     <time
                       className="inquiry-thread__time"
                       dateTime={message.createdAt}

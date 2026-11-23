@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuthSession } from "@/hooks/useAuthSession";
+import { isNativeShell } from "@/lib/native-billing";
 import { loadSpecialistInquiryLeads } from "@/lib/inquiry/inquiry-inbox";
 import { subscribeInquiryInbox } from "@/lib/inquiry/inquiry-inbox-state";
 import { listHiddenInquiryIds } from "@/lib/inquiry/inquiry-hidden-store";
@@ -27,10 +28,13 @@ export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number 
     () => null
   );
   const [count, setCount] = useState(0);
+  const [countReady, setCountReady] = useState(false);
+  const syncedBadge = useRef<number | null>(null);
 
   useEffect(() => {
     if (!specialistId) {
       setCount(0);
+      setCountReady(false);
       return;
     }
 
@@ -48,6 +52,7 @@ export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number 
             return lead.unread || isInquiryFlaggedUnread(id, lead.id);
           }).length
         );
+        setCountReady(true);
       });
     }
 
@@ -68,6 +73,13 @@ export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number 
       window.removeEventListener("focus", load);
     };
   }, [specialistId]);
+
+  useEffect(() => {
+    if (!isSpecialist || !countReady || !isNativeShell()) return;
+    if (syncedBadge.current === count) return;
+    syncedBadge.current = count;
+    void fetch("/api/push/badge", { method: "POST", credentials: "same-origin" });
+  }, [count, countReady, isSpecialist]);
 
   if (viewingInquiries) return 0;
   return count;

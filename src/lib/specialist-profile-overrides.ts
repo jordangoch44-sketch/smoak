@@ -2,6 +2,10 @@ import { zipCodeToCoordinates } from "@/lib/geo/zip-centroids";
 import { isMarketplaceSupabaseActive } from "@/lib/auth/marketplace-auth";
 import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
 import {
+  countAnsweredSpecialistFaqs,
+  normalizeSpecialistFaqAnswers,
+} from "@/lib/specialist-faqs";
+import {
   sanitizeMarketplaceSpecialties,
   syncHomepageSpecialties,
   withSanitizedMarketplaceSpecialties,
@@ -81,6 +85,7 @@ export function cloneSpecialistProfileEditForm(
     trainingOptions: [...(form.trainingOptions ?? [])],
     certifications: form.certifications.map((cert) => ({ ...cert })),
     pricingOfferings: clonePricingOfferings(form.pricingOfferings ?? []),
+    faqAnswers: normalizeSpecialistFaqAnswers(form.faqAnswers),
   };
 }
 
@@ -111,6 +116,7 @@ const PROFILE_SECTION_FIELDS: Record<
   bio: ["bio"],
   philosophy: ["trainingStyle"],
   "ideal-clients": ["servicesOffered"],
+  faqs: ["faqAnswers"],
   "service-area": [
     "workAddress",
     "locationPrecision",
@@ -478,6 +484,14 @@ export function applySpecialistProfileOverrides(
     const copy = overrides.servicesOffered.trim();
     merged.bestFor = copy ? [copy] : [];
   }
+  if (overrides.faqAnswers !== undefined) {
+    const faqAnswers = normalizeSpecialistFaqAnswers(overrides.faqAnswers);
+    if (countAnsweredSpecialistFaqs(faqAnswers) > 0) {
+      merged.faqAnswers = faqAnswers;
+    } else {
+      delete merged.faqAnswers;
+    }
+  }
   if (
     overrides.instagram !== undefined ||
     overrides.website !== undefined ||
@@ -839,6 +853,9 @@ export function overridesFromTrainer(
         .join(" · ") || ""),
     servicesOffered:
       stored?.servicesOffered ?? rightFitCopyFromItems(trainer.bestFor),
+    faqAnswers: normalizeSpecialistFaqAnswers(
+      stored?.faqAnswers ?? trainer.faqAnswers
+    ),
     profileAccent: style.accent,
     profileAvatarFrame: style.avatarFrame,
     profileNameFont: style.nameFont,
@@ -939,6 +956,7 @@ export function formToOverrides(form: SpecialistProfileEditForm): SpecialistProf
     experienceYears: form.experienceYears.trim(),
     trainingStyle: form.trainingStyle.trim(),
     servicesOffered: form.servicesOffered.trim(),
+    faqAnswers: normalizeSpecialistFaqAnswers(form.faqAnswers),
     profileStyle: normalizeProfileStyle({
       accent: form.profileAccent,
       avatarFrame: form.profileAvatarFrame,

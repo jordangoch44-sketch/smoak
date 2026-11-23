@@ -213,6 +213,22 @@ export function TicketIcon({ className = "h-4 w-4" }: IconProps) {
   );
 }
 
+export function ClockIcon({ className = "h-5 w-5" }: IconProps) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="8.25" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.75V12l2.75 1.75" />
+    </svg>
+  );
+}
+
 export function CalendarIcon({ className = "h-5 w-5" }: IconProps) {
   return (
     <svg
@@ -1116,6 +1132,23 @@ export function ChevronRightIcon({ className = "h-5 w-5" }: IconProps) {
       aria-hidden
     >
       <path d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+    </svg>
+  );
+}
+
+export function PhoneIcon({ className = "h-5 w-5" }: IconProps) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M7.5 3.75h2.25l1.125 3.375-1.5 1.125a12.75 12.75 0 006.375 6.375l1.125-1.5 3.375 1.125V16.5A1.5 1.5 0 0118.75 18 15 15 0 016 5.25a1.5 1.5 0 011.5-1.5z" />
     </svg>
   );
 }

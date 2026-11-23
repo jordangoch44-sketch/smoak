@@ -705,10 +705,23 @@ export function SpecialistDashboardPageClient() {
     isLivePublished ? (
       <span
         className="dashboard-live-indicator"
-        title="Live on Marketplace"
-        aria-label="Live on Marketplace"
+        title={
+          inquiryUnreadCount > 0
+            ? `${inquiryUnreadCount} new inquiry${inquiryUnreadCount === 1 ? "" : "s"}`
+            : "Live on Marketplace"
+        }
+        aria-label={
+          inquiryUnreadCount > 0
+            ? `Live on Marketplace, ${inquiryUnreadCount} inquiry${inquiryUnreadCount === 1 ? "" : "s"} to review`
+            : "Live on Marketplace"
+        }
       >
         <span className="dashboard-live-indicator__dot" aria-hidden />
+        {inquiryUnreadCount > 0 ? (
+          <span className="dashboard-live-indicator__alert" aria-hidden>
+            {inquiryUnreadCount > 9 ? "9+" : inquiryUnreadCount}
+          </span>
+        ) : null}
       </span>
     ) : null;
 
@@ -843,7 +856,6 @@ export function SpecialistDashboardPageClient() {
 
         {showsInquiries &&
         headerSurface !== "profile" &&
-        !freeOverview &&
         !showActivationBoard ? (
           <InquiryNotificationBanner
             unreadCount={inquiryUnreadCount}

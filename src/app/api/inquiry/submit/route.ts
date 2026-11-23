@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { persistSpecialistInquiry } from "@/lib/inquiry/inquiry-persist";
+import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import { sendNewInquiryPush } from "@/lib/push/inquiry-push";
 import {
   sanitizeInquiryMessage,
@@ -163,8 +164,10 @@ export async function POST(request: Request) {
   await sendNewInquiryPush(supabase, {
     specialistId,
     senderName: clientFirstName,
-    message,
+    message: displayInquiryMessageBody(message),
     conversationId: result.conversationId,
+    title:
+      inquiryAction === "book_consultation" ? "Consultation request" : undefined,
   });
 
   return NextResponse.json(result);

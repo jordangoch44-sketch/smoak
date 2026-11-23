@@ -73,6 +73,7 @@ import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/Sp
 import { SpecialistPricingFields } from "@/components/dashboard/specialist/SpecialistPricingOfferingsFields";
 import { MarketplaceSpecialtyPicker } from "@/components/auth/specialist/MarketplaceSpecialtyPicker";
 import { SpecialistRightFitFields } from "@/components/dashboard/specialist/SpecialistRightFitFields";
+import { SpecialistFaqFields } from "@/components/dashboard/specialist/SpecialistFaqFields";
 import { formatTravelToClientsEditorLabel } from "@/lib/specialist-service-area";
 import {
   applyPrimaryWorkSpot,
@@ -109,6 +110,10 @@ import { parseGender } from "@/lib/gender";
 import { canonicalizeProfessionLabel } from "@/lib/profession-category";
 import { FREE_FIRST_SESSION_LABEL, trainerOffersFreeFirstSession } from "@/lib/free-first-session";
 import { RIGHT_FIT_SECTION_TITLE } from "@/lib/specialist-right-fit";
+import {
+  SPECIALIST_FAQ_QUESTIONS,
+  countAnsweredSpecialistFaqs,
+} from "@/lib/specialist-faqs";
 
 type SectionId =
   | "basic-info"
@@ -116,6 +121,7 @@ type SectionId =
   | "bio"
   | "ideal-clients"
   | "philosophy"
+  | "faqs"
   | "professional-role"
   | "specialties"
   | "service-area"
@@ -816,6 +822,30 @@ export function SpecialistEditProfilePageClient({
                 }
                 multiple
                 hint="Select every style that fits how you coach."
+              />
+            }
+          />
+
+          <ProfileEditSection
+            {...sectionProps("faqs")}
+            title="FAQs"
+            description="Clients only see the questions you answer."
+            incomplete={countAnsweredSpecialistFaqs(savedForm.faqAnswers) === 0}
+            viewContent={
+              <ProfileEditViewField
+                label="FAQs"
+                value={
+                  countAnsweredSpecialistFaqs(savedForm.faqAnswers) === 0
+                    ? ""
+                    : `${countAnsweredSpecialistFaqs(savedForm.faqAnswers)} of ${SPECIALIST_FAQ_QUESTIONS.length} answered`
+                }
+                emptyLabel="Add answers"
+              />
+            }
+            editContent={
+              <SpecialistFaqFields
+                value={form.faqAnswers}
+                onChange={(next) => updateField("faqAnswers", next)}
               />
             }
           />

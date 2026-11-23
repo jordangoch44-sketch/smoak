@@ -1,3 +1,4 @@
+import { stripConsultationMarker } from "@/lib/consultation-request";
 import {
   INQUIRY_MESSAGE_MAX_LENGTH,
   isInquiryActionId,
@@ -51,7 +52,7 @@ export function displayInquiryMessageBody(body: string): string {
   if (!trimmed) return "";
   if (/^New inquiry from /i.test(trimmed) && /\nMessage:\n/i.test(trimmed)) {
     const after = trimmed.split(/\nMessage:\n/i).slice(1).join("\n").trim();
-    if (after) return after;
+    if (after) return stripConsultationMarker(after);
   }
-  return trimmed;
+  return stripConsultationMarker(trimmed);
 }

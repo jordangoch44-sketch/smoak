@@ -11,6 +11,7 @@ import {
   getProfileAccentRgb,
   normalizeProfileStyle,
 } from "@/lib/specialist-profile-style";
+import { ProfileFaqs } from "./ProfileFaqs";
 import { ProfileDiscoveryRails } from "./ProfileDiscoveryRails";
 import { ProfileHero } from "./ProfileHero";
 import { ProfilePricing } from "./ProfilePricing";
@@ -36,6 +37,7 @@ export function TrainerProfileView({
   lockedPreviewIntro,
   onClaimFreeSession,
   onInquire,
+  onBookConsultation,
   onEditProfilePhoto,
   onAddIntroVideo,
   onUpgrade,
@@ -49,6 +51,7 @@ export function TrainerProfileView({
   lockedPreviewIntro?: TrainerIntroVideo;
   onClaimFreeSession?: () => void;
   onInquire: () => void;
+  onBookConsultation?: () => void;
   /** Live View only — owner can edit their own profile photo. */
   onEditProfilePhoto?: () => void;
   /** Live View only — Pro / trial empty intro chip. Never Marketplace. */
@@ -137,6 +140,7 @@ export function TrainerProfileView({
           offersFreeFirstSession ? onClaimFreeSession : undefined
         }
         onInquire={onInquire}
+        onBookConsultation={onBookConsultation}
         onEditProfilePhoto={
           isSpecialistLive ? onEditProfilePhoto : undefined
         }
@@ -168,6 +172,7 @@ export function TrainerProfileView({
               </>
             }
             results={<ProfileTransformations trainer={trainer} />}
+            faqs={<ProfileFaqs trainer={trainer} />}
             reviews={
               <SmoacReviewsSection
                 specialistId={trainer.id}

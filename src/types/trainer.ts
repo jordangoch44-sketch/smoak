@@ -1,6 +1,7 @@
 import type { SpecialistServiceType, TravelToClients } from "@/types/specialist-service-area";
 import type { SpecialistTrainingOptionId } from "@/types/specialist-training-options";
 import type { SpecialistPricingOffering } from "@/types/specialist-pricing";
+import type { SpecialistFaqAnswers } from "@/lib/specialist-faqs";
 import type { SpecialistProfileStyle } from "@/lib/specialist-profile-style";
 
 export type Gender = "male" | "female" | "non-binary";
@@ -200,6 +201,11 @@ export interface Trainer {
    */
   introVideo?: TrainerIntroVideo;
   bio: string;
+  /**
+   * Answered public FAQs. Unanswered prompts are omitted.
+   * The edit form keeps the full ten-question map in profile overrides.
+   */
+  faqAnswers?: SpecialistFaqAnswers;
   /** “Are we the right fit?” copy — one paragraph, or legacy client-type pills */
   bestFor: string[];
   coachingStyle: string[];

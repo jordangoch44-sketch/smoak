@@ -10,6 +10,7 @@ import {
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
 import { resolveSpecialistListingAvatar } from "@/lib/inquiry/inquiry-avatars";
+import { annotateConsultationMessages } from "@/lib/consultation-request";
 import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import {
   isDemoInquiryConversationId,
@@ -280,11 +281,16 @@ function threadFromRecord(
     specialistAvatarUrl: resolveSpecialistListingAvatar(conversation.specialist_id),
     actionLabel: action,
     topicLabels: labelsForInquiryTopics(conversation.inquiry_topics),
-    messages: messages.map((message) => ({
-      id: message.id,
-      senderRole: message.sender_role,
+    messages: annotateConsultationMessages(
+      messages.map((message) => ({
+        id: message.id,
+        senderRole: message.sender_role,
+        body: message.body,
+        createdAt: message.created_at,
+      }))
+    ).map((message) => ({
+      ...message,
       body: displayInquiryMessageBody(message.body),
-      createdAt: message.created_at,
     })),
     canReply,
   };

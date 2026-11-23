@@ -2,6 +2,7 @@ import type { Certification, Gender } from "@/types/trainer";
 import type { SpecialistServiceType, TravelToClients } from "@/types/specialist-service-area";
 import type { SpecialistTrainingOptionId } from "@/types/specialist-training-options";
 import type { SpecialistPricingOffering } from "@/types/specialist-pricing";
+import type { SpecialistFaqAnswers } from "@/lib/specialist-faqs";
 import type {
   ProfileAccentId,
   ProfileAvatarFrameId,
@@ -81,6 +82,8 @@ export interface SpecialistProfileOverrides {
   trainingStyle?: string;
   /** “Are we the right fit?” paragraph (stored as bestClientTypes / bestFor) */
   servicesOffered?: string;
+  /** Answers to the fixed public FAQ prompts. Blank answers stay off the profile. */
+  faqAnswers?: SpecialistFaqAnswers;
   /** Curated look: ambience glow accent (font/ring are locked) */
   profileStyle?: SpecialistProfileStyle;
 }
@@ -138,6 +141,7 @@ export type SpecialistProfileEditForm = Required<
     | "experienceYears"
     | "trainingStyle"
     | "servicesOffered"
+    | "faqAnswers"
   >
 > & {
   profileAccent: ProfileAccentId;

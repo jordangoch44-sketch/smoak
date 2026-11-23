@@ -6,7 +6,7 @@ import { cn, getInitials } from "@/lib/utils";
 interface InquiryAvatarProps {
   name: string;
   src?: string | null;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
 }
 
 export function InquiryAvatar({

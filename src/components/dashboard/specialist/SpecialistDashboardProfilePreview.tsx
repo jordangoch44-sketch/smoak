@@ -27,6 +27,7 @@ import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/Sp
 import { MarketplaceSpecialtyPicker } from "@/components/auth/specialist/MarketplaceSpecialtyPicker";
 import { SpecialistWorkSpotFields } from "@/components/dashboard/specialist/SpecialistWorkSpotFields";
 import { SpecialistRightFitFields } from "@/components/dashboard/specialist/SpecialistRightFitFields";
+import { SpecialistFaqFields } from "@/components/dashboard/specialist/SpecialistFaqFields";
 import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import {
@@ -123,6 +124,7 @@ type SectionId =
   | "specialties"
   | "bio"
   | "philosophy"
+  | "faqs"
   | "ideal-clients"
   | "service-area"
   | "session-experience"
@@ -146,6 +148,7 @@ const SECTION_TITLES: Record<SectionId, string> = {
   specialties: "Specialties",
   bio: "Bio",
   philosophy: "Coaching style",
+  faqs: "FAQs",
   "ideal-clients": "Are we the right fit?",
   "service-area": "Service area & location",
   "session-experience": "Training options",
@@ -262,6 +265,9 @@ function mapTargetSectionToSectionId(target: string | null | undefined): Section
     case "ideal-clients":
     case "ideal":
       return "ideal-clients";
+    case "faqs":
+    case "faq":
+      return "faqs";
     default:
       return null;
   }
@@ -291,6 +297,7 @@ function LiveEditSheet({
   saveAttention?: boolean;
 }) {
   const titleId = useId();
+  const sheetRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   const pickerGuardUntilRef = useRef(0);
 
@@ -325,6 +332,78 @@ function LiveEditSheet({
     };
   }, [onClose, saving]);
 
+  useEffect(() => {
+    if (!mounted) return;
+    const sheet = sheetRef.current;
+    const viewport = window.visualViewport;
+    if (!sheet || !viewport) return;
+
+    /* The save bar is the bottom of a fixed sheet. On iPhone that sheet
+       stays full height and paints over the keyboard, so the space bar
+       never receives the tap. Lift only the part that sits past the
+       visible viewport. The stored lift is added back on the next
+       measure so resizing the sheet does not clear itself. */
+    function revealFocusedField() {
+      const node = sheetRef.current;
+      const active = document.activeElement;
+      const scroller = node?.querySelector(".specialist-live-sheet__body");
+      if (
+        !node ||
+        !(active instanceof HTMLElement) ||
+        !node.contains(active) ||
+        !(scroller instanceof HTMLElement)
+      ) {
+        return;
+      }
+      const field = active.getBoundingClientRect();
+      const frame = scroller.getBoundingClientRect();
+      const overflowBottom = field.bottom - (frame.bottom - 12);
+      const overflowTop = frame.top + 12 - field.top;
+      if (overflowBottom > 1) scroller.scrollTop += overflowBottom;
+      else if (overflowTop > 1) scroller.scrollTop -= overflowTop;
+    }
+
+    function clearKeyboardLift(node: HTMLDivElement) {
+      delete node.dataset.keyboardLift;
+      node.style.top = "";
+      node.style.height = "";
+      node.style.bottom = "";
+      node.classList.remove("specialist-live-sheet--keyboard");
+    }
+
+    function syncKeyboardFrame() {
+      const node = sheetRef.current;
+      if (!node || !viewport) return;
+      const applied = Number(node.dataset.keyboardLift || 0);
+      const rect = node.getBoundingClientRect();
+      const visibleBottom = viewport.offsetTop + viewport.height;
+      const overlap = Math.max(0, rect.bottom + applied - visibleBottom);
+      const wasOpen = node.classList.contains("specialist-live-sheet--keyboard");
+      const open = overlap > (wasOpen ? 40 : 80);
+      if (!open) {
+        if (wasOpen || applied > 0) clearKeyboardLift(node);
+        return;
+      }
+      node.dataset.keyboardLift = String(Math.round(overlap));
+      node.style.top = `${Math.round(viewport.offsetTop)}px`;
+      node.style.height = `${Math.round(viewport.height)}px`;
+      node.style.bottom = "auto";
+      node.classList.add("specialist-live-sheet--keyboard");
+      if (!wasOpen) window.requestAnimationFrame(revealFocusedField);
+    }
+
+    syncKeyboardFrame();
+    viewport.addEventListener("resize", syncKeyboardFrame);
+    viewport.addEventListener("scroll", syncKeyboardFrame);
+    sheet.addEventListener("focusin", revealFocusedField);
+    return () => {
+      viewport.removeEventListener("resize", syncKeyboardFrame);
+      viewport.removeEventListener("scroll", syncKeyboardFrame);
+      sheet.removeEventListener("focusin", revealFocusedField);
+      clearKeyboardLift(sheet);
+    };
+  }, [mounted]);
+
   function requestClose() {
     if (saving) return;
     if (document.querySelector(".profile-photo-cropper")) return;
@@ -336,6 +415,7 @@ function LiveEditSheet({
 
   return createPortal(
     <div
+      ref={sheetRef}
       className={cn(
         "specialist-live-sheet",
         variant === "intro" && "specialist-live-sheet--intro"
@@ -1083,6 +1163,13 @@ export function SpecialistDashboardProfilePreview({
           />
         ) : null}
 
+        {editing === "faqs" ? (
+          <SpecialistFaqFields
+            value={form.faqAnswers}
+            onChange={(next) => patch("faqAnswers", next)}
+          />
+        ) : null}
+
         {editing === "service-area" ? (
           <div className="specialist-dash-profile__fields specialist-dash-profile__fields--service-area">
             {(() => {
@@ -1587,6 +1674,12 @@ export function SpecialistDashboardProfilePreview({
       message: "Clients use this button to inquire — it isn’t editable.",
     });
   };
+  const selfBookNote = () => {
+    showToast({
+      type: "info",
+      message: "Clients use this button to book a consultation — it isn’t editable.",
+    });
+  };
 
   return (
     <>
@@ -1627,6 +1720,7 @@ export function SpecialistDashboardProfilePreview({
               lockedPreviewIntro={lockedPreviewIntro}
               onClaimFreeSession={selfPreviewNote}
               onInquire={selfPreviewNote}
+              onBookConsultation={selfBookNote}
               onEditProfilePhoto={
                 canEditLiveListing ? () => startEdit("avatar") : undefined
               }
@@ -1646,6 +1740,7 @@ export function SpecialistDashboardProfilePreview({
           lockedPreviewIntro={lockedPreviewIntro}
           onClaimFreeSession={selfPreviewNote}
           onInquire={selfPreviewNote}
+          onBookConsultation={selfBookNote}
           onEditProfilePhoto={
             canEditLiveListing ? () => startEdit("avatar") : undefined
           }
