@@ -341,12 +341,6 @@ export function SpecialistProfileWelcomeModal({
               {nextStep.label}
             </DashboardButton>
           ) : null}
-          <FastActivateButton
-            className="dashboard-modal__secondary dashboard-welcome__later"
-            onActivate={onClose}
-          >
-            {SMOAC_PROFILE_WELCOME.secondaryCta}
-          </FastActivateButton>
         </div>
       </div>
     </DashboardModalScrim>,

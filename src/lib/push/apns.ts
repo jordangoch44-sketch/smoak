@@ -108,7 +108,7 @@ function sendOnClient(
     authorization: `bearer ${jwt}`,
     "apns-topic": BUNDLE_ID,
     "apns-push-type": "alert",
-    "apns-priority": badgeOnly ? "5" : "10",
+    "apns-priority": "10",
   };
   const collapseId = alert.collapseId?.trim();
   if (collapseId) headers["apns-collapse-id"] = collapseId.slice(0, 64);

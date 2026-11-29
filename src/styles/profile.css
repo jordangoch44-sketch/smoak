@@ -1322,7 +1322,6 @@ button.profile-hero__free-session:active {
   flex-shrink: 0;
 }
 
-.profile-hero__offer .profile-hero__leave-review,
 .profile-hero__offer .profile-hero__reviewed-status {
   margin-top: 0;
   align-self: flex-start;

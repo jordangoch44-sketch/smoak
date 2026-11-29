@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { isNativeShell } from "@/lib/native-billing";
+import { requestInquiryAppBadgeSync } from "@/lib/push/inquiry-badge-client";
 import { loadSpecialistInquiryLeads } from "@/lib/inquiry/inquiry-inbox";
 import { subscribeInquiryInbox } from "@/lib/inquiry/inquiry-inbox-state";
 import { listHiddenInquiryIds } from "@/lib/inquiry/inquiry-hidden-store";
@@ -78,7 +79,7 @@ export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number 
     if (!isSpecialist || !countReady || !isNativeShell()) return;
     if (syncedBadge.current === count) return;
     syncedBadge.current = count;
-    void fetch("/api/push/badge", { method: "POST", credentials: "same-origin" });
+    requestInquiryAppBadgeSync();
   }, [count, countReady, isSpecialist]);
 
   if (viewingInquiries) return 0;

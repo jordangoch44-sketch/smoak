@@ -46,10 +46,7 @@ import { ProfileGalleryModal } from "./ProfileGalleryModal";
 import { ProfileHeroToolbar } from "./ProfileHeroToolbar";
 import { ProfileRankBadge } from "./ProfileRankBadge";
 import { ProfileReviewMeta } from "./ProfileReviewMeta";
-import {
-  trainerFirstName,
-  type SpecialistReviewAggregate,
-} from "@/lib/reviews/specialist-review-types";
+import type { SpecialistReviewAggregate } from "@/lib/reviews/specialist-review-types";
 import {
   hasSessionPrice,
   resolveTrainerSessionPriceRange,
@@ -417,14 +414,6 @@ export function ProfileHero({
                   Book Consultation
                 </FastActivateButton>
               </div>
-              {leaveReview ? (
-                <FastActivateButton
-                  className="smoac-control profile-hero__leave-review"
-                  onActivate={leaveReview}
-                >
-                  Trained with {trainerFirstName(trainer.name)}? Leave a review
-                </FastActivateButton>
-              ) : null}
               {!isSpecialistLive && hasOwnReview ? (
                 <p className="profile-hero__reviewed-status">
                   You reviewed this specialist

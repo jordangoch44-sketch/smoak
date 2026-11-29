@@ -87,6 +87,12 @@ async function attachPushListeners(): Promise<void> {
   await PushNotifications.addListener("registrationError", (error) => {
     console.warn("[SMOAC PUSH] registration failed", error.error);
   });
+  await PushNotifications.addListener("pushNotificationReceived", () => {
+    void fetch("/api/push/badge", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  });
   await PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
     if (action.actionId !== "tap") return;
     const path = pathFromNotificationData(action.notification?.data);

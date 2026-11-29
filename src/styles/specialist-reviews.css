@@ -1059,26 +1059,6 @@ a.profile-hero__reviews-google:focus-visible {
   white-space: nowrap;
 }
 
-.profile-hero__leave-review {
-  display: inline-flex;
-  margin-top: 0.65rem;
-  min-height: 2.25rem;
-  align-items: center;
-  padding: 0.4rem 0.75rem;
-  border: 1px solid rgba(var(--aurora-lavender-rgb), 0.35);
-  border-radius: 0.75rem;
-  background: rgba(var(--aurora-lavender-rgb), 0.1);
-  color: rgba(230, 220, 255, 0.92);
-  font-size: 0.75rem;
-  font-weight: 500;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.profile-hero__leave-review:hover {
-  background: rgba(var(--aurora-lavender-rgb), 0.16);
-}
-
 .profile-hero__reviewed-status {
   margin: 0.55rem 0 0;
   font-size: 0.75rem;

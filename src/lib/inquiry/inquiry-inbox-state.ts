@@ -18,6 +18,7 @@ import {
   unflagInquiryUnread,
   unflagInquiryUnreadIds,
 } from "@/lib/inquiry/inquiry-unread-flag-store";
+import { requestInquiryAppBadgeSync } from "@/lib/push/inquiry-badge-client";
 
 export type InquiryInboxViewer = "client" | "specialist";
 
@@ -173,7 +174,10 @@ export async function persistInquiryMarkedUnread(
   );
   const liveIds = ids.filter((id) => !localIds.includes(id));
   if (localIds.length > 0) flagInquiryUnreadIds(ownerId, localIds);
-  if (liveIds.length === 0) return;
+  if (liveIds.length === 0) {
+    requestInquiryAppBadgeSync();
+    return;
+  }
 
   const supabase = getMarketplaceAuthClient();
   if (!supabase) {
@@ -204,6 +208,7 @@ export async function persistInquiryMarkedUnread(
   );
   const missed = liveIds.filter((id) => !saved.has(id));
   if (missed.length > 0) flagInquiryUnreadIds(ownerId, missed);
+  requestInquiryAppBadgeSync();
 }
 
 /** Clear the party mark-unread stamp. No-op when it is already clear. */

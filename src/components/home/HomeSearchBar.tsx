@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { HomeMarketplaceLocation } from "@/components/home/HomeMarketplaceLocation";
 import { SearchIcon } from "@/components/ui/icons";
 import {
   ExploreSearchOverlay,
@@ -189,6 +190,8 @@ export function HomeSearchBar() {
           </button>
         ) : null}
       </div>
+
+      <HomeMarketplaceLocation />
 
       <ExploreSearchOverlay
         open={overlayOpen}

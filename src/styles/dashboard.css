@@ -4495,12 +4495,6 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
   margin-top: 0;
 }
 
-.dashboard-welcome__later {
-  margin-top: 0.15rem;
-  width: auto;
-  align-self: center;
-}
-
 @media (max-width: 430px) {
   .dashboard-modal__dialog--welcome {
     padding: 1.2rem 0.9rem 1rem;

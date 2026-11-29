@@ -64,7 +64,6 @@ export const SMOAC_PROFILE_WELCOME = {
   trialCta: "Keep Pro",
   upgradeCta: "Upgrade to PRO+",
   boostCta: "Boost profile",
-  secondaryCta: "Maybe later",
 } as const;
 
 export type ProfileWelcomeTask = {

@@ -9,6 +9,7 @@ import {
   getMarketplaceAuthClient,
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
+import { requestInquiryAppBadgeSync } from "@/lib/push/inquiry-badge-client";
 import { resolveSpecialistListingAvatar } from "@/lib/inquiry/inquiry-avatars";
 import { annotateConsultationMessages } from "@/lib/consultation-request";
 import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
@@ -449,6 +450,7 @@ export async function markInquiryThreadRead(
     isSmoacWelcomeConversationId(conversationId)
   ) {
     markLocalInquiryRead(conversationId, readerRole);
+    requestInquiryAppBadgeSync();
     return;
   }
 
@@ -464,6 +466,7 @@ export async function markInquiryThreadRead(
       .eq("is_read", false),
     clearInquiryMarkedUnread(readerRole, conversationId),
   ]);
+  requestInquiryAppBadgeSync();
 }
 
 export async function markSpecialistInquiryRead(

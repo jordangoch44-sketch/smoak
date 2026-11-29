@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { syncSpecialistInquiryAppBadge } from "@/lib/push/inquiry-push";
+import { syncInquiryAppBadge } from "@/lib/push/inquiry-push";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
-/** Refresh the specialist's home-screen badge from unread inquiries. */
+/** Refresh the home-screen badge from unread inquiry threads. */
 export async function POST() {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
@@ -30,10 +30,7 @@ export async function POST() {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  if (roleRow?.role !== "specialist") {
-    return NextResponse.json({ ok: true, skipped: true });
-  }
-
-  await syncSpecialistInquiryAppBadge(user.id);
+  const role = roleRow?.role === "specialist" ? "specialist" : "client";
+  await syncInquiryAppBadge(user.id, role);
   return NextResponse.json({ ok: true });
 }

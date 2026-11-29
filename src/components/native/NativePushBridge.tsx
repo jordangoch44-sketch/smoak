@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { isNativeShell } from "@/lib/native-billing";
+import { requestInquiryAppBadgeSync } from "@/lib/push/inquiry-badge-client";
 import {
   allowPushRegistration,
   setPushNavigate,
@@ -24,6 +25,16 @@ export function NativePushBridge() {
       router.push(path);
     });
   }, [router]);
+
+  useEffect(() => {
+    if (!isReady || !isNativeShell() || !isSignedIn) return;
+    requestInquiryAppBadgeSync();
+    function onVisible() {
+      if (document.visibilityState === "visible") requestInquiryAppBadgeSync();
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [isReady, isSignedIn]);
 
   useEffect(() => {
     if (!isReady || !isNativeShell()) return;
