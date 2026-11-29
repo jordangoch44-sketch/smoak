@@ -5,6 +5,7 @@ import {
   SponsoredSpecialists,
   FeaturedSpotlightSpecialists,
   FreeFirstSessionSpecialists,
+  NearbySpecialists,
   NewSpecialists,
   HomeCalorieCalculatorCta,
 } from "@/components/home";
@@ -18,10 +19,10 @@ import type { Trainer } from "@/types/trainer";
 
 /**
  * Marketplace discovery rails — catalog from the session store.
- * Categories sit above. New Specialists is the next rail, so the sliding
- * cards sit directly under the category row. City rankings follows those
- * cards. Sponsored follows only when someone is paying for a boost. Then
- * Free 1st session, the calorie calculator, and Featured.
+ * Categories sit above. Nearby follows once a ZIP or device location is set.
+ * New Specialists is the next rail. City rankings follows those cards.
+ * Sponsored follows only when someone is paying for a boost. Then Free 1st
+ * session, the calorie calculator, and Featured.
  */
 export function HomeDiscoveryClient({
   initialCatalog,
@@ -56,6 +57,10 @@ export function HomeDiscoveryClient({
 
   return (
     <>
+      <NearbySpecialists
+        initialCatalog={resolvedCatalog}
+        catalogMode={resolvedMode}
+      />
       <NewSpecialists
         initialCatalog={resolvedCatalog}
         catalogMode={resolvedMode}

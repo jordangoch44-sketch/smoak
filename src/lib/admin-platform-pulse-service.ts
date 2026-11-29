@@ -366,6 +366,7 @@ function surfaceLabel(raw: string | null): string {
     home_sponsored: "Home sponsored",
     home_featured: "Home featured",
     home_new: "Home new",
+    home_nearby: "Home nearby",
     home_free_first: "Home free 1st session",
     home_top50: "Home Top 50",
     profile_rail: "Profile rails",

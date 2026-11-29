@@ -1384,6 +1384,11 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   padding-bottom: 1.65rem;
 }
 
+.home-page--discovery .home-nearby + .home-new {
+  padding-top: 0.35rem;
+  padding-bottom: 1.65rem;
+}
+
 .home-page--discovery .home-new + .home-sponsored,
 .home-page--discovery .home-sponsored + .home-new,
 .home-page--discovery .home-sponsored + .home-free-first {

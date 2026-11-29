@@ -12,6 +12,7 @@ const SURFACE_LABELS: Record<string, string> = {
   home_sponsored: "Homepage sponsored",
   home_featured: "Homepage spotlight",
   home_new: "Homepage new",
+  home_nearby: "Homepage nearby",
   home_top50: "Homepage Top 50",
   home_ranking_boost: "Homepage ranking boost",
   profile_rail: "Profile discovery",
