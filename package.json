@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "dev:lan": "node scripts/dev-lan.mjs",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "start:lan": "node scripts/start-lan.mjs",
     "test:exercise-search": "node --experimental-strip-types --import ./scripts/register-test-alias.mjs --test src/lib/workouts/exercise-search.test.ts",
