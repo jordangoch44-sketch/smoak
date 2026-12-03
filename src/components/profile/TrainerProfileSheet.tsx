@@ -17,7 +17,10 @@ import { useTabletViewport } from "@/hooks/useTabletViewport";
 import { restoreListingPointerAccess } from "@/lib/chrome-body-classes";
 import { clearDesktopProfilePopup } from "@/lib/desktop-profile-popup";
 import { isTrainerProfilePath } from "@/lib/motion";
-import { navigateToProfileSheetReturn } from "@/lib/profile-sheet-return";
+import {
+  navigateToProfileSheetReturn,
+  reapplyProfileSheetListingScroll,
+} from "@/lib/profile-sheet-return";
 import { ProfileSheetDismissProvider } from "./ProfileSheetDismissContext";
 import {
   ProfileSheetToolbarHostProvider,
@@ -149,6 +152,7 @@ export function TrainerProfileSheet({
        * bottom nav and header missing for 10s+.
        */
       unlockSheetChrome(lockOwnerRef.current);
+      reapplyProfileSheetListingScroll();
       markSheetDismissing();
       const root = rootRef.current;
       root?.classList.add(
@@ -163,6 +167,7 @@ export function TrainerProfileSheet({
         finishOnceRef.current = true;
         dismissFinishRef.current = null;
         clearSheetDismissing(lockOwnerRef.current);
+        reapplyProfileSheetListingScroll();
         root?.classList.add("profile-sheet-root--exited");
         /* Unmount portal before/while soft-nav clears @modal — prevents
          * a 1‑frame remnant strip under the bottom nav on iOS. */
@@ -204,6 +209,7 @@ export function TrainerProfileSheet({
     return () => {
       document.body.classList.remove("profile-desktop-popup-open");
       document.documentElement.classList.remove("profile-desktop-popup-open");
+      reapplyProfileSheetListingScroll();
     };
   }, [intercept, isSheetViewport, overlayActive]);
 
@@ -284,6 +290,7 @@ export function TrainerProfileSheet({
       openAnimRef.current = null;
       unlockSheetChrome(owner);
       clearSheetDismissing(owner);
+      reapplyProfileSheetListingScroll();
     };
   }, [exited, intercept, isSheetViewport, overlayActive, reduceMotion]);
 

@@ -1,12 +1,12 @@
 "use client";
 
-/** Trainer image with gradient + initials fallback on load error / missing src */
-import Image from "next/image";
+/** Trainer image with gradient + initials behind the photo, and initials alone if it fails. */
 import { useEffect, useState } from "react";
+import {
+  listingImageUrl,
+  type ListingImageWidth,
+} from "@/lib/media/listing-image";
 import { cn, getInitials } from "@/lib/utils";
-
-/** Drop a photo that never finishes so it cannot hold the connection. */
-const PHOTO_GIVE_UP_MS = 12_000;
 
 const sizeClasses = {
   compact: "h-[104px] w-[88px] rounded-xl",
@@ -16,6 +16,17 @@ const sizeClasses = {
 } as const;
 
 export type TrainerThumbnailSize = keyof typeof sizeClasses;
+
+/**
+ * One optimizer width. A srcset makes Safari start the largest file (the img
+ * `src`) before `srcset` arrives, so a phone search never finishes the photo.
+ */
+const LISTING_WIDTH: Record<TrainerThumbnailSize, ListingImageWidth> = {
+  compact: 384,
+  square: 384,
+  card: 640,
+  hero: 1080,
+};
 
 /** Portrait crop — faces sit higher in the frame than landscape stock. */
 const imageObjectClass: Record<TrainerThumbnailSize, string> = {
@@ -80,20 +91,15 @@ export function TrainerThumbnail({
   imageClassName,
 }: TrainerThumbnailProps) {
   const normalizedSrc = normalizeImageSrc(src);
+  const sizedSrc = normalizedSrc
+    ? listingImageUrl(normalizedSrc, LISTING_WIDTH[size])
+    : null;
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const initials = getInitials(name);
 
   useEffect(() => {
     setFailed(false);
-    setLoaded(false);
-  }, [normalizedSrc]);
-
-  useEffect(() => {
-    if (!normalizedSrc || failed || loaded) return;
-    const timer = window.setTimeout(() => setFailed(true), PHOTO_GIVE_UP_MS);
-    return () => window.clearTimeout(timer);
-  }, [normalizedSrc, failed, loaded]);
+  }, [sizedSrc]);
 
   return (
     <div
@@ -104,27 +110,19 @@ export function TrainerThumbnail({
       )}
     >
       <InitialsFallback initials={initials} size={size} overlay />
-      {normalizedSrc && !failed ? (
-        <Image
-          src={normalizedSrc}
+      {sizedSrc && !failed ? (
+        <img
+          src={sizedSrc}
           alt={alt ?? name}
-          fill
-          priority={priority}
-          sizes={
-            size === "compact"
-              ? "88px"
-              : size === "square"
-                ? "128px"
-                : size === "hero"
-                  ? "100vw"
-                  : "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-          }
           className={cn(
+            "absolute inset-0 h-full w-full",
             imageObjectClass[size],
-            imageClassName,
-            loaded ? "opacity-100" : "opacity-0"
+            imageClassName
           )}
-          onLoad={() => setLoaded(true)}
+          decoding="async"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "low"}
+          draggable={false}
           onError={() => setFailed(true)}
         />
       ) : null}

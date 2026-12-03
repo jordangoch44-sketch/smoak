@@ -1,7 +1,10 @@
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { isTrainerProfilePath } from "@/lib/motion";
 import { SITE_ROUTES } from "@/lib/navigation";
-import { trackProfileSheetReturnPath } from "@/lib/profile-sheet-return";
+import {
+  rememberProfileSheetListingScroll,
+  trackProfileSheetReturnPath,
+} from "@/lib/profile-sheet-return";
 import { TABLET_MAX_WIDTH_QUERY } from "@/lib/viewport";
 
 let queuedDesktopProfileHref: string | null = null;
@@ -55,6 +58,7 @@ export function openMarketplaceProfileSheet(
     return;
   }
 
+  rememberProfileSheetListingScroll();
   if (options?.replace && router.replace) {
     router.replace(href, { scroll: false });
     return;

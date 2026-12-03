@@ -134,8 +134,10 @@ export function TrainerProfilePageClient({
       sheetBody.scrollTop = 0;
       return;
     }
+    /* Intercept keeps the listing mounted. Never scroll that page to the top. */
+    if (intercept) return;
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [routeId]);
+  }, [intercept, routeId]);
 
   if (!trainer && hydrated && catalogReady) {
     return (

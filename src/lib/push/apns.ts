@@ -33,11 +33,13 @@ function privateKeyPem(): string {
 }
 
 export function apnsConfigured(): boolean {
-  return Boolean(
+  const ok = Boolean(
     process.env.APNS_KEY_ID?.trim() &&
       process.env.APNS_TEAM_ID?.trim() &&
       privateKeyPem().includes("BEGIN PRIVATE KEY")
   );
+  if (!ok) warnMissingCredentials();
+  return ok;
 }
 
 function warnMissingCredentials(): void {

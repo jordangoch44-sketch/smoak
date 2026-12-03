@@ -10,7 +10,10 @@ import {
 } from "@/lib/mobile-chrome";
 import { scrubStaleChromeBodyOverlays } from "@/lib/chrome-body-classes";
 import { notifyExploreMapLayout } from "@/lib/explore-map-layout";
-import { trackProfileSheetReturnPath } from "@/lib/profile-sheet-return";
+import {
+  settleProfileSheetListingScroll,
+  trackProfileSheetReturnPath,
+} from "@/lib/profile-sheet-return";
 
 /** Clears stale scroll locks when leaving Search or after interrupted tab transitions. */
 export function SiteRouteScrollHygiene() {
@@ -22,7 +25,9 @@ export function SiteRouteScrollHygiene() {
 
   useLayoutEffect(() => {
     if (typeof window !== "undefined") {
-      trackProfileSheetReturnPath(pathname, window.location.search);
+      const search = window.location.search;
+      trackProfileSheetReturnPath(pathname, search);
+      settleProfileSheetListingScroll(pathname, search);
     }
     scrubStaleChromeBodyOverlays();
     if (!isExploreNavPath(pathname)) {

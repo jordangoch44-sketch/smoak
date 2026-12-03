@@ -112,6 +112,7 @@ function CardPhotos({
   const [gaveUp, setGaveUp] = useState(false);
   const [firstReady, setFirstReady] = useState(false);
   const pressRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
   const photoKey = photos.join("\0");
   const visible = photos
     .map((src, index) => ({ src, index }))
@@ -127,7 +128,16 @@ function CardPhotos({
 
   useEffect(() => {
     if (!enabled || firstReady || photos.length === 0) return;
-    const timer = window.setTimeout(() => setGaveUp(true), 12_000);
+    const timer = window.setTimeout(() => {
+      const ready = [...(stripRef.current?.querySelectorAll("img") ?? [])].some(
+        (img) => img.complete && img.naturalWidth > 0
+      );
+      if (ready) {
+        setFirstReady(true);
+        return;
+      }
+      setGaveUp(true);
+    }, 12_000);
     return () => window.clearTimeout(timer);
   }, [enabled, firstReady, photoKey, photos.length]);
 
@@ -142,6 +152,7 @@ function CardPhotos({
   return (
     <>
       <div
+        ref={stripRef}
         className={cn(
           "explore-bottom-card__photo-strip",
           scrollable && "explore-bottom-card__photo-strip--scroll"
