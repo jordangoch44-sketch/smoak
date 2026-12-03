@@ -131,8 +131,8 @@ export function getManagedTrainerBaseById(trainerId: string): Trainer | undefine
     const approved = getApprovedSpecialistProfileById(trainerId);
     if (!approved) return fromApp;
 
-    /* Approved catalog holds durable gallery / pins / cover after publish.
-     * Application media alone drops pins and can stale the header slideshow.
+    /* Approved catalog holds the durable gallery and cover after publish.
+     * Application media alone can stale the header slideshow.
      * An explicit empty slideshow save must not restore old catalog photos. */
     const appHasHeaderMedia = Boolean(
       (application.media?.trainingVideoUrls ?? "").trim()

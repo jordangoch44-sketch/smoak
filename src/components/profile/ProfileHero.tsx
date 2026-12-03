@@ -5,17 +5,11 @@ import type { Trainer } from "@/types";
 import type { TrainerCityRanking } from "@/data/city-rankings";
 import { formatIndexableProviderLocation } from "@/lib/seo/specialist-search-places";
 import {
-  buildTrainerGalleryImages,
   getProfileGalleryMedia,
   resolveGalleryIndexForUrl,
-  resolveGalleryItemForUrl,
 } from "@/lib/trainer-gallery";
 import { formatClipSecondsLabel } from "@/lib/media/video-file";
-import {
-  normalizePinnedPhotos,
-  pinAllowList,
-  specialistMediaLimitsForPlan,
-} from "@/lib/specialist-media-limits";
+import { specialistMediaLimitsForPlan } from "@/lib/specialist-media-limits";
 import { isTrainerProPlus } from "@/lib/specialist-premium";
 import {
   getProfileAccentRgb,
@@ -32,9 +26,6 @@ import { TrainerDistanceLabel } from "@/components/trainers/TrainerDistanceLabel
 import { TrainerProfessionLabel } from "@/components/trainers/TrainerProfessionLabel";
 import {
   CalendarIcon,
-  LockIcon,
-  PhotosStackIcon,
-  PinIcon,
   SendIcon,
   TicketIcon,
 } from "@/components/ui/icons";
@@ -62,8 +53,6 @@ interface ProfileHeroProps {
   onLeaveReview?: () => void;
   /** Dashboard Live tab — same client hero, minus sheet toolbar (close/save would leave the dashboard) */
   variant?: "public" | "specialist-live";
-  /** Owner Live — Free pin teaser with lock overlays. Never used on Marketplace. */
-  lockedPreviewPins?: string[];
   /** Live tab — Edit chip on the circular profile photo */
   onEditProfilePhoto?: () => void;
   /** Public profile — claim CTA opens inquire */
@@ -72,7 +61,6 @@ interface ProfileHeroProps {
   onInquire: () => void;
   /** Opens the consultation request. */
   onBookConsultation?: () => void;
-  onUpgrade?: () => void;
 }
 
 export function ProfileHero({
@@ -83,12 +71,10 @@ export function ProfileHero({
   hasOwnReview,
   onLeaveReview,
   variant = "public",
-  lockedPreviewPins,
   onEditProfilePhoto,
   onClaimFreeSession,
   onInquire,
   onBookConsultation,
-  onUpgrade,
 }: ProfileHeroProps) {
   const isSpecialistLive = variant === "specialist-live";
   const ranking = cityRanking;
@@ -97,11 +83,6 @@ export function ProfileHero({
     trainer.isPremium === true || isProPlus,
     isProPlus
   );
-  const coverImages = buildTrainerGalleryImages(
-    trainer.gallery,
-    trainer.heroImage,
-    trainer.galleryImages
-  ).slice(0, mediaLimits.images);
   const rawGalleryMedia = getProfileGalleryMedia(
     trainer.gallery,
     trainer.galleryImages,
@@ -120,30 +101,7 @@ export function ProfileHero({
     return true;
   });
   const isPaidPlan = trainer.isPremium === true || isProPlus;
-  const canShowPins = isPaidPlan;
-  const pinVideos = galleryMedia
-    .filter((item) => item.type === "video")
-    .map((item) => item.url);
-  const livePins = canShowPins
-    ? normalizePinnedPhotos(
-        trainer.pinnedPhotos,
-        pinAllowList(coverImages, pinVideos)
-      )
-    : [];
-  const lockedPins =
-    isSpecialistLive && !canShowPins
-      ? normalizePinnedPhotos(lockedPreviewPins)
-      : [];
-  const pinsLocked = lockedPins.length > 0;
-  const pinnedPhotos = canShowPins ? livePins : lockedPins;
-  const pinnedPhotoSet = new Set(pinnedPhotos);
-  const remainingGalleryPhotos = galleryMedia.filter(
-    (item) => item.type === "image" && !pinnedPhotoSet.has(item.url)
-  );
-  const remainingPhotoCount = remainingGalleryPhotos.length;
-  const firstRemainingPhotoUrl = remainingGalleryPhotos[0]?.url;
-  const showMetaGalleryButton =
-    remainingPhotoCount > 0 && pinnedPhotos.length === 0;
+  const showGalleryStrip = galleryMedia.length >= 2;
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
   const showSessionPrice = hasSessionPrice(
@@ -277,80 +235,44 @@ export function ProfileHero({
 
         <div className="profile-hero__content relative px-4 pb-5 sm:px-6 sm:pb-7 lg:pb-8">
           <div className="mx-auto max-w-7xl">
-            {pinnedPhotos.length > 0 ? (
+            {showGalleryStrip ? (
               <div
-                className={cn(
-                  "profile-hero__pinned",
-                  remainingPhotoCount > 0 && "profile-hero__pinned--with-more"
-                )}
+                className="profile-hero__gallery"
                 aria-label={
-                  pinsLocked
-                    ? "Pinned photos locked on Free"
-                    : "Pinned photos and videos"
+                  galleryMedia.some((item) => item.type === "video")
+                    ? "Photos and videos"
+                    : "Photos"
                 }
               >
-                {pinnedPhotos.map((url, index) => {
-                  const item = resolveGalleryItemForUrl(galleryMedia, url);
-                  const isVideo = item?.type === "video";
-                  const preview = isVideo ? item.thumbnail || "" : url;
-                  return (
-                    <FastActivateButton
-                      key={url}
-                      className={cn(
-                        "profile-hero__pinned-tile",
-                        pinsLocked && "profile-hero__pinned-tile--locked"
-                      )}
-                      aria-label={
-                        pinsLocked
-                          ? `Pinned photo ${index + 1}, locked on Free. Upgrade to show on Marketplace.`
-                          : isVideo
-                            ? `Play pinned video ${index + 1}`
-                            : `Open pinned photo ${index + 1}`
-                      }
-                      slopPx={MEDIA_TAP_SLOP_PX}
-                      onActivate={() => {
-                        if (pinsLocked) {
-                          onUpgrade?.();
-                          return;
+                <div className="profile-hero__gallery-track">
+                  {galleryMedia.map((item, index) => {
+                    const isVideo = item.type === "video";
+                    const preview = isVideo ? item.thumbnail || "" : item.url;
+                    return (
+                      <FastActivateButton
+                        key={item.id || item.url}
+                        className="profile-hero__gallery-tile"
+                        aria-label={
+                          isVideo
+                            ? `Play video ${index + 1}`
+                            : `Open photo ${index + 1}`
                         }
-                        openGallery(url);
-                      }}
-                    >
-                      {preview ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={preview} alt="" />
-                      ) : null}
-                      <span className="profile-hero__pinned-mark" aria-hidden>
-                        <PinIcon className="profile-hero__pinned-mark-icon" />
-                      </span>
-                      {isVideo && !pinsLocked ? (
-                        <span className="profile-hero__pinned-seconds">
-                          {formatClipSecondsLabel(item.duration ?? 0)}
-                        </span>
-                      ) : null}
-                      {pinsLocked ? (
-                        <span className="profile-hero__pinned-lock">
-                          <LockIcon className="profile-hero__pinned-lock-icon" />
-                        </span>
-                      ) : null}
-                    </FastActivateButton>
-                  );
-                })}
-                {remainingPhotoCount > 0 ? (
-                  <FastActivateButton
-                    className="smoac-control profile-hero__more-photos"
-                    aria-label={`View ${remainingPhotoCount} more ${
-                      remainingPhotoCount === 1 ? "photo" : "photos"
-                    }`}
-                    slopPx={MEDIA_TAP_SLOP_PX}
-                    onActivate={() => openGallery(firstRemainingPhotoUrl)}
-                  >
-                    <PhotosStackIcon className="profile-hero__more-photos-icon" />
-                    <span className="profile-hero__more-photos-count">
-                      +{remainingPhotoCount}
-                    </span>
-                  </FastActivateButton>
-                ) : null}
+                        slopPx={MEDIA_TAP_SLOP_PX}
+                        onActivate={() => openGallery(item.url)}
+                      >
+                        {preview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={preview} alt="" />
+                        ) : null}
+                        {isVideo ? (
+                          <span className="profile-hero__gallery-seconds">
+                            {formatClipSecondsLabel(item.duration ?? 0)}
+                          </span>
+                        ) : null}
+                      </FastActivateButton>
+                    );
+                  })}
+                </div>
               </div>
             ) : null}
 
@@ -421,16 +343,6 @@ export function ProfileHero({
               ) : null}
             </div>
 
-            {showMetaGalleryButton ? (
-              <FastActivateButton
-                className="profile-hero__view-gallery"
-                aria-label="View specialist gallery"
-                onActivate={() => openGallery()}
-              >
-                <PhotosStackIcon className="profile-hero__view-gallery-icon" />
-                View Gallery
-              </FastActivateButton>
-            ) : null}
           </div>
         </div>
       </section>

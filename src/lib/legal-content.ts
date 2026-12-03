@@ -403,7 +403,7 @@ export const PRICING_SECTIONS: LegalSection[] = [
   {
     title: "For specialists",
     paragraphs: [
-      "Creating a specialist profile, appearing in Explore, and receiving inquiries are free. Every public profile includes the full listing: photos, intro video, profile videos, pins, and client results.",
+      "Creating a specialist profile, appearing in Explore, and receiving inquiries are free. Every public profile includes the full listing: photos, intro video, profile videos, and client results.",
       "SMOAC is not charging for memberships or profile boosts while the marketplace grows. Session prices you show on your profile are what you charge your clients. They are not a SMOAC fee.",
     ],
   },

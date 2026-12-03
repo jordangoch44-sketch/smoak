@@ -26,14 +26,12 @@ import { SmoacReviewsSection } from "./SmoacReviewsSection";
 
 /**
  * Marketplace specialist profile body — Live dashboard and /trainers/[id]
- * render this same tree so an edit updates both views. Owner Live may pass
- * locked pin teasers; Marketplace never does.
+ * render this same tree so an edit updates both views.
  */
 export function TrainerProfileView({
   trainer,
   cityRanking = null,
   variant = "public",
-  lockedPreviewPins,
   lockedPreviewIntro,
   onClaimFreeSession,
   onInquire,
@@ -45,8 +43,6 @@ export function TrainerProfileView({
   trainer: Trainer;
   cityRanking?: TrainerCityRanking | null;
   variant?: "public" | "specialist-live";
-  /** Owner Live only — Free pin teaser; never passed on Marketplace. */
-  lockedPreviewPins?: string[];
   /** Owner Live only — Free intro-video teaser; never passed on Marketplace. */
   lockedPreviewIntro?: TrainerIntroVideo;
   onClaimFreeSession?: () => void;
@@ -131,7 +127,6 @@ export function TrainerProfileView({
       <ProfileHero
         trainer={trainer}
         variant={variant}
-        lockedPreviewPins={isSpecialistLive ? lockedPreviewPins : undefined}
         smoacAggregate={aggregate}
         cityRanking={cityRanking}
         canLeaveReview={isSpecialistLive ? false : canLeaveReview}
@@ -152,7 +147,6 @@ export function TrainerProfileView({
         onEditProfilePhoto={
           isSpecialistLive ? onEditProfilePhoto : undefined
         }
-        onUpgrade={isSpecialistLive ? onUpgrade : undefined}
       />
 
       <div className="mx-auto max-w-7xl px-4 pb-16 pt-3 sm:px-6 sm:pb-20 sm:pt-5 lg:py-12">

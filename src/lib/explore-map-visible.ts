@@ -67,6 +67,22 @@ export function visibleSpecialistSlides(
   return slides;
 }
 
+/**
+ * Cards under the map.
+ * A tapped gym pin shows only that gym, in pin order, with no heading.
+ * A headshot pin keeps the viewport roster.
+ */
+export function exploreMapCarouselSlides(
+  pinnedGym: ExploreMapCluster | null,
+  visibleSlides: readonly ExploreMapCardSlide[]
+): ExploreMapCardSlide[] {
+  if (pinnedGym?.kind !== "gym") return [...visibleSlides];
+  return pinnedGym.trainers.map((trainer) => ({
+    trainer,
+    clusterId: pinnedGym.id,
+  }));
+}
+
 export function findExploreMapSlide(
   clusters: readonly ExploreMapCluster[],
   trainerId: string | null | undefined

@@ -1,5 +1,5 @@
+import { fetchApprovedCatalogFromApp } from "@/lib/profiles/fetch-approved-catalog-client";
 import {
-  fetchApprovedSpecialistProfiles,
   fetchSpecialistModerationSnapshot,
   setSpecialistProfileStatus,
   upsertSpecialistProfile,
@@ -207,14 +207,9 @@ async function runCatalogHydrate(): Promise<void> {
   }, HYDRATE_MS);
 
   try {
-    if (!supabase) {
-      /* Live mode: rely on SSR prime / empty — never promote localStorage */
-      setPublicCatalogMode("live");
-      markHydratedAndNotify();
-      return;
-    }
-
-    const result = await fetchApprovedSpecialistProfiles(supabase);
+    /* Public list comes from /api/catalog/approved so the phone never
+     * downloads embedded photo bytes. Auth client is only for admin mirrors. */
+    const result = await fetchApprovedCatalogFromApp();
 
     if (generation !== loadGeneration) return;
 
@@ -248,7 +243,7 @@ async function runCatalogHydrate(): Promise<void> {
     markHydratedAndNotify();
 
     try {
-      await syncModerationMirrorsFromRemote(supabase);
+      if (supabase) await syncModerationMirrorsFromRemote(supabase);
     } catch (err) {
       console.warn(
         "[SMOAC profiles] moderation mirror sync failed:",

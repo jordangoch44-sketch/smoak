@@ -22,7 +22,8 @@ if (typeof window !== "undefined" && isAppleMapsConfigured()) {
 /**
  * Explore map — Apple Maps (MapKit JS, dark) when
  * `NEXT_PUBLIC_APPLE_MAPS_TOKEN` is set; otherwise OpenFreeMap via Leaflet.
- * Supports Option B multi-trainer clustering and carousel callouts.
+ * Shared gyms use one dumbbell pin. Other specialists keep headshot pins.
+ * Zoomed in, Apple fitness centers appear as quieter dumbbells with no count.
  */
 export function ExploreMap(props: ExploreMapProps) {
   if (isAppleMapsConfigured()) {

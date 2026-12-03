@@ -247,6 +247,13 @@ export function SpecialistOverviewBoard({
       <section className="overview-chart" aria-label="Performance" aria-busy={loading}>
         {loading ? <p className="sr-only">Loading performance</p> : null}
         <div className="overview-chart__metrics" role="tablist" aria-label="Metric">
+          <span
+            className="overview-chart__metric-bar"
+            style={{
+              transform: `translate3d(${Math.max(0, METRICS.findIndex((item) => item.id === metric)) * 100}%, 0, 0)`,
+            }}
+            aria-hidden
+          />
           {METRICS.map((item) => (
             <button
               key={item.id}

@@ -1,16 +1,22 @@
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { safeExploreMapImageSrc } from "@/lib/explore-map-popup";
+import { listingImageUrl } from "@/lib/media/listing-image";
 import { primeTrainerProfile } from "@/lib/primed-trainer-profile";
 import { trainerProfilePath } from "@/lib/trainer-profile-path";
 import type { Trainer } from "@/types/trainer";
 
-/** Decode the marketplace photo so the sheet/card can paint from cache. */
+/**
+ * Warm a small card photo only. The original file stays off this request so
+ * it cannot crowd out the profile route on a weak connection.
+ */
 export function preloadTrainerPhoto(url: string | undefined | null): void {
   const src = safeExploreMapImageSrc(url);
-  if (!src || typeof window === "undefined") return;
+  const sized = src ? listingImageUrl(src, 384) : null;
+  if (!sized || typeof window === "undefined") return;
   const img = new Image();
   img.decoding = "async";
-  img.src = src;
+  img.fetchPriority = "low";
+  img.src = sized;
 }
 
 /** Prime sheet data + prefetch route as early as pointer-down (before click). */

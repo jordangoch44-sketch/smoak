@@ -23,6 +23,7 @@ import {
   cn,
 } from "@/lib/utils";
 import { formatTrainerSessionPrice } from "@/lib/session-price";
+import { listingImageUrl } from "@/lib/media/listing-image";
 import { warmExploreMapCluster } from "@/lib/warm-trainer-profile-navigation";
 import { VerifiedBadgeMark } from "@/components/ui/VerifiedBadgeMark";
 import { SaveTrainerButton } from "@/components/trainers/SaveTrainerButton";
@@ -98,16 +99,39 @@ function CardPhotos({
   trainerId,
   displayName,
   photos,
+  enabled,
 }: {
   trainerId: string;
   displayName: string;
   photos: string[];
+  /** Nearby cards only. Farther profiles stay initials so photos cannot stall the list. */
+  enabled: boolean;
 }) {
   const [photoIndex, setPhotoIndex] = useState(0);
+  const [failed, setFailed] = useState<Record<number, true>>({});
+  const [gaveUp, setGaveUp] = useState(false);
+  const [firstReady, setFirstReady] = useState(false);
   const pressRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const scrollable = photos.length > 1;
+  const photoKey = photos.join("\0");
+  const visible = photos
+    .map((src, index) => ({ src, index }))
+    .filter((photo) => !failed[photo.index]);
+  const scrollable = visible.length > 1;
 
-  if (photos.length === 0) {
+  useEffect(() => {
+    setFailed({});
+    setGaveUp(false);
+    setFirstReady(false);
+    setPhotoIndex(0);
+  }, [photoKey, enabled]);
+
+  useEffect(() => {
+    if (!enabled || firstReady || photos.length === 0) return;
+    const timer = window.setTimeout(() => setGaveUp(true), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [enabled, firstReady, photoKey, photos.length]);
+
+  if (!enabled || gaveUp || visible.length === 0) {
     return (
       <div className="explore-bottom-card__photo-fallback" aria-hidden="true">
         {getInitials(displayName)}
@@ -153,29 +177,39 @@ function CardPhotos({
             : undefined
         }
       >
-        {photos.map((src, index) => (
+        {visible.map(({ src, index }, visibleIndex) => {
+          const sized = listingImageUrl(src, 384) ?? src;
+          return (
           <img
             key={`${trainerId}-${index}`}
-            src={src}
+            src={sized}
             alt={
-              photos.length > 1
-                ? `${displayName}, photo ${index + 1} of ${photos.length}`
+              visible.length > 1
+                ? `${displayName}, photo ${visibleIndex + 1} of ${visible.length}`
                 : displayName
             }
             width={240}
             height={320}
             className="explore-bottom-card__photo"
             decoding="async"
-            fetchPriority={index === 0 ? "high" : "low"}
+            loading={visibleIndex === 0 ? "eager" : "lazy"}
+            fetchPriority="low"
             draggable={false}
+            onLoad={visibleIndex === 0 ? () => setFirstReady(true) : undefined}
+            onError={() =>
+              setFailed((current) =>
+                current[index] ? current : { ...current, [index]: true }
+              )
+            }
           />
-        ))}
+          );
+        })}
       </div>
       {scrollable ? (
         <div className="explore-bottom-card__photo-dots" aria-hidden="true">
-          {photos.map((src, index) => (
+          {visible.map((photo, index) => (
             <span
-              key={`${src}-${index}`}
+              key={`${photo.src}-${photo.index}`}
               className={cn(
                 "explore-bottom-card__photo-dot",
                 index === photoIndex && "explore-bottom-card__photo-dot--active"
@@ -309,7 +343,14 @@ export function ExploreMapBottomCard({
   const scrollInstant = useCallback(
     (index: number) => {
       const film = filmRef.current;
-      if (!film || trackRef.current.length < 2) return true;
+      if (!film) return false;
+      if (trackRef.current.length < 2) {
+        film.style.transition = "none";
+        film.style.willChange = "";
+        film.style.transform = "translate3d(0, 0, 0)";
+        offsetRef.current = 0;
+        return true;
+      }
       const stride = cardStride();
       const first = film.children[0] as HTMLElement | undefined;
       if (!first || first.offsetWidth === 0 || stride <= 1) return false;
@@ -694,7 +735,7 @@ export function ExploreMapBottomCard({
         )}
       >
         <div ref={filmRef} className="explore-bottom-card__film">
-        {track.map(({ trainer }) => {
+        {track.map(({ trainer }, slideIndex) => {
           const profession =
             resolveTrainerProfessionCategory(trainer) ||
             trainer.profession ||
@@ -748,6 +789,7 @@ export function ExploreMapBottomCard({
                       trainerId={trainer.id}
                       displayName={displayName}
                       photos={photos}
+                      enabled={Math.abs(slideIndex - displayIndex) <= 1}
                     />
                     <div className="explore-bottom-card__photo-badges">
                       {verified ? (
@@ -795,15 +837,17 @@ export function ExploreMapBottomCard({
                           ·
                         </span>
                       ) : null}
-                      {locationClean ? (
-                        <span className="explore-bottom-card__location">
-                          {locationClean}
-                        </span>
-                      ) : null}
-                      <TrainerDistanceLabel
-                        trainer={trainer}
-                        className="explore-bottom-card__distance"
-                      />
+                      <span className="explore-bottom-card__place">
+                        {locationClean ? (
+                          <span className="explore-bottom-card__location">
+                            {locationClean}
+                          </span>
+                        ) : null}
+                        <TrainerDistanceLabel
+                          trainer={trainer}
+                          className="explore-bottom-card__distance"
+                        />
+                      </span>
                     </div>
                     <div className="explore-bottom-card__price-row">
                       <span className="explore-bottom-card__price-val">

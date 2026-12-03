@@ -22,11 +22,9 @@ import {
   inspectPhoneVideoFile,
 } from "@/lib/media/video-file";
 import {
-  PINNED_PHOTOS_MAX,
   parseMediaUrlList,
   serializeMediaUrlList,
   SPECIALIST_MEDIA_LIMITS,
-  specialistMediaLimitsForPlan,
 } from "@/lib/specialist-media-limits";
 import { SPECIALIST_STORAGE_ACCEPT } from "@/lib/supabase/constants";
 import { LockIcon } from "@/components/ui/icons";
@@ -35,15 +33,12 @@ import { cn } from "@/lib/utils";
 interface SpecialistVideosEditorProps {
   videoNotes: string;
   videoPostersJson: string;
-  pinnedPhotos: string[];
-  isPremium: boolean;
   isProPlus: boolean;
   specialistId?: string | null;
   onUpgrade?: () => void;
   onChange: (patch: {
     videoNotes?: string;
     videoPostersJson?: string;
-    pinnedPhotos?: string[];
   }) => void;
 }
 
@@ -55,22 +50,16 @@ interface FrameQueueItem {
 export function SpecialistVideosEditor({
   videoNotes,
   videoPostersJson,
-  pinnedPhotos,
-  isPremium,
   isProPlus,
   specialistId,
   onUpgrade,
   onChange,
 }: SpecialistVideosEditorProps) {
   const inputId = useId();
-  const limits = specialistMediaLimitsForPlan(isPremium, isProPlus);
-  const videoCap = isProPlus
-    ? limits.videos
-    : SPECIALIST_MEDIA_LIMITS.proPlus.videos;
+  const videoCap = SPECIALIST_MEDIA_LIMITS.proPlus.videos;
   const urls = parseMediaUrlList(videoNotes);
   const posters = parseVideoPosterMap(videoPostersJson);
   const atLimit = urls.length >= videoCap;
-  const atPinLimit = pinnedPhotos.length >= PINNED_PHOTOS_MAX;
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,29 +73,7 @@ export function SpecialistVideosEditor({
     onChange({
       videoNotes: serializeMediaUrlList(nextUrls),
       videoPostersJson: serializeVideoPosterMap(pruned),
-      pinnedPhotos: pinnedPhotos.filter(
-        (url) => nextUrls.includes(url) || !urls.includes(url)
-      ),
     });
-  }
-
-  function togglePin(url: string) {
-    if (!isPremium) {
-      onUpgrade?.();
-      return;
-    }
-    if (pinnedPhotos.includes(url)) {
-      onChange({
-        pinnedPhotos: pinnedPhotos.filter((item) => item !== url),
-      });
-      return;
-    }
-    if (atPinLimit) {
-      setError(`You can pin up to ${PINNED_PHOTOS_MAX} photos or videos.`);
-      return;
-    }
-    setError(null);
-    onChange({ pinnedPhotos: [...pinnedPhotos, url] });
   }
 
   async function handleAdd(event: ChangeEvent<HTMLInputElement>) {
@@ -228,15 +195,14 @@ export function SpecialistVideosEditor({
       </div>
       <p className="specialist-media-editor__hint">
         {isProPlus
-          ? `Add up to ${videoCap} clips from your phone, 45 seconds each. Pick the thumbnail still, then pin it under your bio if you want.`
+          ? `Add up to ${videoCap} clips from your phone, 45 seconds each. They show in the gallery in slideshow order.`
           : urls.length > 0
             ? "Your videos are saved. They stay off Marketplace until you restore PRO+."
-            : `Add up to ${videoCap} clips from your phone, 45 seconds each. Pick the thumbnail still, then pin it under your bio if you want.`}
+            : `Add up to ${videoCap} clips from your phone, 45 seconds each. They show in the gallery in slideshow order.`}
       </p>
       <div className="specialist-media-editor__pin-row" aria-label="Profile videos">
         {urls.map((url, index) => {
           const poster = resolveVideoPoster(posters, url);
-          const isPinned = pinnedPhotos.includes(url);
           return (
             <div
               key={`${url}-${index}`}
@@ -260,21 +226,6 @@ export function SpecialistVideosEditor({
                 </span>
               </div>
               <div className="specialist-media-editor__video-tile-actions">
-                <button
-                  type="button"
-                  className={cn(
-                    "smoac-control specialist-media-editor__thumb-btn",
-                    isPinned && "specialist-media-editor__thumb-btn--pinned",
-                    !isPremium && "specialist-media-editor__thumb-btn--locked"
-                  )}
-                  onClick={() => togglePin(url)}
-                  disabled={isPremium ? !isPinned && atPinLimit : false}
-                >
-                  {isPinned ? "Pinned" : "Pin"}
-                  {!isPremium ? (
-                    <LockIcon className="specialist-media-editor__btn-lock" />
-                  ) : null}
-                </button>
                 <button
                   type="button"
                   className="smoac-control specialist-media-editor__thumb-btn specialist-media-editor__thumb-btn--danger"

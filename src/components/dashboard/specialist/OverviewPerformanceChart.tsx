@@ -22,6 +22,35 @@ function formatDay(key: string): string {
   return `${names[(month ?? 1) - 1]} ${day}`;
 }
 
+function formatSelectedDay(key: string): string {
+  const [, month, day] = key.split("-").map(Number);
+  const names = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
+  return `${names[(month ?? 1) - 1]} ${day}`;
+}
+
+function selectedCountLabel(value: number, metricLabel: string): string {
+  const count = value.toLocaleString();
+  if (metricLabel === "Profile views") {
+    return `${count} ${value === 1 ? "view" : "views"}`;
+  }
+  const noun = metricLabel.toLowerCase();
+  if (value === 1 && noun.endsWith("s")) return `${count} ${noun.slice(0, -1)}`;
+  return `${count} ${noun}`;
+}
+
 /** Monotone curve through the real daily points. The path visits every point. */
 function smoothLine(points: Array<{ x: number; y: number }>): string {
   if (points.length === 0) return "";
@@ -235,10 +264,10 @@ export function OverviewPerformanceChart({
       </svg>
       {selected ? (
         <p className="overview-chart__tip" role="status">
-          <span>{formatDay(selected.date)}</span>
-          <strong>
-            {selected.value.toLocaleString()} {metricLabel.toLowerCase()}
-          </strong>
+          <span className="overview-chart__tip-date">{formatSelectedDay(selected.date)}</span>
+          <span className="overview-chart__tip-count">
+            ({selectedCountLabel(selected.value, metricLabel)})
+          </span>
         </p>
       ) : points.every((point) => point.value === 0) ? (
         <p className="overview-chart__hint">No activity in this period.</p>

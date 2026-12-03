@@ -1,7 +1,11 @@
 import type { Trainer } from "@/types";
 import { getTrainerCoordinates } from "@/lib/trainer-location";
 import { formatProviderLocation } from "@/lib/provider-location";
-import { escapeExploreMapHtml, safeExploreMapImageSrc } from "@/lib/explore-map-popup";
+import {
+  buildStackedPhotoHtml,
+  escapeExploreMapHtml,
+  safeExploreMapImageSrc,
+} from "@/lib/explore-map-popup";
 import { isTrainerVerified } from "@/lib/trainer-sponsorship";
 
 /**
@@ -10,8 +14,14 @@ import { isTrainerVerified } from "@/lib/trainer-sponsorship";
  */
 export const CLUSTER_PROXIMITY_DEGREES = 0.0008;
 
+export type ExploreMapPinKind = "gym" | "specialist";
+
 export interface ExploreMapCluster {
   id: string;
+  /** Gym pins share one confirmed location. Specialist pins are headshots. */
+  kind: ExploreMapPinKind;
+  /** Set for gym pins. Distinct ids are never merged by address or distance. */
+  gymLocationId?: string;
   latitude: number;
   longitude: number;
   trainers: Trainer[];
@@ -229,7 +239,7 @@ const UNIT_LABELS = new Set(["suite", "ste", "unit", "apt", "apartment"]);
  * Returns null when there is no street number, so a city-only string
  * cannot group unrelated specialists.
  */
-function facilityAddressKey(raw: string | undefined): string | null {
+export function facilityAddressKey(raw: string | undefined): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
 
@@ -276,10 +286,31 @@ function sameFacilityAddress(
   return Boolean(a && b && a === b);
 }
 
+function confirmedGymLocationId(trainer: Trainer): string | null {
+  const id = trainer.gymLocationId?.trim();
+  return id || null;
+}
+
+/** Street address the specialist confirmed, ignoring wording differences. */
+function confirmedSharedAddressKey(trainer: Trainer): string | null {
+  if (trainer.locationPrecision !== "address") return null;
+  return facilityAddressKey(trainer.workAddress);
+}
+
+interface MapPinDraft {
+  kind: ExploreMapPinKind;
+  id?: string;
+  gymLocationId?: string;
+  latitude: number;
+  longitude: number;
+  trainers: Trainer[];
+}
+
 /**
- * Group marketplace specialists into geographical clusters for map pins.
- * Multiple specialists with identical or near-identical coordinates (< 80m)
- * or the same street address are grouped into a single cluster.
+ * Group marketplace specialists into map pins.
+ * An explicit gym id shares one pin. Otherwise, specialists who confirmed
+ * the same street address share one dumbbell pin. Different addresses stay
+ * separate even within 500 feet. Everyone else keeps a headshot pin.
  */
 export function clusterTrainersForMap(
   trainers: Trainer[],
@@ -297,37 +328,95 @@ export function clusterTrainersForMap(
     });
   }
 
-  const clusters: Array<{
-    latitude: number;
-    longitude: number;
-    trainers: Trainer[];
-  }> = [];
+  const drafts: MapPinDraft[] = [];
+  const gymDraftIndex = new Map<string, number>();
+  const addressBuckets = new Map<
+    string,
+    Array<{ trainer: Trainer; lat: number; lng: number }>
+  >();
+  const ungrouped: Array<{ trainer: Trainer; lat: number; lng: number }> = [];
 
   for (const item of mappable) {
-    let matchedCluster: (typeof clusters)[0] | null = null;
+    const gymId = confirmedGymLocationId(item.trainer);
+    if (gymId) {
+      const existing = gymDraftIndex.get(gymId);
+      if (existing == null) {
+        gymDraftIndex.set(gymId, drafts.length);
+        drafts.push({
+          kind: "gym",
+          gymLocationId: gymId,
+          latitude: item.lat,
+          longitude: item.lng,
+          trainers: [item.trainer],
+        });
+      } else {
+        drafts[existing]?.trainers.push(item.trainer);
+      }
+      continue;
+    }
 
-    for (const cluster of clusters) {
+    const addressKey = confirmedSharedAddressKey(item.trainer);
+    if (addressKey) {
+      const bucket = addressBuckets.get(addressKey) ?? [];
+      bucket.push(item);
+      addressBuckets.set(addressKey, bucket);
+      continue;
+    }
+
+    ungrouped.push(item);
+  }
+
+  for (const [addressKey, members] of addressBuckets) {
+    if (members.length < 2) {
+      const only = members[0];
+      if (only) ungrouped.push(only);
+      continue;
+    }
+    const latitude =
+      members.reduce((sum, member) => sum + member.lat, 0) / members.length;
+    const longitude =
+      members.reduce((sum, member) => sum + member.lng, 0) / members.length;
+    drafts.push({
+      kind: "gym",
+      id: `gym-address:${addressKey}`,
+      latitude,
+      longitude,
+      trainers: members.map((member) => member.trainer),
+    });
+  }
+
+  for (const item of ungrouped) {
+    const itemAddress = confirmedSharedAddressKey(item.trainer);
+    let matchedDraft: MapPinDraft | null = null;
+
+    for (const draft of drafts) {
+      if (draft.kind !== "specialist") continue;
+      const draftAddress = confirmedSharedAddressKey(draft.trainers[0]!);
+      if (itemAddress || draftAddress) {
+        if (!itemAddress || itemAddress !== draftAddress) continue;
+      }
       // 1. Exact or near-identical coordinates
-      const latDiff = Math.abs(cluster.latitude - item.lat);
-      const lngDiff = Math.abs(cluster.longitude - item.lng);
+      const latDiff = Math.abs(draft.latitude - item.lat);
+      const lngDiff = Math.abs(draft.longitude - item.lng);
       if (latDiff <= CLUSTER_PROXIMITY_DEGREES && lngDiff <= CLUSTER_PROXIMITY_DEGREES) {
-        matchedCluster = cluster;
+        matchedDraft = draft;
         break;
       }
 
       // 2. Same building, even when the saved address wording differs
-      const clusterWorkAddress = cluster.trainers.find((t) => t.workAddress?.trim())
+      const clusterWorkAddress = draft.trainers.find((t) => t.workAddress?.trim())
         ?.workAddress;
       if (sameFacilityAddress(clusterWorkAddress, item.trainer.workAddress)) {
-        matchedCluster = cluster;
+        matchedDraft = draft;
         break;
       }
     }
 
-    if (matchedCluster) {
-      matchedCluster.trainers.push(item.trainer);
+    if (matchedDraft) {
+      matchedDraft.trainers.push(item.trainer);
     } else {
-      clusters.push({
+      drafts.push({
+        kind: "specialist",
         latitude: item.lat,
         longitude: item.lng,
         trainers: [item.trainer],
@@ -335,22 +424,28 @@ export function clusterTrainersForMap(
     }
   }
 
-  return clusters.map((c, index) => {
+  return drafts.map((c, index) => {
     const ordered = orderClusterTrainers(c.trainers, faceSeed);
     const primaryTrainer = ordered[0];
     const secondaryTrainer = ordered.length > 1 ? ordered[1] : undefined;
     const { locationLabel, facilityName } = resolveClusterLocationLabel(ordered);
-    const id = `cluster-${index}-${c.latitude.toFixed(4)}-${c.longitude.toFixed(4)}`;
+    const id =
+      c.id ??
+      (c.kind === "gym" && c.gymLocationId
+        ? `gym:${c.gymLocationId}`
+        : `cluster-${index}-${c.latitude.toFixed(4)}-${c.longitude.toFixed(4)}`);
 
     return {
       id,
+      kind: c.kind,
+      gymLocationId: c.gymLocationId,
       latitude: c.latitude,
       longitude: c.longitude,
       trainers: ordered,
       primaryTrainer,
       secondaryTrainer,
       count: ordered.length,
-      isMulti: ordered.length > 1,
+      isMulti: c.kind === "specialist" && ordered.length > 1,
       locationLabel,
       facilityName,
     };
@@ -391,12 +486,14 @@ export function buildTrainerAvatarHtml(
   trainer: Trainer,
   sizeClass = "explore-map-pin__photo"
 ): string {
-  const photoSrc = safeExploreMapImageSrc(trainer.image);
-  if (photoSrc) {
-    return `<img class="${sizeClass}" src="${escapeExploreMapHtml(photoSrc)}" alt="" loading="eager" decoding="async" />`;
-  }
-  const initials = getTrainerInitials(trainer.name);
-  return `<span class="${sizeClass} ${sizeClass}--fallback" aria-hidden="true">${escapeExploreMapHtml(initials)}</span>`;
+  return buildStackedPhotoHtml({
+    src: safeExploreMapImageSrc(trainer.image),
+    initials: getTrainerInitials(trainer.name),
+    frameClass: "explore-map-pin__avatar-stack",
+    emptyClass: `${sizeClass} ${sizeClass}--fallback`,
+    photoClass: `${sizeClass} ${sizeClass}--photo`,
+    width: 96,
+  });
 }
 
 /** Leaflet / MapKit hit box for a single specialist pin (photo circle + caret). */
@@ -413,9 +510,48 @@ export function clustersPinSignature(clusters: ExploreMapCluster[]): string {
   return clusters
     .map(
       (cluster) =>
-        `${cluster.id}:${cluster.primaryTrainer.id}:${cluster.count}:${cluster.latitude.toFixed(5)}:${cluster.longitude.toFixed(5)}`
+        `${cluster.kind}:${cluster.id}:${cluster.primaryTrainer.id}:${cluster.count}:${cluster.latitude.toFixed(5)}:${cluster.longitude.toFixed(5)}`
     )
     .join("|");
+}
+
+export interface ExploreMapPinPresentation {
+  /** Larger hit box for a geographic stack or any gym pin. */
+  wide: boolean;
+  size: { width: number; height: number };
+  title: string;
+  accessibilityLabel: string;
+}
+
+/** Hit box, title, and label shared by the Apple and Leaflet pin layers. */
+export function exploreMapPinPresentation(
+  cluster: ExploreMapCluster
+): ExploreMapPinPresentation {
+  if (cluster.kind === "gym") {
+    const noun = cluster.count === 1 ? "specialist" : "specialists";
+    const label = `${cluster.count} ${noun} at this gym`;
+    return {
+      wide: true,
+      size: EXPLORE_MAP_CLUSTER_PIN_SIZE,
+      title: label,
+      accessibilityLabel: label,
+    };
+  }
+  if (cluster.isMulti) {
+    const title = `${cluster.primaryTrainer.name}, plus ${cluster.count - 1} more`;
+    return {
+      wide: true,
+      size: EXPLORE_MAP_CLUSTER_PIN_SIZE,
+      title,
+      accessibilityLabel: `${title} at ${cluster.locationLabel}`,
+    };
+  }
+  return {
+    wide: false,
+    size: EXPLORE_MAP_SINGLE_PIN_SIZE,
+    title: cluster.primaryTrainer.name,
+    accessibilityLabel: cluster.primaryTrainer.name,
+  };
 }
 
 /** Select on pointer-up so the card does not wait for a delayed click. */
@@ -445,10 +581,13 @@ export function bindExploreMapPinSelect(
   });
 }
 
+const GYM_DUMBBELL_SVG = `<svg class="explore-map-pin__gym-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 8.5v7M18 8.5v7M3.75 10v4M20.25 10v4M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
 /**
  * Map pin HTML:
  * - Single trainer: circular avatar + location caret
- * - Several at one place: that same avatar, a shadow pin behind, and +x
+ * - Several nearby without a shared gym: that same avatar, a shadow pin behind, and +x
+ * - Confirmed gym: white dumbbell, total-count badge, and a ghost pin when 2+ match
  */
 export interface ExploreMapCardSlide {
   trainer: Trainer;
@@ -460,6 +599,27 @@ export function buildExploreMapPinHtml(
   isSelected = false
 ): string {
   const selectedClass = isSelected ? "explore-map-pin--selected" : "";
+
+  if (cluster.kind === "gym") {
+    const trainer = cluster.primaryTrainer;
+    const ghost =
+      cluster.count >= 2
+        ? `<span class="explore-map-pin__shadow" aria-hidden="true"></span>`
+        : "";
+    const noun = cluster.count === 1 ? "specialist" : "specialists";
+    const label = `${cluster.count} ${noun} at this gym`;
+
+    return `<div class="explore-map-pin explore-map-pin--stack explore-map-pin--gym ${selectedClass}" data-pin-kind="gym" data-cluster-id="${escapeExploreMapHtml(cluster.id)}" data-trainer-id="${escapeExploreMapHtml(trainer.id)}" data-count="${cluster.count}">
+      <div class="explore-map-pin__stack-body">
+        ${ghost}
+        <div class="explore-map-pin__avatar-ring">
+          <span class="explore-map-pin__avatar-img explore-map-pin__gym-mark" aria-hidden="true">${GYM_DUMBBELL_SVG}</span>
+        </div>
+        <span class="explore-map-pin__badge" aria-label="${escapeExploreMapHtml(label)}">${cluster.count}</span>
+        <span class="explore-map-pin__caret" aria-hidden="true"></span>
+      </div>
+    </div>`;
+  }
 
   if (!cluster.isMulti) {
     const trainer = cluster.primaryTrainer;

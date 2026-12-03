@@ -76,7 +76,7 @@ export function SpecialistProGhostPreview({
           </h2>
           <p className="specialist-pro-ghost__lede">
             {restoreTrial
-              ? "These Pro insights are saved from your trial. Upgrade to restore them — and put extra photos, pins, intro video, and Free first session back on Marketplace."
+              ? "These Pro insights are saved from your trial. Upgrade to restore them — and put extra photos, intro video, and Free first session back on Marketplace."
               : "Sample of the headline metrics Pro unlocks — deeper insights stay locked until you start your free month."}
           </p>
         </header>

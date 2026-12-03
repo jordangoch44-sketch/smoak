@@ -157,7 +157,7 @@ export const SMOAC_PRO_TRIAL_ENDED_MODAL = {
   eyebrow: "Trial ended",
   title: "Your free Pro month is over",
   description:
-    "You're on Free now. Extra photos, pins, intro video, and Free first session stay saved — clients just can't see them until you restore Pro.",
+    "You're on Free now. Extra photos, intro video, and Free first session stay saved — clients just can't see them until you restore Pro.",
   price: SMOAC_PRO_PRICE_LABEL,
   note: "Upgrade to put those Pro extras back on Marketplace.",
   primaryCta: `Restore Pro · ${SMOAC_PRO_PRICE_LABEL}`,

@@ -673,7 +673,6 @@ export function SmoacProUpgradeModal({
     trainer?.heroImage,
     trainer?.galleryImages?.[0],
     trainer?.gallery?.find((item) => item.type === "image")?.src,
-    trainer?.pinnedPhotos?.[0],
     session?.avatarUrl
   );
   const displayName =

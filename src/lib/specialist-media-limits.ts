@@ -47,7 +47,7 @@ export function promoteMediaUrl(urls: string[], url: string): string[] {
   return [trimmed, ...urls.filter((item) => item !== trimmed)];
 }
 
-/** Max Instagram-style pins under the public profile hero (Pro / trial only). */
+/** Legacy stored-pin cap. The public profile shows the gallery strip instead. */
 export const PINNED_PHOTOS_MAX = 3;
 
 /** PRO+ — client results slider under Specialties in Details. */

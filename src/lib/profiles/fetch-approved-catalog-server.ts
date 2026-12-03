@@ -11,7 +11,18 @@ import {
 } from "@/lib/supabase/config";
 import { findTrainerByPublicKey, hydrateTrainerPublicSlugs } from "@/lib/trainer-profile-path";
 import { applyPublicMembershipVisibility } from "@/lib/specialist-public-listing";
+import type { SpecialistProfileOverrides } from "@/types/specialist-profile-edit";
 import type { Trainer } from "@/types/trainer";
+
+export type ApprovedCatalogPayload = {
+  profiles: Trainer[];
+  overridesById: Record<string, SpecialistProfileOverrides>;
+};
+
+const EMPTY_CATALOG_PAYLOAD: ApprovedCatalogPayload = {
+  profiles: [],
+  overridesById: {},
+};
 
 /**
  * Anon client for public catalog reads.
@@ -26,9 +37,9 @@ function getCatalogSupabaseClient(): SupabaseClient | null {
   });
 }
 
-async function fetchApprovedCatalogUncached(): Promise<Trainer[]> {
+async function fetchApprovedCatalogUncached(): Promise<ApprovedCatalogPayload> {
   const supabase = getCatalogSupabaseClient();
-  if (!supabase) return [];
+  if (!supabase) return EMPTY_CATALOG_PAYLOAD;
 
   const result = await fetchApprovedSpecialistProfiles(supabase);
   if (!result.ok) {
@@ -36,24 +47,34 @@ async function fetchApprovedCatalogUncached(): Promise<Trainer[]> {
       "[SMOAC catalog] fetchApprovedSpecialistProfiles failed:",
       result.message
     );
-    return [];
+    return EMPTY_CATALOG_PAYLOAD;
   }
-  return result.profiles;
+  return {
+    profiles: result.profiles,
+    overridesById: result.overridesById,
+  };
 }
 
 /**
  * Cross-request cache so soft nav between Home / Explore is not a cold
  * Supabase round-trip every tap. ~45s is enough for marketplace freshness.
+ * v13 drops inline data-URL photos from the cached payload.
  */
 const loadApprovedCatalogCached = unstable_cache(
   fetchApprovedCatalogUncached,
-  ["approved-specialist-catalog-v12"],
+  ["approved-specialist-catalog-v13"],
   { revalidate: 45, tags: ["public-catalog"] }
 );
 
+/** Approved rows plus overrides. Inline photo bytes are already removed. */
+export async function loadApprovedCatalogPayloadForServer(): Promise<ApprovedCatalogPayload> {
+  return loadApprovedCatalogCached();
+}
+
 /** Approved specialist_profiles for SSR / first paint. Empty when unset or error. */
 async function loadApprovedCatalogForServer(): Promise<Trainer[]> {
-  return loadApprovedCatalogCached();
+  const payload = await loadApprovedCatalogCached();
+  return payload.profiles;
 }
 
 /**
@@ -88,6 +109,19 @@ export const loadPublicCatalogForServer = cache(
     };
   }
 );
+
+/**
+ * One approved profile for the phone catalog route.
+ * Same row the browser used to read directly, without placement-flag filtering.
+ */
+export async function loadPublicTrainerRecordForServer(
+  id: string
+): Promise<Trainer | null> {
+  if (!isSupabaseConfigured()) return null;
+  const supabase = getCatalogSupabaseClient();
+  if (!supabase) return null;
+  return fetchApprovedSpecialistByPublicKey(supabase, id);
+}
 
 /** Resolve a public profile by id for SSR. Live mode never falls back to seed. */
 export async function loadPublicTrainerByIdForServer(

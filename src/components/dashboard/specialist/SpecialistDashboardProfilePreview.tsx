@@ -88,7 +88,6 @@ import { parseMembershipPlan } from "@/lib/specialist-premium";
 import {
   applyPublicMembershipVisibility,
   resolveOwnerLiveLockedIntro,
-  resolveOwnerLiveLockedPins,
 } from "@/lib/specialist-public-listing";
 import { getApprovedSpecialistProfileById } from "@/lib/approved-specialist-profiles-store";
 import { overlayGoogleSocialIfMissing } from "@/lib/google-reviews-display";
@@ -706,7 +705,7 @@ export function SpecialistDashboardProfilePreview({
     reviewCount: listing.reviewCount || approvedListing?.reviewCount || 0,
     reviewSources: listing.reviewSources ?? approvedListing?.reviewSources,
   } as Trainer;
-  /* Live matches Marketplace for clients, plus locked pin teasers for Free owners. */
+  /* Live matches Marketplace for clients. */
   const liveSource = {
     ...((marketplaceTrainer ??
       (isLiveListing && approvedListing ? approvedListing : listing)) as Trainer),
@@ -716,10 +715,6 @@ export function SpecialistDashboardProfilePreview({
   const liveTrainer = isLiveListing
     ? applyPublicMembershipVisibility(liveSource)
     : liveSource;
-  const lockedPreviewPins =
-    membershipPlan === "free"
-      ? resolveOwnerLiveLockedPins(listing)
-      : undefined;
   const lockedPreviewIntro =
     membershipPlan === "free"
       ? resolveOwnerLiveLockedIntro(listing)
@@ -1030,7 +1025,6 @@ export function SpecialistDashboardProfilePreview({
               headerMediaOrder={form.headerMediaOrder}
               videoNotes={form.videoNotes}
               videoPostersJson={form.videoPostersJson}
-              pinnedPhotos={form.pinnedPhotos}
               isPremium={isPremium}
               isProPlus={isProPlus}
               specialistId={trainerId ?? application?.id ?? trainer.id}
@@ -1060,8 +1054,6 @@ export function SpecialistDashboardProfilePreview({
           <SpecialistVideosEditor
             videoNotes={form.videoNotes}
             videoPostersJson={form.videoPostersJson}
-            pinnedPhotos={form.pinnedPhotos}
-            isPremium={isPremium}
             isProPlus={isProPlus}
             specialistId={trainerId ?? application?.id ?? trainer.id}
             onUpgrade={onUpgrade}
@@ -1716,7 +1708,6 @@ export function SpecialistDashboardProfilePreview({
               trainer={liveTrainer}
               cityRanking={cityRanking}
               variant="specialist-live"
-              lockedPreviewPins={lockedPreviewPins}
               lockedPreviewIntro={lockedPreviewIntro}
               onClaimFreeSession={selfPreviewNote}
               onInquire={selfPreviewNote}
@@ -1736,7 +1727,6 @@ export function SpecialistDashboardProfilePreview({
           trainer={liveTrainer}
           cityRanking={cityRanking}
           variant="specialist-live"
-          lockedPreviewPins={lockedPreviewPins}
           lockedPreviewIntro={lockedPreviewIntro}
           onClaimFreeSession={selfPreviewNote}
           onInquire={selfPreviewNote}

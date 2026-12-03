@@ -5,7 +5,7 @@ import { isModifiedNavActivation } from "@/lib/mobile-bottom-nav-transition";
 
 /** Finger travel that still counts as a tap. Scrolls over large tiles exceed this. */
 export const TAP_SLOP_PX = 12;
-/** Pinned photos / cover-sized media — a short sheet scroll stays inside the tile. */
+/** Gallery strip / cover-sized media — a short sheet scroll stays inside the tile. */
 export const MEDIA_TAP_SLOP_PX = 22;
 
 function movedPastSlop(

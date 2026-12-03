@@ -34,6 +34,10 @@ import {
 } from "@/lib/specialist-premium";
 import { isAdminOverrideActive } from "@/lib/admin-plan-override";
 import type { ComplimentaryProTrialSignals } from "@/lib/specialist-premium-trial";
+import {
+  stripInlineMediaFromOverrides,
+  stripTrainerInlineMedia,
+} from "@/lib/profiles/strip-inline-profile-media";
 import { hydrateTrainerPublicSlugs } from "@/lib/trainer-profile-path";
 import {
   applyCampaignExpiryToTrainerFlags,
@@ -289,6 +293,11 @@ function trainerFromProfileData(
       typeof profileData.workAddress === "string"
         ? profileData.workAddress
         : undefined,
+    gymLocationId:
+      typeof profileData.gymLocationId === "string" &&
+      profileData.gymLocationId.trim()
+        ? profileData.gymLocationId.trim()
+        : undefined,
     locationPrecision:
       profileData.locationPrecision === "address" ||
       profileData.locationPrecision === "zip"
@@ -540,7 +549,9 @@ export function specialistProfileFromRow(row: SpecialistProfileRow): {
   trainer: Trainer;
   overrides: SpecialistProfileOverrides;
 } {
-  const overrides = (row.overrides ?? {}) as SpecialistProfileOverrides;
+  const overrides = stripInlineMediaFromOverrides(
+    (row.overrides ?? {}) as SpecialistProfileOverrides
+  );
   const trainer = trainerFromProfileData(
     row.id,
     (row.profile_data ?? {}) as Record<string, unknown>
@@ -630,7 +641,9 @@ export function specialistProfileFromRow(row: SpecialistProfileRow): {
    * column. Public Marketplace / Profile Sheet read profile_data only in live
    * mode — merge here so Connect / toolbar Instagram carry over after save. */
   return {
-    trainer: applySpecialistProfileOverrides(withColumns, overrides),
+    trainer: stripTrainerInlineMedia(
+      applySpecialistProfileOverrides(withColumns, overrides)
+    ),
     overrides,
   };
 }

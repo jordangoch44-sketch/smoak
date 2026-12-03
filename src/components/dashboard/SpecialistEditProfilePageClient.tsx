@@ -1363,7 +1363,7 @@ export function SpecialistEditProfilePageClient({
           <ProfileEditSection
             {...sectionProps("photos-links")}
             title="Photos & links"
-            description="Profile photo, header slideshow, pins, and social"
+            description="Profile photo, header slideshow, and social"
             incomplete={!savedForm.profilePhotoUrl.trim()}
             viewContent={
               <>
@@ -1393,15 +1393,6 @@ export function SpecialistEditProfilePageClient({
                       : ""
                   }
                   emptyLabel="Add intro video"
-                />
-                <ProfileEditViewField
-                  label="Pinned"
-                  value={
-                    savedForm.pinnedPhotos.length
-                      ? `${savedForm.pinnedPhotos.length} pinned`
-                      : ""
-                  }
-                  emptyLabel="Pin from header photos"
                 />
                 <ProfileEditViewField
                   label="Videos"
@@ -1445,7 +1436,6 @@ export function SpecialistEditProfilePageClient({
                   headerMediaOrder={form.headerMediaOrder}
                   videoNotes={form.videoNotes}
                   videoPostersJson={form.videoPostersJson}
-                  pinnedPhotos={form.pinnedPhotos}
                   isPremium={isPremium}
                   isProPlus={isProPlus}
                   specialistId={trainerId}
@@ -1471,8 +1461,6 @@ export function SpecialistEditProfilePageClient({
                 <SpecialistVideosEditor
                   videoNotes={form.videoNotes}
                   videoPostersJson={form.videoPostersJson}
-                  pinnedPhotos={form.pinnedPhotos}
-                  isPremium={isPremium}
                   isProPlus={isProPlus}
                   specialistId={trainerId}
                   onUpgrade={() => setUpgradeOpen(true)}

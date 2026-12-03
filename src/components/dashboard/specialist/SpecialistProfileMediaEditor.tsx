@@ -17,10 +17,7 @@ import {
   type SlideshowFrameMap,
 } from "@/lib/media/slideshow-frame";
 import {
-  normalizePinnedPhotos,
   parseMediaUrlList,
-  pinAllowList,
-  PINNED_PHOTOS_MAX,
   promoteMediaUrl,
   serializeMediaUrlList,
   specialistMediaLimitsForPlan,
@@ -44,7 +41,6 @@ interface SpecialistProfileMediaEditorProps {
   headerMediaOrder?: string;
   videoNotes: string;
   videoPostersJson?: string;
-  pinnedPhotos: string[];
   isPremium: boolean;
   isProPlus?: boolean;
   specialistId?: string | null;
@@ -54,7 +50,6 @@ interface SpecialistProfileMediaEditorProps {
     photoNotes?: string;
     slideshowFramesJson?: string;
     headerMediaOrder?: string;
-    pinnedPhotos?: string[];
     videoNotes?: string;
     videoPostersJson?: string;
   }) => void;
@@ -98,7 +93,7 @@ function buildSlideshowOrder(
   return order;
 }
 
-/** Header slideshow and pins — short labels, multi-photo selection, in-browser crop. */
+/** Header slideshow — short labels, multi-photo selection, in-browser crop. */
 export function SpecialistProfileMediaEditor({
   coverImageUrl,
   photoNotes,
@@ -106,7 +101,6 @@ export function SpecialistProfileMediaEditor({
   headerMediaOrder = "",
   videoNotes,
   videoPostersJson = "",
-  pinnedPhotos,
   isPremium,
   isProPlus = false,
   specialistId,
@@ -122,10 +116,6 @@ export function SpecialistProfileMediaEditor({
     headerVideos
   );
   const slideshowFrames = parseSlideshowFrameMap(slideshowFramesJson);
-  const pins = normalizePinnedPhotos(
-    pinnedPhotos,
-    pinAllowList(headerImages, headerVideos)
-  );
   const videoPosters = parseVideoPosterMap(videoPostersJson);
   const cover = coverImageUrl.trim() || headerImages[0] || "";
   const inputId = useId();
@@ -137,7 +127,6 @@ export function SpecialistProfileMediaEditor({
   const atImageLimit = headerImages.length >= limits.images;
   const extraPhotoCount = Math.max(0, headerImages.length - limits.images);
   const livePhotoCount = Math.min(headerImages.length, limits.images);
-  const atPinLimit = pins.length >= PINNED_PHOTOS_MAX;
 
   function markHeaderBroken(url: string) {
     setBrokenHeaderUrls((prev) =>
@@ -147,7 +136,6 @@ export function SpecialistProfileMediaEditor({
 
   function setHeaderImages(
     next: string[],
-    nextPins?: string[],
     nextFrames?: SlideshowFrameMap,
     coverOverride?: string,
     nextOrder?: string[]
@@ -168,10 +156,6 @@ export function SpecialistProfileMediaEditor({
       photoNotes: serializeMediaUrlList(trimmed),
       coverImageUrl: nextCover,
       headerMediaOrder: serializeMediaUrlList(order),
-      pinnedPhotos: normalizePinnedPhotos(
-        nextPins ?? pins,
-        pinAllowList(trimmed, headerVideos)
-      ),
       slideshowFramesJson: serializeSlideshowFrameMap(
         pruneSlideshowFrameMap(frameBase, trimmed)
       ),
@@ -186,33 +170,7 @@ export function SpecialistProfileMediaEditor({
       headerMediaOrder: serializeMediaUrlList(
         promoteMediaUrl(slideshowUrls, url)
       ),
-      pinnedPhotos: normalizePinnedPhotos(
-        pins,
-        pinAllowList(promoted, headerVideos)
-      ),
     });
-  }
-
-  function togglePin(url: string) {
-    if (!isPremium) {
-      onUpgrade?.();
-      return;
-    }
-    const trimmed = url.trim();
-    if (!trimmed || !pinAllowList(headerImages, headerVideos).includes(trimmed))
-      return;
-    if (pins.includes(trimmed)) {
-      onChange({
-        pinnedPhotos: pins.filter((item) => item !== trimmed),
-      });
-      return;
-    }
-    if (atPinLimit) {
-      setError(`You can pin up to ${PINNED_PHOTOS_MAX} photos or videos.`);
-      return;
-    }
-    setError(null);
-    onChange({ pinnedPhotos: [...pins, trimmed] });
   }
 
   async function handleAddHeaderImages(event: ChangeEvent<HTMLInputElement>) {
@@ -326,12 +284,8 @@ export function SpecialistProfileMediaEditor({
         const next = [...headerImages];
         next[index] = uploadedUrl;
         nextFrames[frameKey] = frame;
-        const nextPins = pins.map((item) =>
-          item === previousUrl ? uploadedUrl : item
-        );
         setHeaderImages(
           next,
-          nextPins,
           nextFrames,
           cover === previousUrl ? uploadedUrl : undefined,
           slideshowUrls.map((item) =>
@@ -355,7 +309,7 @@ export function SpecialistProfileMediaEditor({
           uploadedFrames: queuedFrames,
         });
       } else {
-        setHeaderImages([...headerImages, ...nextUploaded], pins, {
+        setHeaderImages([...headerImages, ...nextUploaded], {
           ...nextFrames,
           ...queuedFrames,
         });
@@ -383,16 +337,6 @@ export function SpecialistProfileMediaEditor({
       photoNotes: serializeMediaUrlList(photos),
       videoNotes: serializeMediaUrlList(videos),
       headerMediaOrder: serializeMediaUrlList(next),
-      pinnedPhotos: normalizePinnedPhotos(pins, pinAllowList(photos, videos)),
-    });
-  }
-
-  function reorderPins(next: string[]) {
-    onChange({
-      pinnedPhotos: normalizePinnedPhotos(
-        next,
-        pinAllowList(headerImages, headerVideos)
-      ),
     });
   }
 
@@ -405,12 +349,6 @@ export function SpecialistProfileMediaEditor({
         ? resolveVideoPoster(videoPosters, url)?.posterUrl || url
         : url
   );
-  const pinDrag = usePhotoGridDrag(
-    pins,
-    pins.length > 1,
-    reorderPins,
-    (url) => resolveVideoPoster(videoPosters, url)?.posterUrl || url
-  );
 
   function openPhoto(url: string) {
     const index = headerImages.indexOf(url);
@@ -419,10 +357,7 @@ export function SpecialistProfileMediaEditor({
   }
 
   function removeHeaderPhoto(url: string) {
-    setHeaderImages(
-      headerImages.filter((item) => item !== url),
-      pins.filter((item) => item !== url)
-    );
+    setHeaderImages(headerImages.filter((item) => item !== url));
   }
 
   function removeHeaderVideo(url: string) {
@@ -435,21 +370,11 @@ export function SpecialistProfileMediaEditor({
       headerMediaOrder: serializeMediaUrlList(
         slideshowUrls.filter((item) => item !== url)
       ),
-      pinnedPhotos: pins.filter((item) => item !== url),
     });
-  }
-
-  function unpin(url: string) {
-    if (!isPremium) {
-      onUpgrade?.();
-      return;
-    }
-    onChange({ pinnedPhotos: pins.filter((item) => item !== url) });
   }
 
   const editingUrl = currentCropItem?.sourceUrl ?? "";
   const editingIsCover = Boolean(editingUrl) && editingUrl === cover;
-  const editingIsPinned = Boolean(editingUrl) && pins.includes(editingUrl);
 
   return (
     <div className="specialist-media-editor">
@@ -466,7 +391,7 @@ export function SpecialistProfileMediaEditor({
         <p className="specialist-media-editor__hint">
           {headerImages.length === 0 && headerVideos.length === 0
             ? "No slideshow photos. Clients see your profile photo in the header."
-            : "Drag to reorder. Tap a photo to crop, set the cover, or pin."}
+            : "Drag to reorder. Tap a photo to crop or set the cover. This order is the gallery under your name."}
         </p>
         <div
           ref={headerDrag.rowRef}
@@ -603,108 +528,7 @@ export function SpecialistProfileMediaEditor({
         </div>
       </div>
 
-      <div
-        className={cn(
-          "specialist-media-editor__pins",
-          !isPremium && "specialist-media-editor__feature--locked"
-        )}
-      >
-        <div className="specialist-media-editor__label-row">
-          <p className="login-field__label">
-            Pinned · {pins.length}/{PINNED_PHOTOS_MAX}
-          </p>
-          {!isPremium ? (
-            <LockIcon className="specialist-media-editor__label-lock" />
-          ) : null}
-        </div>
-        <p className="specialist-media-editor__hint">
-          {!isPremium && pins.length > 0
-            ? "Saved from Pro. Clients cannot see pins until you restore Pro."
-            : pins.length === 0
-              ? "Pin up to 3 photos or videos under your bio."
-              : "Drag to reorder. Tap a photo to crop, set the cover, or pin."}
-        </p>
-        {pins.length > 0 ? (
-          <div
-            ref={pinDrag.rowRef}
-            className="specialist-media-editor__pin-row"
-            aria-label="Pinned photos and videos"
-          >
-            {pins.map((url, index) => {
-              const videoPoster = resolveVideoPoster(videoPosters, url);
-              const isVideo = headerVideos.includes(url);
-              const preview = videoPoster?.posterUrl || url;
-              return (
-                <div
-                  key={url}
-                  className={cn(
-                    "specialist-transforms-editor__tile",
-                    pins.length > 1 && "specialist-transforms-editor__tile--sortable",
-                    pinDrag.draggingUrl === url &&
-                      "specialist-transforms-editor__tile--dragging"
-                  )}
-                  data-result-index={index}
-                >
-                  <button
-                    type="button"
-                    className="smoac-control specialist-media-editor__pin-tile"
-                    onPointerDown={(event) => pinDrag.onPointerDown(event, url)}
-                    onPointerMove={pinDrag.onPointerMove}
-                    onPointerUp={pinDrag.endDrag}
-                    onPointerCancel={pinDrag.endDrag}
-                    onContextMenu={(event) => event.preventDefault()}
-                    onDragStart={(event) => event.preventDefault()}
-                    onClick={() => {
-                      if (pinDrag.consumeSuppressedClick()) return;
-                      if (isVideo) return;
-                      openPhoto(url);
-                    }}
-                    aria-label={
-                      isVideo
-                        ? `Pinned video ${index + 1}. Drag to reorder.`
-                        : `Edit pinned photo ${index + 1}. Drag to reorder.`
-                    }
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={preview} alt="" draggable={false} />
-                    {isVideo ? (
-                      <span className="specialist-media-editor__clip-seconds">
-                        {formatClipSecondsLabel(videoPoster?.duration ?? 0)}
-                      </span>
-                    ) : null}
-                    <span className="specialist-media-editor__pin-index">
-                      {index + 1}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="smoac-control specialist-transforms-editor__remove"
-                    aria-label={`Unpin ${isVideo ? "video" : "photo"} ${index + 1}`}
-                    onClick={() => unpin(url)}
-                  >
-                    <CloseIcon className="specialist-transforms-editor__remove-icon" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-        {!isPremium ? (
-          <button
-            type="button"
-            className="smoac-control specialist-media-editor__lock-cta"
-            onClick={() => onUpgrade?.()}
-          >
-            <LockIcon className="specialist-media-editor__lock-cta-icon" />
-            {extraPhotoCount > 0 || pins.length > 0
-              ? "Restore with Pro"
-              : "Unlock with Pro"}
-          </button>
-        ) : null}
-      </div>
-
       {headerDrag.ghost}
-      {pinDrag.ghost}
 
       {error ? (
         <p className="dashboard-upload-error" role="alert">
@@ -723,7 +547,7 @@ export function SpecialistProfileMediaEditor({
           }}
           initialZoom={currentCropItem.initialFrame?.zoom ?? 1}
           title="Crop photo"
-          lead="Drag and zoom so this photo fits the header. Set the cover or pin it from here."
+          lead="Drag and zoom so this photo fits the header."
           stepBadge={
             cropQueue && cropQueue.items.length > 1
               ? `Photo ${cropQueue.currentIndex + 1} of ${cropQueue.items.length}`
@@ -737,35 +561,18 @@ export function SpecialistProfileMediaEditor({
           confirmingLabel="Saving…"
           actions={
             editingUrl ? (
-              <>
-                <button
-                  type="button"
-                  className={cn(
-                    "smoac-control profile-photo-cropper__photo-action",
-                    editingIsCover && "profile-photo-cropper__photo-action--on"
-                  )}
-                  onClick={() => makeCover(editingUrl)}
-                  disabled={editingIsCover}
-                  aria-pressed={editingIsCover}
-                >
-                  {editingIsCover ? "Cover photo" : "Set as cover photo"}
-                </button>
-                <button
-                  type="button"
-                  className={cn(
-                    "smoac-control profile-photo-cropper__photo-action",
-                    editingIsPinned && "profile-photo-cropper__photo-action--on"
-                  )}
-                  onClick={() => togglePin(editingUrl)}
-                  disabled={isPremium ? !editingIsPinned && atPinLimit : false}
-                  aria-pressed={editingIsPinned}
-                >
-                  {editingIsPinned ? "PINNED" : "PIN"}
-                  {!isPremium ? (
-                    <LockIcon className="specialist-media-editor__btn-lock" />
-                  ) : null}
-                </button>
-              </>
+              <button
+                type="button"
+                className={cn(
+                  "smoac-control profile-photo-cropper__photo-action",
+                  editingIsCover && "profile-photo-cropper__photo-action--on"
+                )}
+                onClick={() => makeCover(editingUrl)}
+                disabled={editingIsCover}
+                aria-pressed={editingIsCover}
+              >
+                {editingIsCover ? "Cover photo" : "Set as cover photo"}
+              </button>
             ) : null
           }
           onCancel={() => {

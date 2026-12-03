@@ -61,7 +61,7 @@ function CoverSlideVideo({
       muted
       autoPlay
       loop={loop}
-      preload="auto"
+      preload="metadata"
       onPlaying={onPlaying}
       onEnded={onEnded}
     />
@@ -84,6 +84,7 @@ export function ProfileHeroCoverGallery({
   }, [slideInput, fallbackHeroImage]);
 
   const [videoHolding, setVideoHolding] = useState(false);
+  const [failedStills, setFailedStills] = useState<Record<string, true>>({});
   const { index, canSlide, goNext, onTouchStart, onTouchEnd } =
     useProfileHeroCoverGallery({
       imageCount: slides.length,
@@ -150,7 +151,7 @@ export function ProfileHeroCoverGallery({
                     if (canSlide) goNext();
                   }}
                 />
-              ) : still ? (
+              ) : still && !failedStills[still] ? (
                 <Image
                   src={still}
                   alt=""
@@ -164,6 +165,11 @@ export function ProfileHeroCoverGallery({
                     ),
                   }}
                   priority={slideIndex === 0}
+                  onError={() =>
+                    setFailedStills((current) =>
+                      current[still] ? current : { ...current, [still]: true }
+                    )
+                  }
                 />
               ) : null}
             </div>

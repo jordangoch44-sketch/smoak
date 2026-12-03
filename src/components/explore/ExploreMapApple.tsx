@@ -9,7 +9,10 @@ import {
 } from "@/hooks/useProfileSheetOpen";
 import { useExploreMapLayoutEpoch } from "@/hooks/useExploreMapLayoutEpoch";
 import { useExploreMapSwipeRoster } from "@/hooks/useExploreMapSwipeRoster";
-import { findExploreMapSlide } from "@/lib/explore-map-visible";
+import {
+  exploreMapCarouselSlides,
+  findExploreMapSlide,
+} from "@/lib/explore-map-visible";
 import { notifyExploreMapLayout } from "@/lib/explore-map-layout";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import { defaultMarketplaceCenter } from "@/lib/marketplace-city-centers";
@@ -27,19 +30,29 @@ import {
   regionForRadiusMiles,
   type AppleMapKit,
 } from "@/lib/apple-maps";
+import { searchAppleFitnessCenters } from "@/lib/explore-map-apple-facilities";
+import {
+  buildExploreMapFacilityPinHtml,
+  EXPLORE_FACILITY_PIN_SIZE,
+  facilitiesVisibleAtLatitudeDelta,
+  facilitySearchRadiusMeters,
+  sameExploreMapFacilities,
+  visibleFacilityPins,
+  type ExploreMapFacility,
+} from "@/lib/explore-map-facilities";
 import {
   clusterTrainersForMap,
   clustersPinSignature,
   bindExploreMapPinSelect,
   buildExploreMapPinHtml,
-  EXPLORE_MAP_CLUSTER_PIN_SIZE,
-  EXPLORE_MAP_SINGLE_PIN_SIZE,
+  exploreMapPinPresentation,
   PIN_TAP_SLOP_PX,
   type ExploreMapCluster,
 } from "@/lib/explore-map-clusters";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { cn } from "@/lib/utils";
 import { ExploreMapBottomCard } from "./ExploreMapBottomCard";
+import { ExploreMapFacilityCard } from "./ExploreMapFacilityCard";
 import { ExploreMapSearchRing } from "./ExploreMapSearchRing";
 import type { ExploreMapArea, ExploreMapProps } from "./ExploreMapLeaflet";
 
@@ -209,6 +222,7 @@ export function ExploreMapApple({
   const mapRef = useRef<MapKitMap | null>(null);
   const mapkitRef = useRef<AppleMapKit | null>(null);
   const pinAnnotationsRef = useRef<MapKitAnnotation[]>([]);
+  const facilityAnnotationsRef = useRef<MapKitAnnotation[]>([]);
   const meAnnotationRef = useRef<MapKitAnnotation | null>(null);
   const framedOriginRef = useRef<string>("");
   const selectedCoordRef = useRef<{
@@ -238,8 +252,29 @@ export function ExploreMapApple({
   const [mapEpoch, setMapEpoch] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedTrainerId, setSelectedTrainerId] = useState<string | null>(null);
+  const [pinnedGymId, setPinnedGymId] = useState<string | null>(null);
+  const [facilities, setFacilities] = useState<ExploreMapFacility[]>([]);
+  const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null);
   const selectedTrainerIdRef = useRef<string | null>(null);
   selectedTrainerIdRef.current = selectedTrainerId;
+  const facilitiesRef = useRef(facilities);
+  facilitiesRef.current = facilities;
+  const selectedFacilityIdRef = useRef<string | null>(null);
+  const facilitySearchRef = useRef<{
+    key: string;
+    places: ExploreMapFacility[];
+  }>({ key: "", places: [] });
+  const facilityRequestRef = useRef(0);
+  const facilityTimerRef = useRef(0);
+  const facilityGenerationRef = useRef(0);
+  const nativeFitnessHiddenRef = useRef(false);
+  const originalPoiFilterRef = useRef<
+    MapKitMap["pointOfInterestFilter"] | undefined
+  >(undefined);
+  const placeFacilityPinsRef = useRef<() => void>(() => {});
+  const selectFacilityRef = useRef<(facility: ExploreMapFacility) => void>(
+    () => {}
+  );
   const frozenCameraRef = useRef<{
     latitude: number;
     longitude: number;
@@ -304,6 +339,19 @@ export function ExploreMapApple({
     () => findExploreMapSlide(clusters, selectedTrainerId),
     [clusters, selectedTrainerId]
   );
+  const pinnedGym = useMemo(
+    () =>
+      pinnedGymId
+        ? (clusters.find(
+            (cluster) => cluster.id === pinnedGymId && cluster.kind === "gym"
+          ) ?? null)
+        : null,
+    [clusters, pinnedGymId]
+  );
+  const cardSlides = useMemo(() => {
+    if (pinnedGymId && !pinnedGym) return [];
+    return exploreMapCarouselSlides(pinnedGym, visibleSlides);
+  }, [pinnedGym, pinnedGymId, visibleSlides]);
 
   const rememberCamera = useCallback(() => {
     if (frozenCameraRef.current && Date.now() < frozenCameraRef.current.until) {
@@ -377,8 +425,11 @@ export function ExploreMapApple({
   const clearSelection = useCallback(() => {
     selectedCoordRef.current = null;
     selectedClusterIdRef.current = null;
+    selectedFacilityIdRef.current = null;
     frozenCameraRef.current = null;
     setSelectedTrainerId(null);
+    setPinnedGymId(null);
+    setSelectedFacilityId(null);
     syncExploreMapPinSelection(stageRef.current, null);
   }, []);
 
@@ -396,6 +447,11 @@ export function ExploreMapApple({
           setSelectedTrainerId(nextTrainerId);
         }
         selectedClusterIdRef.current = cluster.id;
+        selectedFacilityIdRef.current = null;
+        setSelectedFacilityId(null);
+        if (trainerId == null) {
+          setPinnedGymId(cluster.kind === "gym" ? cluster.id : null);
+        }
         if (clusterChanged) {
           selectedCoordRef.current = {
             latitude: cluster.latitude,
@@ -410,11 +466,116 @@ export function ExploreMapApple({
     },
     [rememberCamera]
   );
+  const selectFacility = useCallback(
+    (facility: ExploreMapFacility) => {
+      if (selectingRef.current) return;
+      selectingRef.current = true;
+      try {
+        rememberCamera();
+        pinSelectGuardRef.current = Date.now() + SELECTION_HOLD_MS;
+        selectedTrainerIdRef.current = null;
+        selectedClusterIdRef.current = null;
+        selectedFacilityIdRef.current = facility.id;
+        setSelectedTrainerId(null);
+        setPinnedGymId(null);
+        setSelectedFacilityId(facility.id);
+        selectedCoordRef.current = {
+          latitude: facility.latitude,
+          longitude: facility.longitude,
+        };
+        syncExploreMapPinSelection(stageRef.current, facility.id);
+      } finally {
+        selectingRef.current = false;
+      }
+    },
+    [rememberCamera]
+  );
   selectClusterRef.current = selectCluster;
+  selectFacilityRef.current = selectFacility;
   clearSelectionRef.current = clearSelection;
+
+  const publishFacilities = useCallback((next: ExploreMapFacility[]) => {
+    setFacilities((current) =>
+      sameExploreMapFacilities(current, next) ? current : next
+    );
+  }, []);
+
+  const scheduleFacilityRefresh = useCallback(() => {
+    const map = mapRef.current;
+    const mapkit = mapkitRef.current;
+    if (!map || !mapkit || locked) return;
+    const center = map.region?.center;
+    const span = map.region?.span;
+    if (!center || !span) return;
+    const latitudeDelta = span.latitudeDelta;
+    const viewport = readViewport();
+    if (!facilitiesVisibleAtLatitudeDelta(latitudeDelta) || !viewport) {
+      window.clearTimeout(facilityTimerRef.current);
+      facilityRequestRef.current += 1;
+      facilitySearchRef.current = { key: "", places: [] };
+      publishFacilities([]);
+      return;
+    }
+
+    const radius = facilitySearchRadiusMeters(latitudeDelta);
+    const key = `${center.latitude.toFixed(2)}:${center.longitude.toFixed(2)}:${Math.round(radius / 500)}`;
+    const cached = facilitySearchRef.current;
+    if (cached.places.length > 0) {
+      publishFacilities(
+        visibleFacilityPins({
+          places: cached.places,
+          clusters: clustersRef.current,
+          latitudeDelta,
+          viewport,
+        })
+      );
+    }
+    if (cached.key === key) return;
+
+    const requestId = facilityRequestRef.current + 1;
+    facilityRequestRef.current = requestId;
+    const generation = facilityGenerationRef.current;
+    window.clearTimeout(facilityTimerRef.current);
+    facilityTimerRef.current = window.setTimeout(() => {
+      void searchAppleFitnessCenters(mapkit, center, latitudeDelta).then(
+        (places) => {
+          if (
+            requestId !== facilityRequestRef.current ||
+            generation !== facilityGenerationRef.current ||
+            !mapRef.current
+          ) {
+            return;
+          }
+          facilitySearchRef.current = { key, places };
+          const live = mapRef.current.region;
+          const liveDelta = live?.span?.latitudeDelta;
+          const liveView = readViewport();
+          if (
+            liveDelta == null ||
+            !liveView ||
+            !facilitiesVisibleAtLatitudeDelta(liveDelta)
+          ) {
+            publishFacilities([]);
+            return;
+          }
+          publishFacilities(
+            visibleFacilityPins({
+              places,
+              clusters: clustersRef.current,
+              latitudeDelta: liveDelta,
+              viewport: liveView,
+            })
+          );
+        }
+      );
+    }, 400);
+  }, [locked, publishFacilities, readViewport]);
+  const scheduleFacilityRefreshRef = useRef(scheduleFacilityRefresh);
+  scheduleFacilityRefreshRef.current = scheduleFacilityRefresh;
 
   useEffect(() => {
     const trainerId = selectedTrainerIdRef.current;
+    if (selectedFacilityIdRef.current) return;
     if (!trainerId && !selectedClusterIdRef.current) return;
     const home = trainerId
       ? clusters.find((cluster) =>
@@ -432,10 +593,12 @@ export function ExploreMapApple({
   }, [clusters, clearSelection]);
 
   useEffect(() => {
-    if (!selectedTrainerId) return;
+    const highlight = selectedFacilityId ?? selectedTrainerId;
+    if (!highlight) return;
     const apply = () => {
-      if (!selectedClusterIdRef.current) return;
-      syncExploreMapPinSelection(stageRef.current, selectedClusterIdRef.current);
+      const id = selectedFacilityIdRef.current ?? selectedClusterIdRef.current;
+      if (!id) return;
+      syncExploreMapPinSelection(stageRef.current, id);
     };
     apply();
     const root = stageRef.current;
@@ -449,7 +612,7 @@ export function ExploreMapApple({
       subtree: true,
     });
     return () => observer?.disconnect();
-  }, [selectedTrainerId, mapEpoch]);
+  }, [selectedFacilityId, selectedTrainerId, mapEpoch]);
 
   useEffect(() => {
     const root = stageRef.current;
@@ -498,10 +661,17 @@ export function ExploreMapApple({
       pinPressRef.current = null;
 
       const cluster = clustersRef.current.find((c) => c.id === clusterId);
-      if (!cluster) return;
+      if (cluster) {
+        event.preventDefault();
+        event.stopPropagation();
+        selectCluster(cluster);
+        return;
+      }
+      const facility = facilitiesRef.current.find((item) => item.id === clusterId);
+      if (!facility) return;
       event.preventDefault();
       event.stopPropagation();
-      selectCluster(cluster);
+      selectFacilityRef.current(facility);
     }
 
     /** Tap / drag outside the card or pin dismisses the callout. */
@@ -752,14 +922,16 @@ export function ExploreMapApple({
           if (!mapRef.current) return;
           syncExploreMapPinSelection(
             stageRef.current,
-            selectedClusterIdRef.current
+            selectedFacilityIdRef.current ?? selectedClusterIdRef.current
           );
           const userMoved = userRegionRef.current;
           scheduleRosterSettleRef.current(userMoved);
           emitPendingFromMap(mapRef.current);
+          scheduleFacilityRefreshRef.current();
         };
         map.addEventListener("region-change-start", onRegionChangeStart);
         map.addEventListener("region-change-end", onRegionChangeEnd);
+        scheduleFacilityRefreshRef.current();
       } catch (error) {
         if (cancelled) return;
         const message =
@@ -773,12 +945,18 @@ export function ExploreMapApple({
     return () => {
       cancelled = true;
       framedOriginRef.current = "";
+      facilityGenerationRef.current += 1;
+      nativeFitnessHiddenRef.current = false;
+      originalPoiFilterRef.current = undefined;
+      window.clearTimeout(facilityTimerRef.current);
+      window.clearTimeout(rosterSettleTimerRef.current);
       pinAnnotationsRef.current = [];
+      facilityAnnotationsRef.current = [];
       meAnnotationRef.current = null;
       mapkitRef.current = null;
       selectedCoordRef.current = null;
       selectedClusterIdRef.current = null;
-      window.clearTimeout(rosterSettleTimerRef.current);
+      selectedFacilityIdRef.current = null;
       if (mapRef.current) {
         mapRef.current.destroy();
         mapRef.current = null;
@@ -919,14 +1097,14 @@ export function ExploreMapApple({
 
     const nextPins: MapKitAnnotation[] = [];
     for (const cluster of pinClusters) {
-      const isMulti = cluster.isMulti;
+      const presentation = exploreMapPinPresentation(cluster);
 
       const annotation = new mapkit.Annotation(
         new mapkit.Coordinate(cluster.latitude, cluster.longitude),
         () => {
           const selected = selectedClusterIdRef.current === cluster.id;
           const el = document.createElement("div");
-          el.className = `explore-map-annotation-wrapper ${isMulti ? "explore-map-annotation-wrapper--cluster" : "explore-map-annotation-wrapper--single"}${selected ? " explore-map-pin-frame--selected" : ""}`;
+          el.className = `explore-map-annotation-wrapper ${presentation.wide ? "explore-map-annotation-wrapper--cluster" : "explore-map-annotation-wrapper--single"}${selected ? " explore-map-pin-frame--selected" : ""}`;
           el.innerHTML = buildExploreMapPinHtml(cluster, selected);
 
           bindExploreMapPinSelect(
@@ -941,20 +1119,12 @@ export function ExploreMapApple({
           return el;
         },
         {
-          title: isMulti
-            ? `${cluster.primaryTrainer.name}, plus ${cluster.count - 1} more`
-            : cluster.primaryTrainer.name,
-          accessibilityLabel: isMulti
-            ? `${cluster.primaryTrainer.name}, plus ${cluster.count - 1} more at ${cluster.locationLabel}`
-            : cluster.primaryTrainer.name,
+          title: presentation.title,
+          accessibilityLabel: presentation.accessibilityLabel,
           data: { clusterId: cluster.id },
           animates: false,
-          size: isMulti
-            ? EXPLORE_MAP_CLUSTER_PIN_SIZE
-            : EXPLORE_MAP_SINGLE_PIN_SIZE,
-          anchorOffset: isMulti
-            ? new DOMPoint(0, -EXPLORE_MAP_CLUSTER_PIN_SIZE.height / 2)
-            : new DOMPoint(0, -EXPLORE_MAP_SINGLE_PIN_SIZE.height / 2),
+          size: presentation.size,
+          anchorOffset: new DOMPoint(0, -presentation.size.height / 2),
           calloutEnabled: false,
           collisionMode: mapkit.AnnotationCollisionMode.None,
           displayPriority: mapkit.AnnotationDisplayPriority.Required,
@@ -978,7 +1148,10 @@ export function ExploreMapApple({
       map.addAnnotations(nextPins);
     }
     pinAnnotationsRef.current = nextPins;
-    syncExploreMapPinSelection(stageRef.current, selectedClusterIdRef.current);
+    syncExploreMapPinSelection(
+      stageRef.current,
+      selectedFacilityIdRef.current ?? selectedClusterIdRef.current
+    );
 
     const selectedTrainerIdNow = selectedTrainerIdRef.current;
     const selectedClusterNow = pinClusters.find(
@@ -989,7 +1162,9 @@ export function ExploreMapApple({
           cluster.trainers.some((trainer) => trainer.id === selectedTrainerIdNow)
         )
       : undefined;
-    if (selectedClusterIdRef.current && !selectedClusterNow && !selectedByTrainer) {
+    if (selectedFacilityIdRef.current) {
+      syncExploreMapPinSelection(stageRef.current, selectedFacilityIdRef.current);
+    } else if (selectedClusterIdRef.current && !selectedClusterNow && !selectedByTrainer) {
       clearSelectionRef.current();
     } else if (selectedByTrainer && selectedClusterIdRef.current !== selectedByTrainer.id) {
       selectedClusterIdRef.current = selectedByTrainer.id;
@@ -1000,6 +1175,114 @@ export function ExploreMapApple({
   useEffect(() => {
     placeApplePinsRef.current();
   }, [clusters, userLocationDot, mapEpoch]);
+
+  placeFacilityPinsRef.current = () => {
+    const map = mapRef.current;
+    const mapkit = mapkitRef.current;
+    if (!map || !mapkit) return;
+
+    if (facilityAnnotationsRef.current.length > 0) {
+      map.removeAnnotations(facilityAnnotationsRef.current);
+      facilityAnnotationsRef.current = [];
+    }
+
+    const nextPins: MapKitAnnotation[] = [];
+    for (const facility of facilitiesRef.current) {
+      const annotation = new mapkit.Annotation(
+        new mapkit.Coordinate(facility.latitude, facility.longitude),
+        () => {
+          const selected = selectedFacilityIdRef.current === facility.id;
+          const el = document.createElement("div");
+          el.className = `explore-map-annotation-wrapper explore-map-annotation-wrapper--single${selected ? " explore-map-pin-frame--selected" : ""}`;
+          el.innerHTML = buildExploreMapFacilityPinHtml(facility, selected);
+          bindExploreMapPinSelect(el, () => selectFacilityRef.current(facility), () => {
+            pinSelectGuardRef.current = Date.now() + SELECTION_HOLD_MS;
+          });
+          return el;
+        },
+        {
+          title: facility.name,
+          accessibilityLabel: facility.name,
+          data: { clusterId: facility.id },
+          animates: false,
+          size: EXPLORE_FACILITY_PIN_SIZE,
+          anchorOffset: new DOMPoint(0, -EXPLORE_FACILITY_PIN_SIZE.height / 2),
+          calloutEnabled: false,
+          collisionMode: mapkit.AnnotationCollisionMode.None,
+          displayPriority: mapkit.AnnotationDisplayPriority.Low,
+        }
+      );
+
+      annotation.addEventListener("select", () => {
+        rememberCameraRef.current();
+        try {
+          annotation.selected = false;
+        } catch {
+          /* MapKit already dropped the annotation */
+        }
+        selectFacilityRef.current(facility);
+      });
+
+      nextPins.push(annotation);
+    }
+
+    if (nextPins.length > 0) {
+      map.addAnnotations(nextPins);
+    }
+    facilityAnnotationsRef.current = nextPins;
+    syncExploreMapPinSelection(
+      stageRef.current,
+      selectedFacilityIdRef.current ?? selectedClusterIdRef.current
+    );
+  };
+
+  useEffect(() => {
+    placeFacilityPinsRef.current();
+  }, [facilities, mapEpoch]);
+
+  useEffect(() => {
+    const cached = facilitySearchRef.current;
+    const delta = mapRef.current?.region?.span?.latitudeDelta;
+    const viewport = readViewport();
+    if (!cached.places.length || delta == null || !viewport) return;
+    publishFacilities(
+      visibleFacilityPins({
+        places: cached.places,
+        clusters,
+        latitudeDelta: delta,
+        viewport,
+      })
+    );
+  }, [clusters, publishFacilities, readViewport]);
+
+  useEffect(() => {
+    const id = selectedFacilityIdRef.current;
+    if (!id) return;
+    if (facilities.some((facility) => facility.id === id)) return;
+    selectedFacilityIdRef.current = null;
+    setSelectedFacilityId(null);
+    syncExploreMapPinSelection(stageRef.current, selectedClusterIdRef.current);
+  }, [facilities]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const mapkit = mapkitRef.current;
+    if (!map || !mapkit) return;
+    const hide = facilities.length > 0;
+    if (nativeFitnessHiddenRef.current === hide) return;
+    if (originalPoiFilterRef.current === undefined) {
+      originalPoiFilterRef.current = map.pointOfInterestFilter;
+    }
+    nativeFitnessHiddenRef.current = hide;
+    map.pointOfInterestFilter = hide
+      ? mapkit.PointOfInterestFilter.excluding([
+          mapkit.PointOfInterestCategory.FitnessCenter,
+        ])
+      : originalPoiFilterRef.current;
+  }, [facilities, mapEpoch]);
+
+  const selectedFacility =
+    facilities.find((facility) => facility.id === selectedFacilityId) ?? null;
 
   const handleRecenter = useCallback(() => {
     if (mapPaused) return;
@@ -1037,7 +1320,7 @@ export function ExploreMapApple({
           aria-label="Map of specialists in this search area"
         />
         <ExploreMapBottomCard
-          visibleSlides={visibleSlides}
+          visibleSlides={cardSlides}
           selectedTrainerId={selectedTrainerId}
           selectedSlide={selectedSlide}
           onSelectTrainer={(trainerId) => {
@@ -1048,6 +1331,12 @@ export function ExploreMapApple({
           }}
           onClose={clearSelection}
         />
+        {selectedFacility ? (
+          <ExploreMapFacilityCard
+            facility={selectedFacility}
+            onClose={clearSelection}
+          />
+        ) : null}
         {searchLoading ? <ExploreMapSearchRing /> : null}
         {loadError ? (
           <p className="explore-map__load-error" role="alert">

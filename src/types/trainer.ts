@@ -121,6 +121,13 @@ export interface Trainer {
    * when the specialist opted into a precise pin (`locationPrecision: address`).
    */
   workAddress?: string;
+  /**
+   * Optional explicit gym id. When set, map pins group on this id.
+   * Different ids stay separate even at the same street address.
+   * Without it, specialists who saved the same confirmed street address
+   * still share one gym pin.
+   */
+  gymLocationId?: string;
   /** zip = ZIP centroid (default for existing profiles); address = pinned street */
   locationPrecision?: "zip" | "address";
   /** Optional secondary facility — shown on the public profile only.
@@ -189,8 +196,8 @@ export interface Trainer {
     { x: number; y: number; zoom: number }
   >;
   /**
-   * Pro / trial — up to 3 gallery URLs pinned under the hero bio
-   * (photos and PRO+ videos). Hidden when empty or not Pro.
+   * Legacy stored pins. The public profile shows the gallery strip
+   * in slideshow order and does not read this field.
    */
   pinnedPhotos?: string[];
   image: string;

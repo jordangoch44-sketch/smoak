@@ -8,12 +8,11 @@ import {
   mergeApprovedSpecialistProfileLocal,
   refreshApprovedSpecialistProfilesFromRemote,
 } from "@/lib/approved-specialist-profiles-store";
-import { getMarketplaceAuthClient } from "@/lib/auth/marketplace-auth";
+import { fetchApprovedSpecialistFromApp } from "@/lib/profiles/fetch-approved-catalog-client";
 import {
   clearPrimedTrainer,
   peekPrimedTrainer,
 } from "@/lib/primed-trainer-profile";
-import { fetchApprovedSpecialistByPublicKey } from "@/lib/profiles/specialist-profiles-db";
 import { overlayTrainerMembership } from "@/lib/trainer-sponsorship";
 import type { Trainer } from "@/types/trainer";
 
@@ -56,13 +55,7 @@ export function TrainerProfileInterceptClient({
     void (async () => {
       refreshApprovedSpecialistProfilesFromRemote();
 
-      const supabase = getMarketplaceAuthClient();
-      if (!supabase) return;
-
-      const resolved = await fetchApprovedSpecialistByPublicKey(
-        supabase,
-        routeId
-      );
+      const resolved = await fetchApprovedSpecialistFromApp(routeId);
       if (!cancelled && resolved) {
         mergeApprovedSpecialistProfileLocal(resolved);
         setFetched(resolved);

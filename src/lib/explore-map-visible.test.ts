@@ -28,6 +28,7 @@ function cluster(
   );
   return {
     id,
+    kind: "specialist",
     latitude,
     longitude,
     trainers,

@@ -1,8 +1,11 @@
 import type { Trainer } from "@/types";
 import { formatTrainerPriceLabel } from "@/lib/home-discovery";
+import {
+  listingImageUrl,
+  type ListingImageWidth,
+} from "@/lib/media/listing-image";
 import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
 import { formatProviderLocation } from "@/lib/provider-location";
-import { normalizePinnedPhotos } from "@/lib/specialist-media-limits";
 import {
   type ExploreMapCluster,
   getClusterHeaderInfo,
@@ -20,14 +23,6 @@ export function escapeExploreMapHtml(value: string): string {
 }
 
 const EXPLORE_MAP_CARD_PHOTO_LIMIT = 3;
-const EXPLORE_MAP_VIDEO_EXT = /\.(mp4|m4v|mov|webm|ogg)(?:$|\?)/i;
-
-function isExploreMapVideoUrl(url: string, trainer: Trainer): boolean {
-  if (EXPLORE_MAP_VIDEO_EXT.test(url)) return true;
-  return (trainer.gallery ?? []).some(
-    (item) => item.type === "video" && item.src.trim() === url
-  );
-}
 
 function cardPhotoKey(url: string): string {
   const trimmed = url.trim();
@@ -51,8 +46,7 @@ function pushCardPhoto(
 
 /**
  * Photos for the single-specialist map card.
- * The profile photo is first. The next two come from pinned photos,
- * or from cover photos when nothing is pinned.
+ * The profile photo is first, then cover photos in gallery order.
  */
 export function exploreMapCardPhotos(trainer: Trainer): string[] {
   const photos: string[] = [];
@@ -60,9 +54,6 @@ export function exploreMapCardPhotos(trainer: Trainer): string[] {
   pushCardPhoto(photos, seen, trainer.image);
   if (photos.length === 0) pushCardPhoto(photos, seen, trainer.heroImage);
 
-  const pins = normalizePinnedPhotos(trainer.pinnedPhotos).filter(
-    (url) => !isExploreMapVideoUrl(url, trainer)
-  );
   const covers = [
     trainer.heroImage,
     ...(trainer.galleryImages ?? []),
@@ -70,8 +61,7 @@ export function exploreMapCardPhotos(trainer: Trainer): string[] {
       .filter((item) => item.type === "image")
       .map((item) => item.src),
   ];
-  const extras = pins.length > 0 ? pins : covers;
-  for (const url of extras) {
+  for (const url of covers) {
     if (photos.length >= EXPLORE_MAP_CARD_PHOTO_LIMIT) break;
     pushCardPhoto(photos, seen, url);
   }
@@ -86,6 +76,29 @@ export function safeExploreMapImageSrc(
   if (/^(javascript|data|vbscript):/i.test(value)) return null;
   if (/^(https?:\/\/|\/)/i.test(value)) return value;
   return null;
+}
+
+/**
+ * Initials stay in the layout. The photo is a small, low-priority overlay
+ * and removes itself if the radio never finishes it.
+ */
+export function buildStackedPhotoHtml(input: {
+  src: string | null;
+  initials: string;
+  frameClass?: string;
+  emptyClass: string;
+  photoClass: string;
+  width: ListingImageWidth;
+  alt?: string;
+}): string {
+  const initialsHtml = `<span class="${input.emptyClass}" aria-hidden="true">${escapeExploreMapHtml(input.initials)}</span>`;
+  const sized = input.src ? listingImageUrl(input.src, input.width) : null;
+  const photoHtml = sized
+    ? `<img class="${input.photoClass}" src="${escapeExploreMapHtml(sized)}" alt="${escapeExploreMapHtml(input.alt ?? "")}" loading="lazy" fetchpriority="low" decoding="async" onerror="this.remove()" />`
+    : "";
+  const inner = `${initialsHtml}${photoHtml}`;
+  if (!input.frameClass) return inner;
+  return `<span class="${input.frameClass}">${inner}</span>`;
 }
 
 function getTrainerInitials(name: string): string {
@@ -107,10 +120,15 @@ export function buildExploreMapSinglePopupHtml(trainer: Trainer): string {
   const address =
     formatProviderLocation(trainer) || trainer.location?.trim() || "";
   const href = trainerProfilePath(trainer);
-  const photoSrc = safeExploreMapImageSrc(trainer.image);
-  const photoHtml = photoSrc
-    ? `<img class="explore-map-popup__photo" src="${escapeExploreMapHtml(photoSrc)}" alt="${escapeExploreMapHtml(trainer.name)}" width="72" height="72" loading="lazy" decoding="async" />`
-    : `<span class="explore-map-popup__photo explore-map-popup__photo--empty" aria-hidden="true">${escapeExploreMapHtml(getTrainerInitials(trainer.name))}</span>`;
+  const photoHtml = buildStackedPhotoHtml({
+    src: safeExploreMapImageSrc(trainer.image),
+    initials: getTrainerInitials(trainer.name),
+    frameClass: "explore-map-popup__photo-stack",
+    emptyClass: "explore-map-popup__photo explore-map-popup__photo--empty",
+    photoClass: "explore-map-popup__photo explore-map-popup__photo--overlay",
+    width: 128,
+    alt: trainer.name,
+  });
   const facts = [price, address].filter(Boolean).join(" · ");
   const chevronIcon =
     `<svg class="explore-map-popup__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -152,10 +170,16 @@ export function buildExploreMapClusterPopupHtml(cluster: ExploreMapCluster): str
         "Specialist";
       const price = formatTrainerPriceLabel(trainer);
       const href = trainerProfilePath(trainer);
-      const photoSrc = safeExploreMapImageSrc(trainer.image);
-      const photoHtml = photoSrc
-        ? `<img class="explore-map-cluster-card__photo" src="${escapeExploreMapHtml(photoSrc)}" alt="${escapeExploreMapHtml(trainer.name)}" width="56" height="56" loading="lazy" decoding="async" />`
-        : `<span class="explore-map-cluster-card__photo explore-map-cluster-card__photo--empty" aria-hidden="true">${escapeExploreMapHtml(getTrainerInitials(trainer.name))}</span>`;
+      const photoHtml = buildStackedPhotoHtml({
+        src: safeExploreMapImageSrc(trainer.image),
+        initials: getTrainerInitials(trainer.name),
+        emptyClass:
+          "explore-map-cluster-card__photo explore-map-cluster-card__photo--empty",
+        photoClass:
+          "explore-map-cluster-card__photo explore-map-cluster-card__photo--overlay",
+        width: 96,
+        alt: trainer.name,
+      });
       const specialtiesPreview =
         getHomepageFeaturedSpecialties(trainer).join(" · ") || "";
 
@@ -226,6 +250,7 @@ export function buildExploreMapPopupHtml(
     // Synthesize cluster
     const cluster: ExploreMapCluster = {
       id: `cluster-synth-${target[0].id}`,
+      kind: "specialist",
       latitude: target[0].latitude,
       longitude: target[0].longitude,
       trainers: target,

@@ -2,8 +2,11 @@
 
 /** Trainer image with gradient + initials fallback on load error / missing src */
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn, getInitials } from "@/lib/utils";
+
+/** Drop a photo that never finishes so it cannot hold the connection. */
+const PHOTO_GIVE_UP_MS = 12_000;
 
 const sizeClasses = {
   compact: "h-[104px] w-[88px] rounded-xl",
@@ -42,16 +45,19 @@ function InitialsFallback({
   initials,
   size,
   className,
+  overlay = false,
 }: {
   initials: string;
   size: TrainerThumbnailSize;
   className?: string;
+  overlay?: boolean;
 }) {
   return (
     <div
       className={cn(
-        "relative shrink-0 overflow-hidden bg-gradient-to-br from-graphite-600 via-graphite-800 to-black",
-        sizeClasses[size],
+        "overflow-hidden bg-gradient-to-br from-graphite-600 via-graphite-800 to-black",
+        overlay ? "absolute inset-0" : "relative shrink-0",
+        !overlay && sizeClasses[size],
         className
       )}
       aria-hidden
@@ -75,13 +81,19 @@ export function TrainerThumbnail({
 }: TrainerThumbnailProps) {
   const normalizedSrc = normalizeImageSrc(src);
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const initials = getInitials(name);
 
-  if (!normalizedSrc || failed) {
-    return (
-      <InitialsFallback initials={initials} size={size} className={className} />
-    );
-  }
+  useEffect(() => {
+    setFailed(false);
+    setLoaded(false);
+  }, [normalizedSrc]);
+
+  useEffect(() => {
+    if (!normalizedSrc || failed || loaded) return;
+    const timer = window.setTimeout(() => setFailed(true), PHOTO_GIVE_UP_MS);
+    return () => window.clearTimeout(timer);
+  }, [normalizedSrc, failed, loaded]);
 
   return (
     <div
@@ -91,23 +103,31 @@ export function TrainerThumbnail({
         className
       )}
     >
-      <Image
-        src={normalizedSrc}
-        alt={alt ?? name}
-        fill
-        priority={priority}
-        sizes={
-          size === "compact"
-            ? "88px"
-            : size === "square"
-              ? "128px"
-              : size === "hero"
-                ? "100vw"
-                : "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-        }
-        className={cn(imageObjectClass[size], imageClassName)}
-        onError={() => setFailed(true)}
-      />
+      <InitialsFallback initials={initials} size={size} overlay />
+      {normalizedSrc && !failed ? (
+        <Image
+          src={normalizedSrc}
+          alt={alt ?? name}
+          fill
+          priority={priority}
+          sizes={
+            size === "compact"
+              ? "88px"
+              : size === "square"
+                ? "128px"
+                : size === "hero"
+                  ? "100vw"
+                  : "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+          }
+          className={cn(
+            imageObjectClass[size],
+            imageClassName,
+            loaded ? "opacity-100" : "opacity-0"
+          )}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+        />
+      ) : null}
     </div>
   );
 }

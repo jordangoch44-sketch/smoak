@@ -11,7 +11,10 @@ import {
 } from "@/hooks/useProfileSheetOpen";
 import { useExploreMapLayoutEpoch } from "@/hooks/useExploreMapLayoutEpoch";
 import { useExploreMapSwipeRoster } from "@/hooks/useExploreMapSwipeRoster";
-import { findExploreMapSlide } from "@/lib/explore-map-visible";
+import {
+  exploreMapCarouselSlides,
+  findExploreMapSlide,
+} from "@/lib/explore-map-visible";
 import { notifyExploreMapLayout } from "@/lib/explore-map-layout";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import { defaultMarketplaceCenter } from "@/lib/marketplace-city-centers";
@@ -31,8 +34,7 @@ import {
   clustersPinSignature,
   bindExploreMapPinSelect,
   buildExploreMapPinHtml,
-  EXPLORE_MAP_CLUSTER_PIN_SIZE,
-  EXPLORE_MAP_SINGLE_PIN_SIZE,
+  exploreMapPinPresentation,
   type ExploreMapCluster,
 } from "@/lib/explore-map-clusters";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
@@ -194,6 +196,7 @@ export function ExploreMapLeaflet({
   const suppressUntilRef = useRef(0);
   const [mapEpoch, setMapEpoch] = useState(0);
   const [selectedTrainerId, setSelectedTrainerId] = useState<string | null>(null);
+  const [pinnedGymId, setPinnedGymId] = useState<string | null>(null);
   const selectedTrainerIdRef = useRef<string | null>(null);
   selectedTrainerIdRef.current = selectedTrainerId;
   const selectedClusterIdRef = useRef<string | null>(null);
@@ -210,6 +213,7 @@ export function ExploreMapLeaflet({
   const clearSelection = useCallback(() => {
     selectedClusterIdRef.current = null;
     setSelectedTrainerId(null);
+    setPinnedGymId(null);
     syncExploreMapPinSelection(containerRef.current, null);
   }, []);
 
@@ -222,6 +226,9 @@ export function ExploreMapLeaflet({
         setSelectedTrainerId(nextTrainerId);
       }
       selectedClusterIdRef.current = cluster.id;
+      if (trainerId == null) {
+        setPinnedGymId(cluster.kind === "gym" ? cluster.id : null);
+      }
       if (clusterChanged) {
         warmExploreMapCluster(cluster, routerRef.current);
       }
@@ -266,6 +273,19 @@ export function ExploreMapLeaflet({
     () => findExploreMapSlide(clusters, selectedTrainerId),
     [clusters, selectedTrainerId]
   );
+  const pinnedGym = useMemo(
+    () =>
+      pinnedGymId
+        ? (clusters.find(
+            (cluster) => cluster.id === pinnedGymId && cluster.kind === "gym"
+          ) ?? null)
+        : null,
+    [clusters, pinnedGymId]
+  );
+  const cardSlides = useMemo(() => {
+    if (pinnedGymId && !pinnedGym) return [];
+    return exploreMapCarouselSlides(pinnedGym, visibleSlides);
+  }, [pinnedGym, pinnedGymId, visibleSlides]);
 
   useEffect(() => {
     const trainerId = selectedTrainerIdRef.current;
@@ -649,27 +669,23 @@ export function ExploreMapLeaflet({
     }
 
     for (const cluster of clusters) {
-      const isMulti = cluster.isMulti;
+      const presentation = exploreMapPinPresentation(cluster);
       const pinHtml = buildExploreMapPinHtml(
         cluster,
         selectedClusterIdRef.current === cluster.id
       );
-      const pinSize = isMulti
-        ? EXPLORE_MAP_CLUSTER_PIN_SIZE
-        : EXPLORE_MAP_SINGLE_PIN_SIZE;
+      const pinSize = presentation.size;
       const iconSize: [number, number] = [pinSize.width, pinSize.height];
       const iconAnchor: [number, number] = [pinSize.width / 2, pinSize.height];
 
       const pinIcon = L.divIcon({
-        className: `explore-map-marker-container ${isMulti ? "explore-map-marker--cluster" : "explore-map-marker--single"}`,
+        className: `explore-map-marker-container ${presentation.wide ? "explore-map-marker--cluster" : "explore-map-marker--single"}`,
         html: pinHtml,
         iconSize,
         iconAnchor,
       });
 
-      const title = isMulti
-        ? `${cluster.primaryTrainer.name}, plus ${cluster.count - 1} more`
-        : cluster.primaryTrainer.name;
+      const title = presentation.title;
 
       const marker = L.marker([cluster.latitude, cluster.longitude], {
         icon: pinIcon,
@@ -748,7 +764,7 @@ export function ExploreMapLeaflet({
           aria-label="Map of specialists in this search area"
         />
         <ExploreMapBottomCard
-          visibleSlides={visibleSlides}
+          visibleSlides={cardSlides}
           selectedTrainerId={selectedTrainerId}
           selectedSlide={selectedSlide}
           onSelectTrainer={(trainerId) => {
