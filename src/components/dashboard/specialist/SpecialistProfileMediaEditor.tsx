@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useState, type ChangeEvent } from "react";
 import { ProfilePhotoCropper } from "@/components/media/ProfilePhotoCropper";
 import { usePhotoGridDrag } from "@/hooks/usePhotoGridDrag";
 import { prepareImageDataUrlForUpload } from "@/lib/media/crop-image";
@@ -9,11 +9,13 @@ import {
   uploadSpecialistDashboardMedia,
 } from "@/lib/media/specialist-media-upload";
 import {
+  measureSlideshowCoverAspect,
   normalizeSlideshowImageKey,
   parseSlideshowFrameMap,
   pruneSlideshowFrameMap,
   resolveSlideshowFrame,
   serializeSlideshowFrameMap,
+  slideshowFrameViewArea,
   type SlideshowFrameMap,
 } from "@/lib/media/slideshow-frame";
 import {
@@ -259,6 +261,42 @@ export function SpecialistProfileMediaEditor({
 
     setBusy(true);
     try {
+      const savedFrame: ProfilePhotoCropSettings = {
+        x: frame.x,
+        y: frame.y,
+        zoom: Math.min(3, Math.max(1, frame.zoom || 1)),
+        ...(typeof frame.areaX === "number" &&
+        typeof frame.areaY === "number" &&
+        typeof frame.areaWidth === "number" &&
+        typeof frame.areaHeight === "number"
+          ? {
+              areaX: frame.areaX,
+              areaY: frame.areaY,
+              areaWidth: frame.areaWidth,
+              areaHeight: frame.areaHeight,
+            }
+          : {}),
+      };
+      const nextFrames: SlideshowFrameMap = { ...slideshowFrames };
+
+      const previousUrl =
+        currentItem.sourceUrl ??
+        (currentItem.replaceIndex !== undefined
+          ? headerImages[currentItem.replaceIndex]
+          : undefined);
+      const keepStoredPhoto =
+        Boolean(previousUrl) &&
+        /^https?:\/\//i.test(previousUrl ?? "") &&
+        !imageData.startsWith("data:");
+
+      if (keepStoredPhoto && previousUrl) {
+        nextFrames[normalizeSlideshowImageKey(previousUrl)] = savedFrame;
+        setHeaderImages(headerImages, nextFrames);
+        reportProgress?.(100);
+        setCropQueue(null);
+        return;
+      }
+
       const uploadedUrl = await uploadSpecialistDashboardMedia(
         specialistId,
         imageData,
@@ -267,13 +305,6 @@ export function SpecialistProfileMediaEditor({
       );
 
       const frameKey = normalizeSlideshowImageKey(uploadedUrl);
-      const nextFrames: SlideshowFrameMap = { ...slideshowFrames };
-
-      const previousUrl =
-        currentItem.sourceUrl ??
-        (currentItem.replaceIndex !== undefined
-          ? headerImages[currentItem.replaceIndex]
-          : undefined);
       if (previousUrl) {
         delete nextFrames[normalizeSlideshowImageKey(previousUrl)];
         const index = headerImages.indexOf(previousUrl);
@@ -283,7 +314,7 @@ export function SpecialistProfileMediaEditor({
         }
         const next = [...headerImages];
         next[index] = uploadedUrl;
-        nextFrames[frameKey] = frame;
+        nextFrames[frameKey] = savedFrame;
         setHeaderImages(
           next,
           nextFrames,
@@ -298,7 +329,7 @@ export function SpecialistProfileMediaEditor({
 
       const queuedFrames = {
         ...cropQueue.uploadedFrames,
-        [frameKey]: frame,
+        [frameKey]: savedFrame,
       };
       const nextUploaded = [...cropQueue.uploadedUrls, uploadedUrl];
       if (cropQueue.currentIndex < cropQueue.items.length - 1) {
@@ -327,6 +358,14 @@ export function SpecialistProfileMediaEditor({
     cropQueue && cropQueue.items[cropQueue.currentIndex]
       ? cropQueue.items[cropQueue.currentIndex]
       : null;
+  const [coverAspect, setCoverAspect] = useState(() =>
+    measureSlideshowCoverAspect()
+  );
+
+  useEffect(() => {
+    if (!currentCropItem) return;
+    setCoverAspect(measureSlideshowCoverAspect());
+  }, [currentCropItem]);
 
   function reorderSlideshow(next: string[]) {
     const photoSet = new Set(headerImages);
@@ -375,6 +414,7 @@ export function SpecialistProfileMediaEditor({
 
   const editingUrl = currentCropItem?.sourceUrl ?? "";
   const editingIsCover = Boolean(editingUrl) && editingUrl === cover;
+  const editingView = slideshowFrameViewArea(currentCropItem?.initialFrame);
 
   return (
     <div className="specialist-media-editor">
@@ -538,16 +578,25 @@ export function SpecialistProfileMediaEditor({
 
       {currentCropItem ? (
         <ProfilePhotoCropper
+          key={editingUrl || `new-${cropQueue?.currentIndex ?? 0}`}
           imageSrc={currentCropItem.dataUrl}
-          aspect={4 / 5}
+          aspect={coverAspect}
+          className="profile-photo-cropper--slideshow"
           cropShape="rect"
-          initialCrop={{
-            x: currentCropItem.initialFrame?.x ?? 0,
-            y: currentCropItem.initialFrame?.y ?? 0,
-          }}
-          initialZoom={currentCropItem.initialFrame?.zoom ?? 1}
+          preserveSource
+          hideToolbarExtras
+          initialCroppedAreaPercentages={editingView ?? undefined}
+          initialCrop={
+            editingView
+              ? { x: 0, y: 0 }
+              : {
+                  x: currentCropItem.initialFrame?.x ?? 0,
+                  y: currentCropItem.initialFrame?.y ?? 0,
+                }
+          }
+          initialZoom={editingView ? 1 : (currentCropItem.initialFrame?.zoom ?? 1)}
           title="Crop photo"
-          lead="Drag and zoom so this photo fits the header."
+          lead="This frame is what the slideshow shows. Drag and zoom. The photo stays whole, so you can move it again."
           stepBadge={
             cropQueue && cropQueue.items.length > 1
               ? `Photo ${cropQueue.currentIndex + 1} of ${cropQueue.items.length}`

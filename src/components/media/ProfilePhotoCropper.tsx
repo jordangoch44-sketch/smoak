@@ -25,6 +25,14 @@ export interface ProfilePhotoCropperProps {
   confirmingLabel?: string;
   /** Hide rotate / reset controls (slideshow framing). */
   hideToolbarExtras?: boolean;
+  /**
+   * Record the crop window and keep `imageSrc`.
+   * Used by the slideshow so a later edit still has the original photo.
+   */
+  preserveSource?: boolean;
+  /** Saved slideshow window, as percentages of the original. */
+  initialCroppedAreaPercentages?: Area;
+  className?: string;
   /** Extra controls shown with the crop, such as cover and pin. */
   actions?: ReactNode;
   onCancel: () => void;
@@ -55,6 +63,9 @@ export function ProfilePhotoCropper({
   confirmLabel = "Confirm Crop",
   confirmingLabel = "Processing…",
   hideToolbarExtras = false,
+  preserveSource = false,
+  initialCroppedAreaPercentages,
+  className,
   actions,
   onCancel,
   onSave,
@@ -62,21 +73,41 @@ export function ProfilePhotoCropper({
   const [crop, setCrop] = useState<Point>(initialCrop);
   const [zoom, setZoom] = useState(initialZoom);
   const [rotation, setRotation] = useState(initialRotation);
+  const [croppedArea, setCroppedArea] = useState<Area | null>(null);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const restoreKey = initialCroppedAreaPercentages
+    ? [
+        initialCroppedAreaPercentages.x,
+        initialCroppedAreaPercentages.y,
+        initialCroppedAreaPercentages.width,
+        initialCroppedAreaPercentages.height,
+      ].join(",")
+    : "";
 
   useEffect(() => {
-    setCrop(initialCrop);
-    setZoom(initialZoom);
-    setRotation(initialRotation);
+    if (!restoreKey) {
+      setCrop(initialCrop);
+      setZoom(initialZoom);
+      setRotation(preserveSource ? 0 : initialRotation);
+    }
     setError(null);
-  }, [imageSrc, initialCrop.x, initialCrop.y, initialZoom, initialRotation]);
+  }, [
+    imageSrc,
+    initialCrop.x,
+    initialCrop.y,
+    initialZoom,
+    initialRotation,
+    preserveSource,
+    restoreKey,
+  ]);
 
   useBlockingModalOpen(true);
 
-  const onCropComplete = useCallback((_area: Area, pixels: Area) => {
+  const onCropComplete = useCallback((area: Area, pixels: Area) => {
+    setCroppedArea(area);
     setCroppedAreaPixels(pixels);
   }, []);
 
@@ -90,12 +121,39 @@ export function ProfilePhotoCropper({
     setRotation(0);
   }
 
+  function reportUploadProgress(percent: number) {
+    if (!Number.isFinite(percent)) return;
+    const next = Math.max(0, Math.min(100, Math.round(percent)));
+    setUploadProgress((current) => (current === next ? current : next));
+  }
+
   async function handleConfirm() {
     if (!croppedAreaPixels || saving) return;
+    if (preserveSource && !croppedArea) return;
     setSaving(true);
     setUploadProgress(null);
     setError(null);
     try {
+      if (preserveSource && croppedArea) {
+        const round = (value: number) => Math.round(value * 10000) / 10000;
+        await onSave(
+          imageSrc,
+          {
+            x: crop.x,
+            y: crop.y,
+            zoom,
+            areaX: round(croppedArea.x),
+            areaY: round(croppedArea.y),
+            areaWidth: round(croppedArea.width),
+            areaHeight: round(croppedArea.height),
+          },
+          croppedAreaPixels,
+          0,
+          reportUploadProgress
+        );
+        return;
+      }
+
       const croppedImageData = await getCroppedImageDataUrl(
         imageSrc,
         croppedAreaPixels,
@@ -108,11 +166,7 @@ export function ProfilePhotoCropper({
         { x: crop.x, y: crop.y, zoom },
         croppedAreaPixels,
         rotation,
-        (percent) => {
-          if (!Number.isFinite(percent)) return;
-          const next = Math.max(0, Math.min(100, Math.round(percent)));
-          setUploadProgress((current) => (current === next ? current : next));
-        }
+        reportUploadProgress
       );
     } catch (saveError) {
       setError(
@@ -128,7 +182,7 @@ export function ProfilePhotoCropper({
 
   const modal = (
     <div
-      className="profile-photo-cropper"
+      className={cn("profile-photo-cropper", className)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-photo-crop-title"
@@ -159,12 +213,13 @@ export function ProfilePhotoCropper({
           image={imageSrc}
           crop={crop}
           zoom={zoom}
-          rotation={rotation}
+          rotation={preserveSource ? 0 : rotation}
           aspect={aspect}
           cropShape={cropShape}
           objectFit={cropShape === "round" ? "cover" : "contain"}
           showGrid={true}
           restrictPosition={true}
+          initialCroppedAreaPercentages={initialCroppedAreaPercentages}
           style={
             cropShape === "round"
               ? { mediaStyle: { maxWidth: "none", maxHeight: "none" } }
@@ -172,7 +227,7 @@ export function ProfilePhotoCropper({
           }
           onCropChange={setCrop}
           onZoomChange={setZoom}
-          onRotationChange={setRotation}
+          onRotationChange={preserveSource ? undefined : setRotation}
           onCropComplete={onCropComplete}
         />
       </div>

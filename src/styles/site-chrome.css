@@ -819,3 +819,73 @@ html.native-app .explore-page--map-shell {
   cursor: pointer;
 }
 
+/* Pull-down refresh — Marketplace, Business, Inquiries, Live view.
+ * Native overscroll refresh is disabled so it cannot park the fixed header. */
+.pull-refresh-veil {
+  position: fixed;
+  z-index: calc(var(--z-site-header) - 4);
+  top: var(--site-header-total-height);
+  left: 0;
+  right: 0;
+  height: 0;
+  pointer-events: none;
+  /* Same charcoal as the marketplace surface, not the black page behind it. */
+  background: #080b10;
+}
+
+.pull-refresh {
+  position: fixed;
+  z-index: calc(var(--z-site-header) - 2);
+  top: var(--site-header-total-height);
+  left: 0;
+  right: 0;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.pull-refresh-shift {
+  will-change: transform;
+}
+
+.pull-refresh__bar {
+  width: 3.25rem;
+  height: 3px;
+  margin-top: 1.05rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  opacity: 0;
+}
+
+.pull-refresh__bar-fill {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.pull-refresh__bar--run .pull-refresh__bar-fill {
+  animation: pull-refresh-bar 0.95s ease-in-out infinite;
+}
+
+@keyframes pull-refresh-bar {
+  0% {
+    transform: translateX(-130%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-refresh__bar--run .pull-refresh__bar-fill {
+    animation: none;
+    transform: none;
+    width: 100%;
+  }
+}
+

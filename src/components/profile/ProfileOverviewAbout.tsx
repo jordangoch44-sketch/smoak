@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
-import { LockIcon, PlayIcon, PlusIcon } from "@/components/ui/icons";
+import { LockIcon, PlusIcon } from "@/components/ui/icons";
 import { MEDIA_TAP_SLOP_PX } from "@/hooks/useFastActivate";
 import {
   ADD_INTRO_VIDEO_CTA_LABEL,
@@ -56,7 +56,64 @@ export function ProfileOverviewAbout({
     ? ADD_INTRO_VIDEO_CTA_LABEL
     : meetCtaLabel(trainer);
   const poster = introVideo?.poster?.trim() ?? "";
+  const previewSrc =
+    introVideo && !introLocked ? introVideo.src.trim() : "";
   const [introOpen, setIntroOpen] = useState(false);
+  const mediaRef = useRef<HTMLButtonElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const visibleRef = useRef(false);
+  const introOpenRef = useRef(false);
+  introOpenRef.current = introOpen;
+
+  useEffect(() => {
+    const node = mediaRef.current;
+    const video = videoRef.current;
+    if (!node || !video || !previewSrc) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const sync = (visible: boolean) => {
+      visibleRef.current = visible;
+      if (!visible || introOpenRef.current || document.hidden) {
+        video.pause();
+        return;
+      }
+      video.muted = true;
+      video.preload = "auto";
+      const play = video.play();
+      if (play) void play.catch(() => {});
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        sync(Boolean(entry && entry.isIntersecting && entry.intersectionRatio >= 0.6));
+      },
+      { threshold: [0, 0.6, 1] }
+    );
+    observer.observe(node);
+
+    const onVisibility = () => sync(visibleRef.current);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+      video.pause();
+    };
+  }, [previewSrc]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !previewSrc) return;
+    if (introOpen || !visibleRef.current || document.hidden) {
+      video.pause();
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    video.muted = true;
+    const play = video.play();
+    if (play) void play.catch(() => {});
+  }, [introOpen, previewSrc]);
 
   if (!bio && !showMedia) return null;
 
@@ -69,6 +126,7 @@ export function ProfileOverviewAbout({
       >
         {showMedia ? (
           <FastActivateButton
+            ref={mediaRef}
             className={cn(
               "smoac-control profile-about__media",
               introLocked && "profile-about__media--locked"
@@ -93,19 +151,32 @@ export function ProfileOverviewAbout({
               setIntroOpen(true);
             }}
           >
-            {poster ? (
+            {previewSrc ? (
+              <video
+                ref={videoRef}
+                className="profile-about__poster"
+                src={previewSrc}
+                poster={poster || undefined}
+                muted
+                playsInline
+                loop
+                preload="none"
+                disablePictureInPicture
+                aria-hidden
+              />
+            ) : poster ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={poster} alt="" className="profile-about__poster" />
             ) : null}
-            <span className="profile-about__play" aria-hidden>
-              {canAddIntro ? (
-                <PlusIcon className="profile-about__play-icon" />
-              ) : introLocked ? (
-                <LockIcon className="profile-about__play-icon" />
-              ) : (
-                <PlayIcon className="profile-about__play-icon profile-about__play-icon--play" />
-              )}
-            </span>
+            {canAddIntro || introLocked ? (
+              <span className="profile-about__play" aria-hidden>
+                {canAddIntro ? (
+                  <PlusIcon className="profile-about__play-icon" />
+                ) : (
+                  <LockIcon className="profile-about__play-icon" />
+                )}
+              </span>
+            ) : null}
           </FastActivateButton>
         ) : null}
         <div className="profile-about__copy">

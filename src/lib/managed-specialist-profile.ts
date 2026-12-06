@@ -25,7 +25,6 @@ import {
   saveSpecialistApplicationAsync,
 } from "@/lib/specialist-application-storage";
 import { updateOwnProfileAvatarUrl } from "@/lib/profiles/update-profile-avatar";
-import { requestPublicCatalogRevalidate } from "@/lib/profiles/request-catalog-revalidate";
 import { overlayGoogleSocialIfMissing } from "@/lib/google-reviews-display";
 import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
 import {
@@ -453,8 +452,6 @@ export async function saveManagedSpecialistProfileEdits(
         if (!remote.ok) {
           return { ok: false, error: remote.message || "Unable to save changes" };
         }
-        /* Bust SSR catalog so Explore / cards / sheets pick up new distance. */
-        void requestPublicCatalogRevalidate();
       }
     } else {
       saveTrainerProfileOverrides(trainerId, overrides);

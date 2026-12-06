@@ -7,12 +7,19 @@ import type { Trainer } from "@/types/trainer";
  * payload. Profile fields arrive without embedded photo bytes, so a weak
  * radio can finish the list even when pictures stall.
  */
-export async function fetchApprovedCatalogFromApp(): Promise<SpecialistProfilesFetchResult> {
+export async function fetchApprovedCatalogFromApp(options?: {
+  fresh?: boolean;
+}): Promise<SpecialistProfilesFetchResult> {
+  const fresh = options?.fresh === true;
   try {
-    const response = await fetch("/api/catalog/approved", {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(12_000),
-    });
+    const response = await fetch(
+      fresh ? "/api/catalog/approved?fresh=1" : "/api/catalog/approved",
+      {
+        headers: { Accept: "application/json" },
+        cache: fresh ? "no-store" : "default",
+        signal: AbortSignal.timeout(12_000),
+      }
+    );
     if (!response.ok) {
       return { ok: false, message: "Could not load specialists." };
     }

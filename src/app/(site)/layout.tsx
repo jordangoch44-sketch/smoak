@@ -5,6 +5,7 @@ import { AppMain } from "@/components/layout/AppMain";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { Footer } from "@/components/layout/Footer";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { PullToRefresh } from "@/components/layout/PullToRefresh";
 import { SiteRouteScrollHygiene } from "@/components/layout/SiteRouteScrollHygiene";
 import { SiteVisitTracker } from "@/components/layout/SiteVisitTracker";
 import { SiteLocationGate } from "@/components/layout/SiteLocationGate";
@@ -64,6 +65,7 @@ export default function SiteLayout({
         <AppProviders supabaseConfigured={isSupabaseConfigured()}>
           <SiteVisitTracker />
           <SiteRouteScrollHygiene />
+          <PullToRefresh />
           <IpLocationHintBoot />
           <SiteLocationGate />
           <SiteHeader />

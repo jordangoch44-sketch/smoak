@@ -2456,6 +2456,80 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   border-radius: 0 !important;
 }
 
+/* Article children ignore hits so the card link receives taps. The strip
+   opts back in so a sideways drag scrolls photos instead of the rail. */
+.home-portrait-card__article .home-portrait-card__photo-strip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  pointer-events: auto;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+
+.home-portrait-card__article .home-portrait-card__photo-strip--scroll {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  /* The card row also scrolls sideways. A finger on the photo must not pan
+     that row; the strip moves the pictures itself. Vertical still scrolls. */
+  touch-action: pan-y;
+}
+
+.home-portrait-card__photo-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.home-portrait-card__photo {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.home-portrait-card__photo-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 0.55rem;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.32rem;
+  margin: 0;
+  padding: 0.28rem 0.42rem;
+  border-radius: 999px;
+  background: rgba(8, 6, 14, 0.62);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transform: translate3d(-50%, 0, 0);
+  pointer-events: none;
+}
+
+.home-portrait-card__photo-dots--above-ribbon {
+  bottom: 1.85rem;
+}
+
+.home-portrait-card__photo-dot {
+  display: block;
+  flex: 0 0 auto;
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.home-portrait-card__photo-dot--active {
+  background: #fff;
+}
+
 .home-portrait-card__thumb-img {
   object-fit: cover;
   object-position: 50% 18%;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import {
   DEMO_SPECIALIST_ID,
   DEV_SPECIALIST_DASHBOARD_ID,
@@ -105,6 +106,19 @@ export function useSpecialistDashboard() {
   const [liveAnalytics, setLiveAnalytics] = useState<SpecialistProfileAnalytics | null>(
     null
   );
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const surface = (event as CustomEvent<{ surface?: string }>).detail?.surface;
+      if (surface !== "business" && surface !== "inquiries" && surface !== "live") {
+        return;
+      }
+      setRefreshTick((tick) => tick + 1);
+    };
+    window.addEventListener(PULL_REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(PULL_REFRESH_EVENT, onRefresh);
+  }, []);
 
   const data = useDemoData
     ? demoData
@@ -153,7 +167,7 @@ export function useSpecialistDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [trainerId, useDemoData, managedTrainer?.id, managedTrainer?.city]);
+  }, [trainerId, useDemoData, managedTrainer?.id, managedTrainer?.city, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,7 +189,7 @@ export function useSpecialistDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [trainerId, useDemoData, profileCompletion, liveRanking?.rank]);
+  }, [trainerId, useDemoData, profileCompletion, liveRanking?.rank, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;

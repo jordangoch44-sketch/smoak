@@ -178,14 +178,14 @@ async function syncModerationMirrorsFromRemote(
 async function hydrateFromSupabase(force = false): Promise<void> {
   if (typeof window === "undefined") return;
   if (!force && hydratePromise) return hydratePromise;
-  const run = runCatalogHydrate().finally(() => {
+  const run = runCatalogHydrate(force).finally(() => {
     if (hydratePromise === run) hydratePromise = null;
   });
   hydratePromise = run;
   return run;
 }
 
-async function runCatalogHydrate(): Promise<void> {
+async function runCatalogHydrate(fresh = false): Promise<void> {
   if (!isMarketplaceSupabaseActive()) {
     applyCache(readLocalProfiles());
     setPublicCatalogMode("seed");
@@ -209,7 +209,7 @@ async function runCatalogHydrate(): Promise<void> {
   try {
     /* Public list comes from /api/catalog/approved so the phone never
      * downloads embedded photo bytes. Auth client is only for admin mirrors. */
-    const result = await fetchApprovedCatalogFromApp();
+    const result = await fetchApprovedCatalogFromApp({ fresh });
 
     if (generation !== loadGeneration) return;
 
@@ -393,7 +393,11 @@ export async function saveApprovedSpecialistProfileAsync(
   writeLocalProfiles(next);
   const result = await persistRemoteApprovedAsync(trainer, overrides);
   if (result.ok) {
-    await refreshApprovedSpecialistProfilesFromRemoteAsync();
+    const { requestPublicCatalogRevalidate } = await import(
+      "@/lib/profiles/request-catalog-revalidate"
+    );
+    await requestPublicCatalogRevalidate();
+    await refreshApprovedSpecialistProfilesFromRemoteAsync(true);
   }
   return result;
 }

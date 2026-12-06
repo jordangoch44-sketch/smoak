@@ -39,6 +39,11 @@ export function AppBootSplash() {
       aria-label="Loading"
       aria-busy={phase === "hold"}
     >
+      <div className="app-boot-splash__field" aria-hidden="true">
+        <div className="app-boot-splash__veil app-boot-splash__veil--silk" />
+        <div className="app-boot-splash__veil app-boot-splash__veil--glow" />
+        <div className="app-boot-splash__veil app-boot-splash__veil--edge" />
+      </div>
       <div className="app-boot-splash__mark smoac-loader smoac-loader--boot">
         <svg
           className="smoac-loader__svg"

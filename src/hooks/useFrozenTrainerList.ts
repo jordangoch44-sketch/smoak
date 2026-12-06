@@ -1,15 +1,31 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import type { Trainer } from "@/types/trainer";
 
 /**
  * Keep marketplace rail order after the first paint.
  * Catalog hydrate, geo, and shuffle otherwise remount cards under a finger.
+ * A marketplace pull-to-refresh clears the freeze so new listings can appear.
  */
 export function useFrozenTrainerList(trainers: Trainer[]): Trainer[] {
   const idsRef = useRef<string[] | null>(null);
   const prevRef = useRef<Trainer[]>(trainers);
+  const [refreshToken, setRefreshToken] = useState(0);
+
+  useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const surface = (event as CustomEvent<{ surface?: string }>).detail?.surface;
+      if (surface !== "marketplace") return;
+      idsRef.current = null;
+      setRefreshToken((token) => token + 1);
+    };
+    window.addEventListener(PULL_REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(PULL_REFRESH_EVENT, onRefresh);
+  }, []);
+
+  void refreshToken;
 
   if (trainers.length === 0) {
     return trainers;

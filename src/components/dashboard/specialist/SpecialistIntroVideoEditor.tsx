@@ -23,7 +23,6 @@ import {
   inspectPhoneVideoFile,
 } from "@/lib/media/video-file";
 import { SPECIALIST_VIDEO_MAX_SECONDS } from "@/lib/specialist-media-limits";
-import { SPECIALIST_STORAGE_ACCEPT } from "@/lib/supabase/constants";
 import { cn } from "@/lib/utils";
 
 const INTRO_PROMPTS = [
@@ -84,9 +83,13 @@ export function SpecialistIntroVideoEditor({
     event.target.value = "";
     if (!file || !isPremium || pendingFile) return;
 
-    setBusy(true);
     setError(null);
     setProgress(null);
+    /* Let the camera roll finish closing before we touch the sheet or decode. */
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 220);
+    });
+    setBusy(true);
     try {
       const { duration } = await inspectPhoneVideoFile(file);
       setPendingFile({ file, duration });
@@ -154,7 +157,7 @@ export function SpecialistIntroVideoEditor({
     }
   }
 
-  const fileAccept = `video/*,${SPECIALIST_STORAGE_ACCEPT.galleryVideo}`;
+  const fileAccept = "video/*";
   const addLabel = busy ? progress ?? "Reading…" : "Add video";
 
   return (

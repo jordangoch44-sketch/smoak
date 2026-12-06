@@ -1,11 +1,11 @@
 "use client";
 
 import { ProfileSheetLink } from "@/components/trainers/ProfileSheetLink";
-import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
 import { TrainerCardDetails } from "@/components/trainers/TrainerCardDetails";
 import { TrainerCardSaveSlot } from "@/components/trainers/TrainerCardSaveSlot";
 import { TrainerVerifiedCheck } from "@/components/trainers/TrainerVerifiedCheck";
 import { SpecialistImpressionBeacon } from "@/components/trainers/SpecialistImpressionBeacon";
+import { HomePortraitCardPhotos } from "@/components/home/HomePortraitCardPhotos";
 import { isFreeFirstSessionBadge } from "@/lib/free-first-session";
 import type { SpecialistEngagementSurface } from "@/lib/specialist-engagement-tracking";
 import type { Trainer } from "@/types";
@@ -50,15 +50,11 @@ export function HomePortraitSpecialistCard({
       >
         <article className="home-portrait-card__article">
           <div className="home-portrait-card__media">
-            <TrainerThumbnail
-              src={trainer.image}
-              name={trainer.name}
-              size="card"
+            <HomePortraitCardPhotos
+              trainer={trainer}
               priority={priority}
-              className="home-portrait-card__thumb"
-              imageClassName="home-portrait-card__thumb-img"
+              dotsAboveRibbon={promoRibbon}
             />
-            <div className="home-portrait-card__scrim" aria-hidden />
             <div className="home-portrait-card__badges">
               <TrainerVerifiedCheck
                 trainer={trainer}

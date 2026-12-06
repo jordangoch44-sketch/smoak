@@ -6,6 +6,7 @@ import { GoogleReviewsCard } from "@/components/dashboard/specialist/cards/Googl
 import { ReviewsCard } from "@/components/dashboard/specialist/cards/ReviewsCard";
 import { VisibilityRankingCard } from "@/components/dashboard/specialist/cards/VisibilityRankingCard";
 import { OverviewPerformanceChart } from "@/components/dashboard/specialist/OverviewPerformanceChart";
+import { SpecialistProfileStrengthCard } from "@/components/dashboard/specialist/SpecialistActivationBoard";
 import {
   EyeIcon,
   HeartIcon,
@@ -13,6 +14,7 @@ import {
   SearchIcon,
 } from "@/components/ui/icons";
 import { SPECIALIST_DASHBOARD_EDIT_HREF } from "@/lib/auth-routes";
+import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import { formatAnalyticsMetricValue } from "@/lib/specialist-dashboard-stats";
 import type { AnalyticsDayPoint, AnalyticsPeriodChange } from "@/lib/specialist-analytics-series";
 import { cn } from "@/lib/utils";
@@ -20,6 +22,7 @@ import type { Trainer } from "@/types";
 import type { SpecialistProfileAnalytics } from "@/types/specialist-analytics";
 import type { SpecialistDashboardRanking } from "@/types/specialist-dashboard";
 import type { ProfileWelcomeTask } from "@/lib/specialist-profile-welcome";
+import type { ProfileStrength } from "@/lib/specialist-profile-strength";
 
 interface SpecialistOverviewBoardProps {
   analytics: SpecialistProfileAnalytics;
@@ -36,6 +39,8 @@ interface SpecialistOverviewBoardProps {
   live?: boolean;
   /** Real plan, separate from the free-tier preview that renders numbers underneath the lock. */
   canSuggestIntroVideo?: boolean;
+  /** Saved-profile score. Hidden once it reaches 100. */
+  profileStrength?: ProfileStrength | null;
   onOpenBoost?: () => void;
   onUpgrade?: () => void;
 }
@@ -174,6 +179,7 @@ export function SpecialistOverviewBoard({
   welcomeTasks = [],
   live = false,
   canSuggestIntroVideo = false,
+  profileStrength = null,
   onOpenBoost,
   onUpgrade,
 }: SpecialistOverviewBoardProps) {
@@ -207,6 +213,16 @@ export function SpecialistOverviewBoard({
       cancelled = true;
     };
   }, [days, live, reloadKey]);
+
+  useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const surface = (event as CustomEvent<{ surface?: string }>).detail?.surface;
+      if (surface !== "business") return;
+      setReloadKey((key) => key + 1);
+    };
+    window.addEventListener(PULL_REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(PULL_REFRESH_EVENT, onRefresh);
+  }, []);
 
   const cityLabel = city?.trim() || "";
   const rankValue = ranking ? `#${ranking.rank}` : "—";
@@ -338,6 +354,10 @@ export function SpecialistOverviewBoard({
           </p>
         ) : null}
       </section>
+
+      {profileStrength ? (
+        <SpecialistProfileStrengthCard strength={profileStrength} />
+      ) : null}
 
       <section className="overview-boost" aria-label="Boost your performance">
         <p className="overview-boost__label">Boost your performance</p>

@@ -14,58 +14,14 @@ import { trainerProfilePath } from "@/lib/trainer-profile-path";
 import { getHomepageFeaturedSpecialties } from "@/lib/specialty-display";
 import { isTrainerVerified } from "@/lib/trainer-sponsorship";
 
+export { exploreMapCardPhotos } from "@/lib/listing-card-photos";
+
 export function escapeExploreMapHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-const EXPLORE_MAP_CARD_PHOTO_LIMIT = 3;
-
-function cardPhotoKey(url: string): string {
-  const trimmed = url.trim();
-  const query = trimmed.indexOf("?");
-  return query >= 0 ? trimmed.slice(0, query) : trimmed;
-}
-
-function pushCardPhoto(
-  photos: string[],
-  seen: Set<string>,
-  raw: string | null | undefined
-): void {
-  if (photos.length >= EXPLORE_MAP_CARD_PHOTO_LIMIT) return;
-  const src = typeof raw === "string" ? safeExploreMapImageSrc(raw) : null;
-  if (!src) return;
-  const key = cardPhotoKey(src);
-  if (seen.has(key)) return;
-  seen.add(key);
-  photos.push(src);
-}
-
-/**
- * Photos for the single-specialist map card.
- * The profile photo is first, then cover photos in gallery order.
- */
-export function exploreMapCardPhotos(trainer: Trainer): string[] {
-  const photos: string[] = [];
-  const seen = new Set<string>();
-  pushCardPhoto(photos, seen, trainer.image);
-  if (photos.length === 0) pushCardPhoto(photos, seen, trainer.heroImage);
-
-  const covers = [
-    trainer.heroImage,
-    ...(trainer.galleryImages ?? []),
-    ...(trainer.gallery ?? [])
-      .filter((item) => item.type === "image")
-      .map((item) => item.src),
-  ];
-  for (const url of covers) {
-    if (photos.length >= EXPLORE_MAP_CARD_PHOTO_LIMIT) break;
-    pushCardPhoto(photos, seen, url);
-  }
-  return photos;
 }
 
 export function safeExploreMapImageSrc(

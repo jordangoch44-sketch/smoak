@@ -299,6 +299,7 @@ function LiveEditSheet({
   const sheetRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   const pickerGuardUntilRef = useRef(0);
+  const pickerOpenRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -312,21 +313,51 @@ function LiveEditSheet({
       if (document.querySelector(".profile-photo-cropper")) return;
       onClose();
     };
-    const armPickerGuard = (event: Event) => {
+    const fileInputFrom = (event: Event): HTMLInputElement | null => {
       const target = event.target;
       if (target instanceof HTMLInputElement && target.type === "file") {
-        const isVideo =
-          (target.accept || "").includes("video") ||
-          (target.files?.[0]?.type || "").startsWith("video/");
-        pickerGuardUntilRef.current = Date.now() + (isVideo ? 12000 : 1600);
+        return target;
       }
+      if (target instanceof Element) {
+        const input = target
+          .closest("label")
+          ?.querySelector("input[type='file']");
+        if (input instanceof HTMLInputElement) return input;
+      }
+      return null;
     };
-    document.addEventListener("change", armPickerGuard, true);
+    const armPickerGuard = (event: Event) => {
+      const input = fileInputFrom(event);
+      if (!input) return;
+      pickerOpenRef.current = true;
+      const isVideo =
+        (input.accept || "").includes("video") ||
+        (input.files?.[0]?.type || "").startsWith("video/");
+      pickerGuardUntilRef.current = Date.now() + (isVideo ? 12000 : 1600);
+    };
+    const releasePickerGuard = (event: Event) => {
+      if (!fileInputFrom(event)) return;
+      window.setTimeout(() => {
+        pickerOpenRef.current = false;
+      }, 350);
+    };
+    const onWindowFocus = () => {
+      window.setTimeout(() => {
+        pickerOpenRef.current = false;
+      }, 350);
+    };
+    document.addEventListener("click", armPickerGuard, true);
+    document.addEventListener("change", releasePickerGuard, true);
+    document.addEventListener("cancel", releasePickerGuard, true);
+    window.addEventListener("focus", onWindowFocus);
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.classList.remove(LOCK_CLASS);
       document.documentElement.classList.remove(LOCK_CLASS);
-      document.removeEventListener("change", armPickerGuard, true);
+      document.removeEventListener("click", armPickerGuard, true);
+      document.removeEventListener("change", releasePickerGuard, true);
+      document.removeEventListener("cancel", releasePickerGuard, true);
+      window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose, saving]);
@@ -372,7 +403,7 @@ function LiveEditSheet({
 
     function syncKeyboardFrame() {
       const node = sheetRef.current;
-      if (!node || !viewport) return;
+      if (!node || !viewport || pickerOpenRef.current) return;
       const applied = Number(node.dataset.keyboardLift || 0);
       const rect = node.getBoundingClientRect();
       const visibleBottom = viewport.offsetTop + viewport.height;

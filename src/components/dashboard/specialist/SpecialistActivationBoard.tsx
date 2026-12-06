@@ -226,6 +226,7 @@ export function SpecialistProfileStrengthCard({
 }: {
   strength: ProfileStrength;
 }) {
+  if (strength.score >= 100) return null;
   const next = strength.recommendation;
   return (
     <section className="specialist-strength-card" aria-label="Profile strength">

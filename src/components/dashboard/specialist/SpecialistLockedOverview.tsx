@@ -11,8 +11,6 @@ interface SpecialistLockedOverviewProps {
   /** Keep the collapsed spiral while the checkout overlay is covering this card. */
   holdUnlock?: boolean;
   onUnlock?: () => void;
-  /** Shown above the upgrade pitch. Stays tappable; the chart behind it does not. */
-  leading?: ReactNode;
   children: ReactNode;
 }
 
@@ -24,7 +22,6 @@ export function SpecialistLockedOverview({
   restoreTrial = false,
   holdUnlock = false,
   onUnlock,
-  leading = null,
   children,
 }: SpecialistLockedOverviewProps) {
   const [unlocking, setUnlocking] = useState(false);
@@ -62,7 +59,6 @@ export function SpecialistLockedOverview({
       </div>
       <div className="specialist-overview-gate__overlay">
         <div className="specialist-overview-gate__stack">
-          {leading}
           <div
             className="specialist-overview-gate__card smoac-unlock-pitch"
             role="dialog"

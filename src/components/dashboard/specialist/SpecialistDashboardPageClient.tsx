@@ -17,10 +17,7 @@ import {
   SubscriptionCard,
 } from "@/components/dashboard/specialist/cards";
 import { SpecialistOverviewBoard } from "@/components/dashboard/specialist/SpecialistOverviewBoard";
-import {
-  SpecialistActivationBoard,
-  SpecialistProfileStrengthCard,
-} from "@/components/dashboard/specialist/SpecialistActivationBoard";
+import { SpecialistActivationBoard } from "@/components/dashboard/specialist/SpecialistActivationBoard";
 import { ProTrialLastChanceBanner } from "@/components/dashboard/specialist/ProTrialLastChanceBanner";
 import { SpecialistDashboardProfilePreview } from "@/components/dashboard/specialist/SpecialistDashboardProfilePreview";
 import { SpecialistFirstTour } from "@/components/dashboard/specialist/SpecialistFirstTour";
@@ -767,6 +764,7 @@ export function SpecialistDashboardPageClient() {
       welcomeTasks={welcomeTasks}
       live={!showSampleMetrics}
       canSuggestIntroVideo={isPremium}
+      profileStrength={formDefaults ? profileStrength : null}
       categoryLabel={
         trainer ? resolveTrainerProfessionCategory(trainer) : undefined
       }
@@ -865,11 +863,6 @@ export function SpecialistDashboardPageClient() {
                   <SpecialistLockedOverview
                     restoreTrial={hadProTrial}
                     holdUnlock={upgradeOpen}
-                    leading={
-                      formDefaults ? (
-                        <SpecialistProfileStrengthCard strength={profileStrength} />
-                      ) : null
-                    }
                     onUnlock={() => {
                       setTrialEndedOpen(false);
                       openUpgrade({ skipPick: true });
@@ -1003,9 +996,6 @@ export function SpecialistDashboardPageClient() {
                   aria-labelledby="specialist-dash-tab-premium-overview"
                   className="specialist-dash-panel"
                 >
-                  {formDefaults ? (
-                    <SpecialistProfileStrengthCard strength={profileStrength} />
-                  ) : null}
                   {overviewBoard(isPremium)}
                 </div>
               ) : null}

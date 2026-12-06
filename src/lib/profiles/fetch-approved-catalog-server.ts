@@ -71,6 +71,11 @@ export async function loadApprovedCatalogPayloadForServer(): Promise<ApprovedCat
   return loadApprovedCatalogCached();
 }
 
+/** Skip the 45s catalog cache. Used after a profile save and on pull-to-refresh. */
+export async function loadApprovedCatalogPayloadFresh(): Promise<ApprovedCatalogPayload> {
+  return fetchApprovedCatalogUncached();
+}
+
 /** Approved specialist_profiles for SSR / first paint. Empty when unset or error. */
 async function loadApprovedCatalogForServer(): Promise<Trainer[]> {
   const payload = await loadApprovedCatalogCached();

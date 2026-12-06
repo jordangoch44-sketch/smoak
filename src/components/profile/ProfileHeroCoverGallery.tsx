@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import {
   resolveSlideshowFrame,
+  slideshowFrameIsView,
   slideshowFrameToImageStyle,
   type SlideshowFrameMap,
 } from "@/lib/media/slideshow-frame";
@@ -130,6 +131,11 @@ export function ProfileHeroCoverGallery({
 
           const still =
             slide.type === "video" ? slide.poster?.trim() || "" : slide.src;
+          const stillFrame = resolveSlideshowFrame(
+            slideshowFrames ?? {},
+            still
+          );
+          const stillIsView = slideshowFrameIsView(stillFrame);
 
           return (
             <div
@@ -152,25 +158,38 @@ export function ProfileHeroCoverGallery({
                   }}
                 />
               ) : still && !failedStills[still] ? (
-                <Image
-                  src={still}
-                  alt=""
-                  fill
-                  sizes="100vw"
-                  className="object-cover"
-                  style={{
-                    objectFit: "cover",
-                    ...slideshowFrameToImageStyle(
-                      resolveSlideshowFrame(slideshowFrames ?? {}, still)
-                    ),
-                  }}
-                  priority={slideIndex === 0}
-                  onError={() =>
-                    setFailedStills((current) =>
-                      current[still] ? current : { ...current, [still]: true }
-                    )
-                  }
-                />
+                stillIsView ? (
+                  // A saved window sizes the photo itself. next/image `fill`
+                  // rejects that height, so this slide is a plain image.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={still}
+                    alt=""
+                    className="profile-hero-cover__still--framed"
+                    style={slideshowFrameToImageStyle(stillFrame)}
+                    draggable={false}
+                    onError={() =>
+                      setFailedStills((current) =>
+                        current[still] ? current : { ...current, [still]: true }
+                      )
+                    }
+                  />
+                ) : (
+                  <Image
+                    src={still}
+                    alt=""
+                    fill
+                    sizes="100vw"
+                    className="object-cover"
+                    style={slideshowFrameToImageStyle(stillFrame)}
+                    priority={slideIndex === 0}
+                    onError={() =>
+                      setFailedStills((current) =>
+                        current[still] ? current : { ...current, [still]: true }
+                      )
+                    }
+                  />
+                )
               ) : null}
             </div>
           );
