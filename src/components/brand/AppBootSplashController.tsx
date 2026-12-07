@@ -5,7 +5,8 @@ import { useLayoutEffect, useRef } from "react";
 /** Matches the 1.7s `.smoac-loader` cycle in smoac-loader.css. */
 const DRAW_CYCLE_MS = 1700;
 const MIN_DRAW_CYCLES = 2;
-const MIN_VISIBLE_MS = DRAW_CYCLE_MS * MIN_DRAW_CYCLES;
+/** Ribbons travel on before the S starts. Kept in step with the CSS enter. */
+const BACKGROUND_MS = 1250;
 const MAX_VISIBLE_MS = 12_000;
 const ZOOM_MS = 720;
 
@@ -62,20 +63,25 @@ function otherRouteReady(): boolean {
 }
 
 /**
- * Holds the opening S for two full draws, and longer if Marketplace (or
- * another cold-start route) is still loading. Then zooms it off.
+ * Lets the ribbons flow in, then draws the S (and its star) twice.
+ * Stays longer if Marketplace or another cold-start route is still loading.
+ * Then zooms off.
  * The splash node stays under React — removing it directly makes Safari
  * throw NotFoundError on the next insertBefore / removeChild.
  */
 export function AppBootSplashController({
+  onDraw,
   onZoom,
   onDone,
 }: {
+  onDraw: () => void;
   onZoom: () => void;
   onDone: () => void;
 }) {
+  const onDrawRef = useRef(onDraw);
   const onZoomRef = useRef(onZoom);
   const onDoneRef = useRef(onDone);
+  onDrawRef.current = onDraw;
   onZoomRef.current = onZoom;
   onDoneRef.current = onDone;
 
@@ -89,9 +95,17 @@ export function AppBootSplashController({
     }
 
     let finished = false;
+    let drawn = false;
     let frame = 0;
     let zoomTimer = 0;
     const started = bootStartedAt();
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    const introMs = reduceMotion ? 0 : BACKGROUND_MS;
+    const minVisibleMs = reduceMotion
+      ? DRAW_CYCLE_MS
+      : introMs + DRAW_CYCLE_MS * MIN_DRAW_CYCLES;
 
     const finish = () => {
       if (finished) return;
@@ -103,11 +117,15 @@ export function AppBootSplashController({
     const tick = () => {
       if (finished) return;
       const elapsed = performance.now() - started;
+      if (!drawn && elapsed >= introMs) {
+        drawn = true;
+        onDrawRef.current();
+      }
       const onHome = window.location.pathname === "/";
       const contentReady = onHome ? marketplaceReady() : otherRouteReady();
       if (
         elapsed >= MAX_VISIBLE_MS ||
-        (elapsed >= MIN_VISIBLE_MS && contentReady)
+        (elapsed >= minVisibleMs && contentReady)
       ) {
         finish();
         return;

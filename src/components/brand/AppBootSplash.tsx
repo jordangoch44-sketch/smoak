@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import "@/styles/smoac-loader.css";
 
 import {
@@ -25,33 +26,32 @@ import { AppBootSplashController } from "./AppBootSplashController";
 /**
  * First paint of a cold start in the iPhone app. A blocking head script
  * adds `html.native-app` before the body, so this cover is up before
- * Marketplace. The S draws twice, then stays until the page is ready and
- * zooms off. The website never shows it.
+ * Marketplace. The ribbons flow in first. The S is then drawn on top of
+ * them, and the star lands at the end of that draw. The website never
+ * shows it.
  */
 export function AppBootSplash() {
   const [phase, setPhase] = useState<"hold" | "zoom" | "done">("hold");
+  const [drawn, setDrawn] = useState(false);
   if (phase === "done") return null;
 
   return (
     <div
       id="app-boot-splash"
-      className={phase === "zoom" ? "is-zoom" : undefined}
+      className={cn(drawn && "is-drawn", phase === "zoom" && "is-zoom")}
       role="status"
       aria-label="Loading"
       aria-busy={phase === "hold"}
     >
       <div className="app-boot-splash__field" aria-hidden="true">
+        <AuroraLight className="app-boot-splash__wave app-boot-splash__wave--high" />
         <AuroraLight
-          still
-          className="app-boot-splash__wave app-boot-splash__wave--high"
-        />
-        <AuroraLight
-          still
           className="app-boot-splash__wave app-boot-splash__wave--mid"
+          begin="-4s"
         />
         <AuroraLight
-          still
           className="app-boot-splash__wave app-boot-splash__wave--low"
+          begin="-8s"
         />
       </div>
       <div className="app-boot-splash__mark smoac-loader smoac-loader--boot">
@@ -117,6 +117,7 @@ export function AppBootSplash() {
         </svg>
       </div>
       <AppBootSplashController
+        onDraw={() => setDrawn(true)}
         onZoom={() => setPhase("zoom")}
         onDone={() => setPhase("done")}
       />

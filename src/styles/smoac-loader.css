@@ -336,7 +336,7 @@ html.native-app #app-boot-splash {
   pointer-events: auto;
 }
 
-/* Same traveling ribbon as the marketplace headline. The S stays still. */
+/* Ribbons travel in first. The S stays hidden until `.is-drawn`. */
 html.native-app #app-boot-splash .app-boot-splash__field {
   position: absolute;
   inset: 0;
@@ -385,18 +385,19 @@ html.native-app #app-boot-splash .app-boot-splash__wave {
 
 html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
   height: 24rem;
-  animation: app-boot-wave-drift 16s ease-in-out infinite alternate;
+  opacity: 0;
   will-change: transform;
+  animation:
+    app-boot-wave-enter 1.05s cubic-bezier(0.16, 0.84, 0.32, 1) forwards,
+    app-boot-wave-drift 16s ease-in-out 1.05s infinite alternate;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__wave--high .aurora-light__svg {
-  animation-duration: 18s;
-  animation-delay: -6s;
+html.native-app #app-boot-splash .app-boot-splash__wave--mid .aurora-light__svg {
+  animation-delay: 0.16s, 1.21s;
 }
 
 html.native-app #app-boot-splash .app-boot-splash__wave--low .aurora-light__svg {
-  animation-duration: 20s;
-  animation-delay: -11s;
+  animation-delay: 0.3s, 1.35s;
 }
 
 html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__ribbon {
@@ -423,6 +424,54 @@ html.native-app #app-boot-splash .app-boot-splash__mark {
   position: relative;
   z-index: 2;
   isolation: isolate;
+  opacity: 0;
+}
+
+/* No faint S while the ribbons are still arriving. */
+html.native-app #app-boot-splash .smoac-loader__ghost {
+  opacity: 0;
+}
+
+html.native-app #app-boot-splash .smoac-loader__cycle,
+html.native-app #app-boot-splash .smoac-loader__draw--upper,
+html.native-app #app-boot-splash .smoac-loader__draw--lower,
+html.native-app #app-boot-splash .smoac-loader__streak--upper,
+html.native-app #app-boot-splash .smoac-loader__streak--lower,
+html.native-app #app-boot-splash .smoac-loader__star {
+  animation: none;
+}
+
+html.native-app #app-boot-splash.is-drawn .app-boot-splash__mark,
+html.native-app #app-boot-splash.is-zoom .app-boot-splash__mark {
+  opacity: 1;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__cycle {
+  animation: smoac-loader-fade 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--upper {
+  animation: smoac-loader-draw-upper 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--lower {
+  animation: smoac-loader-draw-lower 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--upper {
+  animation:
+    smoac-loader-streak-upper 1.7s linear infinite,
+    smoac-loader-streak-upper-fade 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--lower {
+  animation:
+    smoac-loader-streak-lower 1.7s linear infinite,
+    smoac-loader-streak-lower-fade 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__star {
+  animation: smoac-loader-star 1.7s linear infinite;
 }
 
 html.native-app #app-boot-splash .smoac-loader--boot {
@@ -470,6 +519,17 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
   transform: none;
 }
 
+@keyframes app-boot-wave-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(-34%, -42%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-7%, -50%, 0);
+  }
+}
+
 @keyframes app-boot-wave-drift {
   from {
     transform: translate3d(-7%, -50%, 0);
@@ -494,7 +554,39 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
   html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
     animation: none;
     will-change: auto;
+    opacity: 1;
     transform: translateY(-50%);
+  }
+
+  html.native-app #app-boot-splash .app-boot-splash__mark {
+    opacity: 1;
+  }
+
+  html.native-app #app-boot-splash .smoac-loader__cycle,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__cycle,
+  html.native-app #app-boot-splash .smoac-loader__draw--upper,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--upper,
+  html.native-app #app-boot-splash .smoac-loader__draw--lower,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--lower,
+  html.native-app #app-boot-splash .smoac-loader__streak--upper,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--upper,
+  html.native-app #app-boot-splash .smoac-loader__streak--lower,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--lower,
+  html.native-app #app-boot-splash .smoac-loader__star,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__star {
+    animation: none;
+  }
+
+  html.native-app #app-boot-splash .smoac-loader__draw--upper,
+  html.native-app #app-boot-splash .smoac-loader__draw--lower {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  html.native-app #app-boot-splash .smoac-loader__star {
+    opacity: 1;
+    transform: none;
+    filter: none;
   }
 
   html.native-app #app-boot-splash.is-zoom .app-boot-splash__field {
