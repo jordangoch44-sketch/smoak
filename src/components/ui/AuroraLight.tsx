@@ -12,6 +12,11 @@ export interface AuroraLightProps {
   palette?: "cool" | "spectrum";
   /** Path morph duration. Ignored when Reduce Motion is on. */
   duration?: string;
+  /**
+   * SMIL offset, such as `-4s`, so stacked ribbons do not crest together.
+   * Ignored when Reduce Motion is on.
+   */
+  begin?: string;
 }
 
 /**
@@ -47,6 +52,7 @@ export function AuroraLight({
   className,
   palette = "cool",
   duration = "12s",
+  begin,
 }: AuroraLightProps) {
   const id = useId().replace(/:/g, "");
   const gradientId = `aurora-light-grad-${id}`;
@@ -111,6 +117,7 @@ export function AuroraLight({
             <animate
               attributeName="d"
               dur={duration}
+              begin={begin}
               repeatCount="indefinite"
               calcMode="linear"
               values={RIBBON_PHASES.join(";")}

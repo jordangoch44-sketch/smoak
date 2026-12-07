@@ -332,69 +332,75 @@ html.native-app #app-boot-splash {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: #090712;
+  background: #020203;
   pointer-events: auto;
 }
 
-/* Slow diagonal light behind the S. The mark stays still. */
+/* Same traveling ribbon as the marketplace headline. The S stays still. */
 html.native-app #app-boot-splash .app-boot-splash__field {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(72% 46% at -14% -6%, rgba(24, 86, 62, 0.7), transparent 56%),
-    radial-gradient(68% 44% at 114% 110%, rgba(16, 74, 54, 0.55), transparent 54%),
-    #090712;
+  background: #020203;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__veil {
+html.native-app #app-boot-splash .app-boot-splash__wave {
   position: absolute;
-  left: -45%;
-  top: -45%;
-  width: 190%;
-  height: 190%;
-  will-change: transform;
+  left: -80%;
+  width: 260%;
+  height: 26rem;
+  opacity: 0.9;
+  transform: translateY(-50%) rotate(-38deg);
+  transform-origin: center center;
+  /* The shared ribbon mask pinches the stroke to a hairline. Open it so
+     the diagonal bands stay thick. */
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.45) 6%,
+      #000 16%,
+      #000 84%,
+      rgba(0, 0, 0, 0.45) 94%,
+      transparent 100%
+    );
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.45) 6%,
+      #000 16%,
+      #000 84%,
+      rgba(0, 0, 0, 0.45) 94%,
+      transparent 100%
+    );
 }
 
-html.native-app #app-boot-splash .app-boot-splash__veil--silk {
-  background: repeating-linear-gradient(
-    162deg,
-    transparent 0,
-    transparent 16px,
-    rgba(132, 114, 196, 0.14) 46px,
-    rgba(226, 216, 255, 0.22) 70px,
-    rgba(154, 132, 214, 0.08) 98px,
-    transparent 136px,
-    transparent 198px
-  );
-  filter: blur(10px);
-  animation: app-boot-silk 10s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
+  height: 24rem;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__veil--glow {
-  background: repeating-linear-gradient(
-    148deg,
-    transparent 0,
-    transparent 54px,
-    rgba(168, 85, 247, 0.14) 96px,
-    rgba(214, 198, 255, 0.07) 124px,
-    transparent 176px,
-    transparent 250px
-  );
-  filter: blur(16px);
-  animation: app-boot-silk-alt 14s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__ribbon {
+  stroke-width: 210;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__veil--edge {
-  background: linear-gradient(
-    168deg,
-    rgba(46, 120, 92, 0.22) 0%,
-    transparent 24%,
-    transparent 74%,
-    rgba(32, 100, 78, 0.18) 100%
-  );
-  animation: app-boot-silk-edge 18s ease-in-out infinite alternate;
+html.native-app #app-boot-splash .app-boot-splash__wave--high {
+  top: 22%;
+  transform: translateY(-50%) rotate(-42deg);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--mid {
+  top: 50%;
+  opacity: 1;
+  transform: translateY(-50%) rotate(-36deg);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--low {
+  top: 78%;
+  transform: translateY(-50%) rotate(-40deg);
 }
 
 html.native-app #app-boot-splash .app-boot-splash__mark {
@@ -458,39 +464,7 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
   }
 }
 
-@keyframes app-boot-silk {
-  from {
-    transform: translate3d(-6%, -4%, 0) scale(1);
-  }
-  to {
-    transform: translate3d(8%, 7%, 0) scale(1.08);
-  }
-}
-
-@keyframes app-boot-silk-alt {
-  from {
-    transform: translate3d(7%, -3%, 0) scale(1.06);
-  }
-  to {
-    transform: translate3d(-6%, 5%, 0) scale(1);
-  }
-}
-
-@keyframes app-boot-silk-edge {
-  from {
-    transform: translate3d(-3%, 3%, 0);
-  }
-  to {
-    transform: translate3d(4%, -4%, 0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  html.native-app #app-boot-splash .app-boot-splash__veil {
-    animation: none;
-    will-change: auto;
-  }
-
   html.native-app #app-boot-splash.is-zoom .app-boot-splash__field {
     transition: none;
   }

@@ -19,6 +19,7 @@ import {
   SMOAC_LOADER_UPPER_OUTLINE,
   SMOAC_LOADER_VIEWBOX,
 } from "./smoac-loader-mark";
+import { AuroraLight } from "@/components/ui/AuroraLight";
 import { AppBootSplashController } from "./AppBootSplashController";
 
 /**
@@ -40,9 +41,15 @@ export function AppBootSplash() {
       aria-busy={phase === "hold"}
     >
       <div className="app-boot-splash__field" aria-hidden="true">
-        <div className="app-boot-splash__veil app-boot-splash__veil--silk" />
-        <div className="app-boot-splash__veil app-boot-splash__veil--glow" />
-        <div className="app-boot-splash__veil app-boot-splash__veil--edge" />
+        <AuroraLight className="app-boot-splash__wave app-boot-splash__wave--high" />
+        <AuroraLight
+          className="app-boot-splash__wave app-boot-splash__wave--mid"
+          begin="-4s"
+        />
+        <AuroraLight
+          className="app-boot-splash__wave app-boot-splash__wave--low"
+          begin="-8s"
+        />
       </div>
       <div className="app-boot-splash__mark smoac-loader smoac-loader--boot">
         <svg
