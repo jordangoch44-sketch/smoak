@@ -340,8 +340,10 @@ html.native-app #app-boot-splash {
 html.native-app #app-boot-splash .app-boot-splash__field {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  isolation: isolate;
   background: #020203;
 }
 
@@ -351,6 +353,8 @@ html.native-app #app-boot-splash .app-boot-splash__wave {
   width: 260%;
   height: 26rem;
   opacity: 0.9;
+  /* Screen blend lets a ribbon paint over the S on iPhone. */
+  mix-blend-mode: normal;
   transform: translateY(-50%) rotate(-38deg);
   transform-origin: center center;
   /* The shared ribbon mask pinches the stroke to a hairline. Open it so
@@ -381,6 +385,18 @@ html.native-app #app-boot-splash .app-boot-splash__wave {
 
 html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
   height: 24rem;
+  animation: app-boot-wave-drift 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--high .aurora-light__svg {
+  animation-duration: 18s;
+  animation-delay: -6s;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--low .aurora-light__svg {
+  animation-duration: 20s;
+  animation-delay: -11s;
 }
 
 html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__ribbon {
@@ -405,7 +421,8 @@ html.native-app #app-boot-splash .app-boot-splash__wave--low {
 
 html.native-app #app-boot-splash .app-boot-splash__mark {
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  isolation: isolate;
 }
 
 html.native-app #app-boot-splash .smoac-loader--boot {
@@ -453,6 +470,15 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
   transform: none;
 }
 
+@keyframes app-boot-wave-drift {
+  from {
+    transform: translate3d(-7%, -50%, 0);
+  }
+  to {
+    transform: translate3d(8%, -44%, 0);
+  }
+}
+
 @keyframes app-boot-splash-zoom {
   0% {
     transform: scale(1);
@@ -465,6 +491,12 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
+    animation: none;
+    will-change: auto;
+    transform: translateY(-50%);
+  }
+
   html.native-app #app-boot-splash.is-zoom .app-boot-splash__field {
     transition: none;
   }

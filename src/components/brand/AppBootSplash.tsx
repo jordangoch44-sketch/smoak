@@ -41,14 +41,17 @@ export function AppBootSplash() {
       aria-busy={phase === "hold"}
     >
       <div className="app-boot-splash__field" aria-hidden="true">
-        <AuroraLight className="app-boot-splash__wave app-boot-splash__wave--high" />
         <AuroraLight
-          className="app-boot-splash__wave app-boot-splash__wave--mid"
-          begin="-4s"
+          still
+          className="app-boot-splash__wave app-boot-splash__wave--high"
         />
         <AuroraLight
+          still
+          className="app-boot-splash__wave app-boot-splash__wave--mid"
+        />
+        <AuroraLight
+          still
           className="app-boot-splash__wave app-boot-splash__wave--low"
-          begin="-8s"
         />
       </div>
       <div className="app-boot-splash__mark smoac-loader smoac-loader--boot">

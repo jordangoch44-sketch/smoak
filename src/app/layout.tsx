@@ -62,7 +62,7 @@ export const viewport = {
 const NATIVE_APP_BOOT_SCRIPT = `try{var c=window.Capacitor;if(c&&typeof c.isNativePlatform==="function"&&c.isNativePlatform()){var h=document.documentElement;h.classList.add("native-app");h.dataset.smoacBoot=String(performance.now())}}catch(e){}`;
 
 /** Cover the viewport before smoac-loader.css arrives. Animation stays in that file. */
-const NATIVE_APP_BOOT_CSS = `#app-boot-splash{display:none}html.native-app #app-boot-splash{display:flex;position:fixed;inset:0;z-index:2000000;align-items:center;justify-content:center;overflow:hidden;background:#020203;pointer-events:auto}html.native-app #app-boot-splash .app-boot-splash__field{position:absolute;inset:0;overflow:hidden;pointer-events:none}html.native-app #app-boot-splash .app-boot-splash__mark{position:relative;z-index:1}html.native-app #app-boot-splash .app-boot-splash__mark,html.native-app #app-boot-splash .app-boot-splash__mark svg{width:148px;height:124px;display:block}`;
+const NATIVE_APP_BOOT_CSS = `#app-boot-splash{display:none}html.native-app #app-boot-splash{display:flex;position:fixed;inset:0;z-index:2000000;align-items:center;justify-content:center;overflow:hidden;background:#020203;pointer-events:auto}html.native-app #app-boot-splash .app-boot-splash__field{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}html.native-app #app-boot-splash .app-boot-splash__mark{position:relative;z-index:2}html.native-app #app-boot-splash .app-boot-splash__mark,html.native-app #app-boot-splash .app-boot-splash__mark svg{width:148px;height:124px;display:block}`;
 
 /** Root shell — no global CSS, providers, or chrome (see (site)/layout and (diagnostics)/tap-test) */
 export default function RootLayout({

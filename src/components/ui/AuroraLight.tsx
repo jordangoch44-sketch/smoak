@@ -14,9 +14,14 @@ export interface AuroraLightProps {
   duration?: string;
   /**
    * SMIL offset, such as `-4s`, so stacked ribbons do not crest together.
-   * Ignored when Reduce Motion is on.
+   * Ignored when Reduce Motion is on, or when `still` is set.
    */
   begin?: string;
+  /**
+   * Keep one shape. The opening screen drifts that shape with a transform
+   * so the phone does not redraw the blur every frame.
+   */
+  still?: boolean;
 }
 
 /**
@@ -53,6 +58,7 @@ export function AuroraLight({
   palette = "cool",
   duration = "12s",
   begin,
+  still = false,
 }: AuroraLightProps) {
   const id = useId().replace(/:/g, "");
   const gradientId = `aurora-light-grad-${id}`;
@@ -113,7 +119,7 @@ export function AuroraLight({
           stroke={`url(#${gradientId})`}
           filter={`url(#${blurId})`}
         >
-          {reduceMotion ? null : (
+          {reduceMotion || still ? null : (
             <animate
               attributeName="d"
               dur={duration}
