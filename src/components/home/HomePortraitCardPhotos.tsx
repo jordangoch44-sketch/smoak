@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
+import { useListingPhotoSwipe } from "@/hooks/useListingPhotoSwipe";
 import { exploreMapCardPhotos } from "@/lib/listing-card-photos";
 import { listingImageUrl } from "@/lib/media/listing-image";
 import { cn } from "@/lib/utils";
 import type { Trainer } from "@/types";
 
 /** Same sideways nudge the search card treats as a photo swipe, not a tap. */
-const PHOTO_SWIPE_PX = 8;
+const PHOTO_SWIPE_PX = 6;
 
 interface HomePortraitCardPhotosProps {
   trainer: Trainer;
@@ -84,61 +85,7 @@ function PhotoStrip({
     setPhotoIndex(0);
   }, [photoKey]);
 
-  useEffect(() => {
-    const el = stripRef.current;
-    if (!el || !scrollable) return;
-
-    let startX = 0;
-    let startY = 0;
-    let startLeft = 0;
-    let axis: "x" | "y" | null = null;
-
-    const onStart = (event: TouchEvent) => {
-      const touch = event.touches[0];
-      if (!touch) return;
-      startX = touch.clientX;
-      startY = touch.clientY;
-      startLeft = el.scrollLeft;
-      axis = null;
-    };
-
-    const onMove = (event: TouchEvent) => {
-      const touch = event.touches[0];
-      if (!touch) return;
-      const dx = touch.clientX - startX;
-      const dy = touch.clientY - startY;
-      if (!axis) {
-        if (Math.hypot(dx, dy) < PHOTO_SWIPE_PX) return;
-        axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-        if (axis === "x") el.style.scrollSnapType = "none";
-      }
-      if (axis !== "x") return;
-      if (event.cancelable) event.preventDefault();
-      el.scrollLeft = startLeft - dx;
-    };
-
-    const onEnd = () => {
-      if (axis === "x") {
-        const width = el.clientWidth || 1;
-        const maxIndex = Math.max(0, el.children.length - 1);
-        const next = Math.max(0, Math.min(maxIndex, Math.round(el.scrollLeft / width)));
-        el.style.scrollSnapType = "";
-        el.scrollTo({ left: next * width, behavior: "smooth" });
-      }
-      axis = null;
-    };
-
-    el.addEventListener("touchstart", onStart, { passive: true });
-    el.addEventListener("touchmove", onMove, { passive: false });
-    el.addEventListener("touchend", onEnd);
-    el.addEventListener("touchcancel", onEnd);
-    return () => {
-      el.removeEventListener("touchstart", onStart);
-      el.removeEventListener("touchmove", onMove);
-      el.removeEventListener("touchend", onEnd);
-      el.removeEventListener("touchcancel", onEnd);
-    };
-  }, [scrollable, photoKey]);
+  useListingPhotoSwipe(stripRef, scrollable, photoKey);
 
   if (visible.length === 0) {
     return (

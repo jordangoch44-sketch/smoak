@@ -23,6 +23,7 @@ import {
   cn,
 } from "@/lib/utils";
 import { formatTrainerSessionPrice } from "@/lib/session-price";
+import { useListingPhotoSwipe } from "@/hooks/useListingPhotoSwipe";
 import { listingImageUrl } from "@/lib/media/listing-image";
 import { warmExploreMapCluster } from "@/lib/warm-trainer-profile-navigation";
 import { VerifiedBadgeMark } from "@/components/ui/VerifiedBadgeMark";
@@ -126,6 +127,8 @@ function CardPhotos({
     setPhotoIndex(0);
   }, [photoKey, enabled]);
 
+  useListingPhotoSwipe(stripRef, scrollable && enabled && !gaveUp, photoKey);
+
   useEffect(() => {
     if (!enabled || firstReady || photos.length === 0) return;
     const timer = window.setTimeout(() => {
@@ -167,7 +170,7 @@ function CardPhotos({
         onPointerMove={(event) => {
           const press = pressRef.current;
           if (!press || press.moved) return;
-          if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) {
+          if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) {
             press.moved = true;
           }
         }}

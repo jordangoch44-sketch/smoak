@@ -2470,6 +2470,8 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
 
 .home-portrait-card__article .home-portrait-card__photo-strip--scroll {
   overflow-x: auto;
+  /* Trackpad fallback. A finger is driven in JS so a short flick can land
+     with a small bounce, and so this strip wins over the card rail. */
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
@@ -2490,7 +2492,6 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   object-fit: cover;
   object-position: 50% 18%;
   scroll-snap-align: start;
-  scroll-snap-stop: always;
   -webkit-user-drag: none;
   pointer-events: none;
 }

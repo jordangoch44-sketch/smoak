@@ -2593,7 +2593,8 @@ body.location-selector-open .explore-map__recenter--hero {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
-  touch-action: pan-x pan-y;
+  /* Vertical still scrolls the page. Sideways swipes stay on the photos. */
+  touch-action: pan-y;
   pointer-events: auto;
 }
 
@@ -2609,7 +2610,6 @@ body.location-selector-open .explore-map__recenter--hero {
   object-fit: cover;
   object-position: center;
   scroll-snap-align: start;
-  scroll-snap-stop: always;
 }
 
 .explore-bottom-card:hover .explore-bottom-card__photo-strip .explore-bottom-card__photo {
