@@ -308,6 +308,19 @@ export function renderEmailCta(cta: EmailCta): string {
 </table>`;
 }
 
+/** Second choice under the main button. Outline so the two actions read as alternatives. */
+export function renderEmailOutlineCta(cta: EmailCta): string {
+  const href = escapeEmailHtml(emailAbsoluteUrl(cta.href));
+  const label = escapeEmailHtml(cta.label);
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 8px;border-collapse:collapse;">
+  <tr>
+    <td style="border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.28);">
+      <a href="${href}" style="display:inline-block;padding:13px 26px;font-family:${FONT_SANS};font-size:14px;font-weight:600;letter-spacing:0.01em;color:${COLORS.title};text-decoration:none;">${label}</a>
+    </td>
+  </tr>
+</table>`;
+}
+
 export function renderEmailTextLink(label: string, href: string): string {
   const safeHref = escapeEmailHtml(emailAbsoluteUrl(href));
   const safeLabel = escapeEmailHtml(label);
@@ -330,6 +343,8 @@ export interface WrapTransactionalEmailOptions {
   /** Inner column width in pixels. Defaults to 560. */
   maxWidth?: number;
   cta?: EmailCta;
+  /** Outline button under `cta`, with an “or” between them. */
+  secondaryCta?: EmailCta;
   secondaryLink?: EmailCta;
   footerNote?: string;
   unsubscribeHref?: string;
@@ -394,6 +409,13 @@ export function wrapTransactionalEmailHtml(
     : `<h1 class="email-title" style="margin:0 0 18px;font-family:${FONT_SANS};font-size:24px;line-height:1.25;font-weight:600;letter-spacing:-0.02em;color:${COLORS.title};">${title}</h1>`;
 
   const ctaHtml = options.cta ? renderEmailCta(options.cta) : "";
+  const secondaryCtaHtml = options.secondaryCta
+    ? `${
+        options.cta
+          ? `<p style="margin:2px 0 10px;font-family:${FONT_SANS};font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:${COLORS.muted};">or</p>`
+          : ""
+      }${renderEmailOutlineCta(options.secondaryCta)}`
+    : "";
   const secondaryHtml = options.secondaryLink
     ? renderEmailTextLink(
         options.secondaryLink.label,
@@ -438,6 +460,7 @@ export function wrapTransactionalEmailHtml(
                     <div class="email-copy" style="font-family:${FONT_SANS};">
                       ${options.bodyHtml}
                       ${ctaHtml}
+                      ${secondaryCtaHtml}
                       ${secondaryHtml}
                     </div>
                   </td>

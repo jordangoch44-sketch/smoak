@@ -50,7 +50,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   {
     title: "Sharing",
     paragraphs: [
-      "When you inquire about a specialist, we share relevant inquiry details—including your name and email—with that specialist so they can reply in SMOAC. We also email both of you when a new message arrives, and we can send a push on the iPhone app.",
+      "When you inquire about a specialist, we share relevant inquiry details—including your name and email—with that specialist so they can reply in SMOAC or email you at the address on your account. Inquiry emails include both choices. A direct email stays in your inbox and does not appear in the SMOAC thread. We also email both of you when a new message arrives, and we can send a push on the iPhone app.",
       "Specialist listings you publish (name, photo, bio, location area, media, and similar profile content) are visible to people using the marketplace.",
       "We use service providers to run SMOAC. They process information only to provide their service:",
     ],

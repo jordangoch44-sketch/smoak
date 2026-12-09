@@ -105,6 +105,8 @@ async function notifyRecipient(input: {
   message: string;
   viewer: "client" | "specialist";
   conversationId: string;
+  /** Sender’s SMOAC account email, for the “email them directly” draft. */
+  directEmail?: string;
   inquiryAction?: string;
   inquiryTopics?: string[];
 }): Promise<{ success: boolean; mode?: "resend" | "console" }> {
@@ -118,6 +120,7 @@ async function notifyRecipient(input: {
     senderAvatarUrl: input.senderAvatarUrl,
     message: input.message,
     threadPath: `${origin}${inquiryThreadHref(input.viewer, input.conversationId)}`,
+    directEmail: input.directEmail,
     inquiryAction: action && isInquiryActionId(action) ? action : undefined,
     inquiryTopics: input.inquiryTopics,
   });
@@ -293,12 +296,13 @@ export async function persistSpecialistInquiry(
       recipientFirstName: specialistFirst,
       senderName: input.clientFirstName,
       senderAvatarUrl: clientAvatarUrl,
-      message: messageBody,
-      viewer: "specialist",
-      conversationId,
-      inquiryAction: input.inquiryAction,
-      inquiryTopics: input.inquiryTopics,
-    });
+        message: messageBody,
+        viewer: "specialist",
+        conversationId,
+        directEmail: input.clientEmail,
+        inquiryAction: input.inquiryAction,
+        inquiryTopics: input.inquiryTopics,
+      });
     specialistEmailSent = specialistResult.success;
     emailMode = specialistResult.mode ?? emailMode;
   } else {
@@ -416,6 +420,7 @@ export async function persistInquiryReply(
         message: input.message,
         viewer: "specialist",
         conversationId: row.id,
+        directEmail: row.client_email,
       });
       emailMode = result.mode ?? emailMode;
     } else {
@@ -435,6 +440,11 @@ export async function persistInquiryReply(
         row.specialist_id,
         specialistUserId
       );
+      const specialistEmail = await resolveSpecialistNotifyEmail(
+        supabase,
+        row.specialist_id,
+        specialistUserId
+      );
       const result = await notifyRecipient({
         to: clientEmail,
         kind: "inquiry_client",
@@ -444,6 +454,7 @@ export async function persistInquiryReply(
         message: input.message,
         viewer: "client",
         conversationId: row.id,
+        directEmail: specialistEmail ?? undefined,
       });
       emailMode = result.mode ?? emailMode;
     }

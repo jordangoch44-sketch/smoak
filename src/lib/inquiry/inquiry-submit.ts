@@ -222,6 +222,7 @@ export async function submitSpecialistInquiry(
         senderAvatarUrl: normalized.clientAvatarUrl,
         message: normalized.message,
         threadPath: `${origin}${inquiryThreadHref("specialist", local.conversationId)}`,
+        directEmail: normalized.clientEmail,
         inquiryAction: normalized.inquiryAction,
         inquiryTopics: normalized.inquiryTopics,
       });

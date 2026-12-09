@@ -23,15 +23,36 @@ export interface InquiryReceivedEmailInput {
   senderAvatarUrl?: string;
   message: string;
   threadPath: string;
+  /**
+   * The sender’s SMOAC account email. Renders “Email … directly” as a
+   * mailto draft. Omitted when we don’t have a real address.
+   */
+  directEmail?: string;
   inquiryAction?: InquiryActionId;
   inquiryTopics?: string[];
 }
 
-/** Notify the recipient that a new SMOAC thread message is waiting. */
-export async function sendInquiryMessageReceivedEmail(
-  input: InquiryReceivedEmailInput
-): Promise<ConfirmationEmailResult> {
-  try {
+function mailbox(value: string | undefined): string {
+  const email = value?.trim().toLowerCase() ?? "";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
+}
+
+/** New message draft addressed to the other person’s SMOAC account email. */
+export function inquiryDirectMailto(email: string, senderName: string): string {
+  const to = mailbox(email);
+  if (!to) return "";
+  const name = senderName.trim() || "you";
+  const subject = encodeURIComponent(`Message for ${name}`);
+  return `mailto:${to}?subject=${subject}`;
+}
+
+/** Subject, text, and HTML for an inquiry notification. Does not send. */
+export function buildInquiryReceivedEmail(input: InquiryReceivedEmailInput): {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+} {
     const recipient = input.recipientFirstName.trim() || "there";
     const sender = input.senderName.trim() || "Someone";
     const message = displayInquiryMessageBody(input.message);
@@ -42,6 +63,10 @@ export async function sendInquiryMessageReceivedEmail(
     const topics = labelsForInquiryTopics(input.inquiryTopics ?? []);
     const topicText = topics.length > 0 ? topics.join(", ") : "";
     const isSpecialist = input.kind === "inquiry_specialist";
+    const directEmail = mailbox(input.directEmail);
+    const directLabel = isSpecialist
+      ? "Email client directly"
+      : "Email specialist directly";
 
     const text = `Hi ${recipient},
 
@@ -50,16 +75,20 @@ ${sender} sent you a new message on SMOAC.
 ${action ? `Inquiry: ${action}\n` : ""}${topicText ? `Topics: ${topicText}\n` : ""}${
       message ? `\nMessage:\n${message}\n` : ""
     }
-Open the conversation: ${input.threadPath}
-
-Reply in SMOAC so the full thread stays in one place.
+Open conversation in SMOAC: ${input.threadPath}
+${
+  directEmail
+    ? `\n${directLabel}: ${inquiryDirectMailto(directEmail, sender)}\n`
+    : ""
+}
+A direct email stays in your inbox. It does not appear in the SMOAC thread.
 
 SMOAC`;
 
     const bodyHtml = [
       renderEmailParagraphs([
         `Hi ${recipient},`,
-        `${sender} sent you a new message on SMOAC. Open the conversation to read and reply.`,
+        `${sender} sent you a new message on SMOAC. Open the conversation in SMOAC, or email them from your own inbox.`,
       ]),
       renderEmailDetailRows(
         [
@@ -81,18 +110,36 @@ SMOAC`;
       title: `${sender} sent a message`,
       bodyHtml,
       cta: {
-        label: "Open conversation",
+        label: "Open conversation in SMOAC",
         href: input.threadPath,
       },
-      footerNote:
-        "Reply in SMOAC to keep the conversation in one thread. This email is a notification only.",
+      secondaryCta: directEmail
+        ? {
+            label: directLabel,
+            href: inquiryDirectMailto(directEmail, sender),
+          }
+        : undefined,
+      footerNote: directEmail
+        ? `“${directLabel}” opens a new email to ${sender} at the address on their SMOAC account. That message stays in your inbox and does not appear in the SMOAC thread.`
+        : "Open the conversation in SMOAC to reply.",
     });
 
-    return await dispatchTransactionalEmail({
+    return {
       to: input.to.trim().toLowerCase(),
       subject: `New SMOAC message from ${sender}`,
       text,
       html,
+    };
+}
+
+/** Notify the recipient that a new SMOAC thread message is waiting. */
+export async function sendInquiryMessageReceivedEmail(
+  input: InquiryReceivedEmailInput
+): Promise<ConfirmationEmailResult> {
+  try {
+    const built = buildInquiryReceivedEmail(input);
+    return await dispatchTransactionalEmail({
+      ...built,
       kind: input.kind,
     });
   } catch (error) {
