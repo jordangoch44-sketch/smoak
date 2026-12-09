@@ -28,6 +28,11 @@ export interface InquiryReceivedEmailInput {
    * mailto draft. Omitted when we don’t have a real address.
    */
   directEmail?: string;
+  /**
+   * smoac.com page that opens the draft. Prefer this over a mailto in the
+   * message so Yahoo does not see an outside address in the email.
+   */
+  directMailUrl?: string;
   inquiryAction?: InquiryActionId;
   inquiryTopics?: string[];
 }
@@ -64,6 +69,9 @@ export function buildInquiryReceivedEmail(input: InquiryReceivedEmailInput): {
     const topicText = topics.length > 0 ? topics.join(", ") : "";
     const isSpecialist = input.kind === "inquiry_specialist";
     const directEmail = mailbox(input.directEmail);
+    const directMailUrl = input.directMailUrl?.trim() ?? "";
+    const directHref =
+      directMailUrl || (directEmail ? inquiryDirectMailto(directEmail, sender) : "");
     const directLabel = isSpecialist
       ? "Email client directly"
       : "Email specialist directly";
@@ -76,11 +84,7 @@ ${action ? `Inquiry: ${action}\n` : ""}${topicText ? `Topics: ${topicText}\n` : 
       message ? `\nMessage:\n${message}\n` : ""
     }
 Open conversation in SMOAC: ${input.threadPath}
-${
-  directEmail
-    ? `\n${directLabel}: ${inquiryDirectMailto(directEmail, sender)}\n`
-    : ""
-}
+${directHref ? `\n${directLabel}: ${directHref}\n` : ""}
 A direct email stays in your inbox. It does not appear in the SMOAC thread.
 
 SMOAC`;
@@ -113,14 +117,14 @@ SMOAC`;
         label: "Open conversation in SMOAC",
         href: input.threadPath,
       },
-      secondaryCta: directEmail
+      secondaryCta: directHref
         ? {
             label: directLabel,
-            href: inquiryDirectMailto(directEmail, sender),
+            href: directHref,
           }
         : undefined,
-      footerNote: directEmail
-        ? `“${directLabel}” opens a new email to ${sender} at the address on their SMOAC account. That message stays in your inbox and does not appear in the SMOAC thread.`
+      footerNote: directHref
+        ? `“${directLabel}” opens on SMOAC, then starts a new draft to ${sender}. That message stays in your inbox and does not appear in the SMOAC thread.`
         : "Open the conversation in SMOAC to reply.",
     });
 

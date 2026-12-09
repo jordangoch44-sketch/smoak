@@ -3,6 +3,15 @@ import {
   SPECIALIST_DASHBOARD_INQUIRIES_HREF,
 } from "@/lib/auth-routes";
 
+/** Page that opens a draft to the other person. The email itself stays on smoac.com. */
+export function inquiryDirectMailHref(
+  conversationId: string,
+  target: "client" | "specialist"
+): string {
+  const id = encodeURIComponent(conversationId.trim());
+  return `/inquiry/mail/${id}?to=${target}`;
+}
+
 export function inquiryThreadHref(
   viewer: "client" | "specialist",
   conversationId: string

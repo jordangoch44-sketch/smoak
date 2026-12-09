@@ -1,6 +1,6 @@
 # SMOAC transactional email (Resend)
 
-Inquiry + application emails go through `src/lib/email/email-transport.ts` and share a branded HTML shell in `src/lib/email/email-html-shell.ts` (dark graphite, SMOAC Color spectrum rim, wordmark, spectrum CTA). Plain-text fallback is always included. Inquiry emails link into the SMOAC thread and also offer a mailto draft to the other person’s SMOAC account email. They do not set `reply_to`. A direct email stays in the recipient’s inbox and is not copied into the thread. Other informational mail sends **From** `noreply@smoac.com` with **Reply-To** `support@smoac.com`, and the HTML footer includes that inbox.
+Inquiry + application emails go through `src/lib/email/email-transport.ts` and share a branded HTML shell in `src/lib/email/email-html-shell.ts` (dark graphite, SMOAC Color spectrum rim, wordmark, spectrum CTA). Plain-text fallback is always included. Inquiry emails link into the SMOAC thread. “Email directly” goes to a smoac.com page that opens the draft, so the message itself does not contain the other person’s address. They do not set `reply_to`. A direct email stays in the recipient’s inbox and is not copied into the thread. Other informational mail sends **From** `noreply@smoac.com` with **Reply-To** `support@smoac.com`, and the HTML footer includes that inbox.
 
 - **With `RESEND_API_KEY`:** real sends via Resend (HTML + text)
 - **Without:** payloads log to the server console (safe for local UI work)

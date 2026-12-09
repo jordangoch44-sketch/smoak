@@ -7,7 +7,10 @@ import type {
 } from "@/types/inquiry";
 import { sendInquiryMessageReceivedEmail } from "@/lib/email/inquiry-email-service";
 import { composeInquiryThreadBody } from "@/lib/inquiry/inquiry-message-body";
-import { inquiryThreadHref } from "@/lib/inquiry/inquiry-paths";
+import {
+  inquiryDirectMailHref,
+  inquiryThreadHref,
+} from "@/lib/inquiry/inquiry-paths";
 import { resolveSpecialistListingAvatar } from "@/lib/inquiry/inquiry-avatars";
 import { isInquiryActionId } from "@/lib/inquiry-options";
 import { resolveAvatarUrlFromProfile } from "@/lib/profiles/profile-avatar";
@@ -112,6 +115,7 @@ async function notifyRecipient(input: {
 }): Promise<{ success: boolean; mode?: "resend" | "console" }> {
   const origin = siteOrigin();
   const action = input.inquiryAction;
+  const directTarget = input.viewer === "client" ? "specialist" : "client";
   return sendInquiryMessageReceivedEmail({
     to: input.to,
     kind: input.kind,
@@ -121,6 +125,9 @@ async function notifyRecipient(input: {
     message: input.message,
     threadPath: `${origin}${inquiryThreadHref(input.viewer, input.conversationId)}`,
     directEmail: input.directEmail,
+    directMailUrl: input.directEmail
+      ? `${origin}${inquiryDirectMailHref(input.conversationId, directTarget)}`
+      : undefined,
     inquiryAction: action && isInquiryActionId(action) ? action : undefined,
     inquiryTopics: input.inquiryTopics,
   });
