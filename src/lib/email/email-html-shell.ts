@@ -308,14 +308,16 @@ export function renderEmailCta(cta: EmailCta): string {
 </table>`;
 }
 
-/** Second choice under the main button. Outline so the two actions read as alternatives. */
+/** Second choice under the main button. Filled blue pill, same shape as the SMOAC action. */
 export function renderEmailOutlineCta(cta: EmailCta): string {
   const href = escapeEmailHtml(emailAbsoluteUrl(cta.href));
   const label = escapeEmailHtml(cta.label);
+  const blue =
+    "linear-gradient(165deg,#7dd3fc 0%,#0ea5e9 52%,#6366f1 100%)";
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 8px;border-collapse:collapse;">
   <tr>
-    <td style="border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.28);">
-      <a href="${href}" style="display:inline-block;padding:13px 26px;font-family:${FONT_SANS};font-size:14px;font-weight:600;letter-spacing:0.01em;color:${COLORS.title};text-decoration:none;">${label}</a>
+    <td class="email-cta-blue" bgcolor="#0ea5e9" style="border-radius:999px;background-color:#0ea5e9;background-image:${blue};">
+      <a href="${href}" style="display:inline-block;padding:14px 28px;font-family:${FONT_SANS};font-size:14px;font-weight:600;letter-spacing:0.01em;color:#ffffff;text-decoration:none;">${label}</a>
     </td>
   </tr>
 </table>`;
@@ -365,12 +367,16 @@ export function emailDarkModeLock(): string {
     td.email-rim { background-color:${COLORS.accent} !important; background-image:${SMOAC_SPECTRUM} !important; }
     td.email-cta { background-color:${COLORS.accent} !important; background-image:${SMOAC_SPECTRUM} !important; }
     td.email-cta a { color:${COLORS.ctaText} !important; }
+    td.email-cta-blue { background-color:#0ea5e9 !important; background-image:linear-gradient(165deg,#7dd3fc 0%,#0ea5e9 52%,#6366f1 100%) !important; }
+    td.email-cta-blue a { color:#ffffff !important; }
     @media (prefers-color-scheme: dark) {
       body.email-canvas, table.email-canvas, td.email-canvas { background-color:${COLORS.page} !important; }
       td.email-card { background-color:${COLORS.card} !important; }
       td.email-rim { background-color:${COLORS.accent} !important; background-image:${SMOAC_SPECTRUM} !important; }
       td.email-cta { background-color:${COLORS.accent} !important; background-image:${SMOAC_SPECTRUM} !important; }
       td.email-cta a { color:${COLORS.ctaText} !important; }
+      td.email-cta-blue { background-color:#0ea5e9 !important; background-image:linear-gradient(165deg,#7dd3fc 0%,#0ea5e9 52%,#6366f1 100%) !important; }
+      td.email-cta-blue a { color:#ffffff !important; }
       .email-title { color:${COLORS.title} !important; }
       p.email-copy { color:${COLORS.body} !important; }
       .email-eyebrow { color:${COLORS.accentSoft} !important; }
