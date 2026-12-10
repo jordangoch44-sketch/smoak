@@ -99,6 +99,8 @@ export function useSpecialistDashboard() {
   const demoData = getDemoSpecialistDashboardData(session);
 
   const [inquiryLeads, setInquiryLeads] = useState<SpecialistLead[]>([]);
+  const [inquiriesReady, setInquiriesReady] = useState(false);
+  const [welcomeSettled, setWelcomeSettled] = useState(false);
   const [liveRanking, setLiveRanking] =
     useState<SpecialistDashboardRanking | null>(null);
   const [smoacRating, setSmoacRating] = useState<number | null>(null);
@@ -193,12 +195,21 @@ export function useSpecialistDashboard() {
 
   useEffect(() => {
     let cancelled = false;
+    let generation = 0;
     if (!trainerId) return;
 
     function loadLeads() {
-      void loadSpecialistInquiryLeads(trainerId).then((leads) => {
-        if (!cancelled) setInquiryLeads(leads);
-      });
+      const request = ++generation;
+      void loadSpecialistInquiryLeads(trainerId)
+        .then((leads) => {
+          if (cancelled || request !== generation) return;
+          setInquiryLeads(leads);
+          setInquiriesReady(true);
+        })
+        .catch(() => {
+          if (cancelled || request !== generation) return;
+          setInquiriesReady(true);
+        });
     }
 
     loadLeads();
@@ -335,6 +346,7 @@ export function useSpecialistDashboard() {
     if (!canReceiveWelcome) return;
 
     let cancelled = false;
+    setWelcomeSettled(false);
     void ensureSpecialistWelcomeInquiry({
       specialistId: trainerId,
       specialistName:
@@ -346,12 +358,17 @@ export function useSpecialistDashboard() {
         session.firstName?.trim() ||
         application?.fullName.trim().split(/\s+/)[0] ||
         "",
-    }).then((result) => {
-      if (cancelled || !result.created) return;
-      void loadSpecialistInquiryLeads(trainerId).then((leads) => {
-        if (!cancelled) setInquiryLeads(leads);
+    })
+      .then(async (result) => {
+        if (cancelled) return;
+        if (result.created) {
+          const leads = await loadSpecialistInquiryLeads(trainerId);
+          if (!cancelled) setInquiryLeads(leads);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setWelcomeSettled(true);
       });
-    });
 
     return () => {
       cancelled = true;
@@ -364,6 +381,14 @@ export function useSpecialistDashboard() {
     managedTrainer?.name,
     application?.fullName,
   ]);
+
+  const welcomeEligible =
+    dashboardMode === "approved-free" ||
+    dashboardMode === "approved-premium" ||
+    dashboardMode === "demo-premium";
+  const inquiriesLoading =
+    (Boolean(trainerId) || !isHydrated) &&
+    (!inquiriesReady || (isHydrated && welcomeEligible && !welcomeSettled));
 
   /* Prefer real inquiries; demo leads only when demo mode has nothing live. */
   const hiddenIds =
@@ -416,6 +441,7 @@ export function useSpecialistDashboard() {
     handleMarkInquiriesRead,
     handleMarkInquiriesUnread,
     isHydrated,
+    inquiriesLoading,
     showSampleMetrics: useDemoData,
   };
 }

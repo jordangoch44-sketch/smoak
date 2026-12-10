@@ -237,4 +237,9 @@ export interface Trainer {
   certifications: Certification[];
   reviews: Review[];
   social: SocialLinks;
+  /**
+   * Public profiles only. True when a private inbox exists that is not the
+   * support address. The address itself is never sent to the browser.
+   */
+  acceptsInquiries?: boolean;
 }

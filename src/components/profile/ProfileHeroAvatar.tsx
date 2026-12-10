@@ -18,6 +18,10 @@ import { createPortal } from "react-dom";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { PencilIcon } from "@/components/ui/icons";
 import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
+import {
+  ProfileMediaShimmer,
+  useProfileMediaReady,
+} from "./ProfileMediaShimmer";
 import { useFastActivate, useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { cn } from "@/lib/utils";
 import type { ProfileAvatarFrameId } from "@/lib/specialist-profile-style";
@@ -39,6 +43,8 @@ export function ProfileImagePreviewModal({
 }: ProfileImagePreviewModalProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const { ready, markReady } = useProfileMediaReady(src);
   const reduceMotion = useReducedMotion();
   const overlayDismiss = useOwnPointerDismiss(onClose);
 
@@ -55,6 +61,11 @@ export function ProfileImagePreviewModal({
       }
     }
 
+    const img = frameRef.current?.querySelector("img");
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+      markReady();
+    }
+
     document.body.classList.add("profile-image-preview-open");
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
@@ -62,7 +73,7 @@ export function ProfileImagePreviewModal({
       window.removeEventListener("keydown", onKeyDown, true);
       previous?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open, onClose, markReady]);
 
   if (typeof document === "undefined") return null;
 
@@ -108,14 +119,20 @@ export function ProfileImagePreviewModal({
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="profile-image-preview__frame">
+            <div ref={frameRef} className="profile-image-preview__frame">
+              {ready ? null : <ProfileMediaShimmer />}
               <Image
                 src={src}
                 alt={alt}
                 fill
                 sizes="min(86vw, 28rem)"
-                className="profile-image-preview__img object-cover object-[50%_20%]"
+                className={cn(
+                  "profile-image-preview__img object-cover object-[50%_20%] profile-media-fade",
+                  !ready && "profile-media--pending"
+                )}
                 priority
+                onLoad={markReady}
+                onError={markReady}
               />
             </div>
             {onEdit ? (
@@ -231,6 +248,7 @@ export function ProfileHeroAvatar({
               name={name}
               size="square"
               priority
+              shimmer
               className={thumbClass}
             />
           </motion.button>

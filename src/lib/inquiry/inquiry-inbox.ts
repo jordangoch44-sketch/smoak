@@ -4,7 +4,10 @@ import type {
   InquiryMessageRow,
   InquiryThreadPayload,
 } from "@/types/inquiry";
-import type { SpecialistLead } from "@/types/specialist-dashboard";
+import type {
+  SpecialistInquiryTurn,
+  SpecialistLead,
+} from "@/types/specialist-dashboard";
 import {
   getMarketplaceAuthClient,
   isMarketplaceSupabaseActive,
@@ -27,7 +30,7 @@ import {
 import {
   isSmoacWelcomeConversation,
   smoacWelcomeAvatarUrl,
-} from "@/lib/inquiry/specialist-welcome-inquiry";
+} from "@/lib/inquiry/smoac-welcome-thread";
 import {
   labelForInquiryAction,
   isInquiryActionId,
@@ -38,11 +41,13 @@ import {
   importLocalInquiryInboxFlags,
   isNewInboxColumnError,
   noteNewInboxColumnsMissing,
+  notifyInquiryInboxChanged,
 } from "@/lib/inquiry/inquiry-inbox-state";
 import { markSpecialistInquiryNotificationRead } from "@/lib/inquiry/specialist-inquiry-notifications";
 import { isInquiryHidden, listHiddenInquiryIds } from "@/lib/inquiry/inquiry-hidden-store";
 import {
   applySpecialistUnreadFlags,
+  isInquiryFlaggedUnread,
   unflagInquiryUnread,
 } from "@/lib/inquiry/inquiry-unread-flag-store";
 
@@ -83,9 +88,28 @@ function previewFromBody(body: string): string {
   return lines.join(" ").slice(0, 140);
 }
 
+function latestInquiryMessage(
+  messages: InquiryMessageRow[]
+): InquiryMessageRow | undefined {
+  return messages.reduce<InquiryMessageRow | undefined>((best, message) => {
+    if (!best || message.created_at >= best.created_at) return message;
+    return best;
+  }, undefined);
+}
+
+function replyTurnFromSender(
+  role: InquiryMessageRow["sender_role"] | undefined
+): SpecialistInquiryTurn {
+  return role === "specialist" ? "theirs" : "yours";
+}
+
 function conversationToLead(
   conversation: InquiryConversationRow,
-  options: { unread: boolean; latestBody?: string }
+  options: {
+    unread: boolean;
+    latestBody?: string;
+    replyTurn?: SpecialistInquiryTurn;
+  }
 ): SpecialistLead {
   const action = isInquiryActionId(conversation.inquiry_action)
     ? labelForInquiryAction(conversation.inquiry_action)
@@ -93,8 +117,14 @@ function conversationToLead(
   const topics = labelsForInquiryTopics(conversation.inquiry_topics);
   const topicBit = topics.length > 0 ? topics.slice(0, 2).join(", ") : action;
   const body = options.latestBody?.trim() || "";
-  const messagePreview = body
-    ? previewFromBody(body)
+  const fromSmoacTeam = isSmoacWelcomeConversation(conversation);
+  const senderTurn = options.replyTurn ?? "yours";
+  const replyTurn = fromSmoacTeam ? undefined : senderTurn;
+  const preview = body ? previewFromBody(body) : "";
+  const messagePreview = preview
+    ? senderTurn === "theirs"
+      ? `You: ${preview}`
+      : preview
     : topicBit || "New inquiry";
 
   return {
@@ -106,6 +136,7 @@ function conversationToLead(
     clientEmail: conversation.client_email || "",
     actionLabel: action,
     topicLabels: topics,
+    replyTurn,
     messagePreview,
     messageBody: displayInquiryMessageBody(body),
     avatarUrl: isSmoacWelcomeConversation(conversation)
@@ -123,6 +154,7 @@ async function fetchSpecialistConversations(
     conversation: InquiryConversationRow;
     unread: boolean;
     latestBody: string;
+    replyTurn: SpecialistInquiryTurn;
   }[]
 > {
   const query = supabase
@@ -154,25 +186,35 @@ async function fetchSpecialistConversations(
     conversation: InquiryConversationRow;
     unread: boolean;
     latestBody: string;
+    replyTurn: SpecialistInquiryTurn;
   }[] = [];
 
   for (const conversation of rows) {
-    const { data: messages } = await supabase
-      .from("inquiry_messages")
-      .select("is_read, sender_role, body, created_at")
-      .eq("conversation_id", conversation.id)
-      .eq("sender_role", "client")
-      .order("created_at", { ascending: false })
-      .limit(5);
+    const [latestResult, unreadResult] = await Promise.all([
+      supabase
+        .from("inquiry_messages")
+        .select("sender_role, body, created_at")
+        .eq("conversation_id", conversation.id)
+        .order("created_at", { ascending: false })
+        .limit(1),
+      supabase
+        .from("inquiry_messages")
+        .select("id")
+        .eq("conversation_id", conversation.id)
+        .eq("sender_role", "client")
+        .eq("is_read", false)
+        .limit(1),
+    ]);
 
-    const clientMessages = (messages as InquiryMessageRow[] | null) ?? [];
+    const latest = (latestResult.data as InquiryMessageRow[] | null)?.[0];
     const unread =
-      clientMessages.some((m) => !m.is_read) ||
+      (unreadResult.data?.length ?? 0) > 0 ||
       Boolean(conversation.specialist_marked_unread_at);
     results.push({
       conversation,
       unread,
-      latestBody: clientMessages[0]?.body ?? "",
+      latestBody: latest?.body ?? "",
+      replyTurn: replyTurnFromSender(latest?.sender_role),
     });
   }
 
@@ -288,6 +330,14 @@ function threadFromRecord(
         senderRole: message.sender_role,
         body: message.body,
         createdAt: message.created_at,
+        readByClient:
+          message.sender_role === "specialist" && message.is_read === true,
+        readAt:
+          message.sender_role === "specialist" &&
+          message.is_read === true &&
+          message.read_at
+            ? message.read_at
+            : undefined,
       }))
     ).map((message) => ({
       ...message,
@@ -376,9 +426,7 @@ export async function loadSpecialistInquiryLeads(
       .filter((record) => !record.conversation.specialist_hidden_at)
       .filter((record) => !isInquiryHidden(specialistId, record.conversation.id))
       .map((record) => {
-      const latest = [...record.messages]
-        .reverse()
-        .find((m) => m.sender_role === "client");
+      const latest = latestInquiryMessage(record.messages);
       return conversationToLead(record.conversation, {
         unread: applySpecialistUnreadFlags(
           specialistId,
@@ -388,6 +436,7 @@ export async function loadSpecialistInquiryLeads(
           record.conversation.id
         ),
         latestBody: latest?.body,
+        replyTurn: replyTurnFromSender(latest?.sender_role),
       });
     });
   }
@@ -400,10 +449,11 @@ export async function loadSpecialistInquiryLeads(
   const rows = await fetchSpecialistConversations(supabase, specialistId);
   const leads = rows
     .filter(({ conversation }) => !hidden.has(conversation.id))
-    .map(({ conversation, unread, latestBody }) =>
+    .map(({ conversation, unread, latestBody, replyTurn }) =>
       conversationToLead(conversation, {
         unread: applySpecialistUnreadFlags(specialistId, unread, conversation.id),
         latestBody,
+        replyTurn,
       })
     );
 
@@ -417,9 +467,7 @@ export async function loadSpecialistInquiryLeads(
       !localWelcome.conversation.specialist_hidden_at &&
       !hidden.has(localWelcome.conversation.id)
     ) {
-      const latest = [...localWelcome.messages]
-        .reverse()
-        .find((m) => m.sender_role === "client");
+      const latest = latestInquiryMessage(localWelcome.messages);
       leads.unshift(
         conversationToLead(localWelcome.conversation, {
           unread: applySpecialistUnreadFlags(
@@ -430,6 +478,7 @@ export async function loadSpecialistInquiryLeads(
             localWelcome.conversation.id
           ),
           latestBody: latest?.body,
+          replyTurn: replyTurnFromSender(latest?.sender_role),
         })
       );
     }
@@ -438,10 +487,42 @@ export async function loadSpecialistInquiryLeads(
   return leads;
 }
 
+let messageReadAtMissing = false;
+
+function isMissingReadAtColumn(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  const message = `${error.code ?? ""} ${error.message ?? ""}`;
+  return /read_at/i.test(message) && /42703|PGRST204|schema cache|does not exist/i.test(message);
+}
+
+/** Mark the other party's unread messages read, and stamp when that happened. */
+async function markCounterpartMessagesRead(
+  supabase: SupabaseClient,
+  conversationId: string,
+  counterpart: "client" | "specialist"
+) {
+  const now = new Date().toISOString();
+  const run = (includeReadAt: boolean) =>
+    supabase
+      .from("inquiry_messages")
+      .update(includeReadAt ? { is_read: true, read_at: now } : { is_read: true })
+      .eq("conversation_id", conversationId)
+      .eq("sender_role", counterpart)
+      .eq("is_read", false)
+      .select("id");
+
+  if (messageReadAtMissing) return run(false);
+
+  const result = await run(true);
+  if (!isMissingReadAtColumn(result.error)) return result;
+  messageReadAtMissing = true;
+  return run(false);
+}
+
 export async function markInquiryThreadRead(
   conversationId: string,
   readerRole: "client" | "specialist"
-): Promise<void> {
+): Promise<boolean> {
   const counterpart = readerRole === "client" ? "specialist" : "client";
 
   if (
@@ -449,33 +530,34 @@ export async function markInquiryThreadRead(
     isDemoInquiryConversationId(conversationId) ||
     isSmoacWelcomeConversationId(conversationId)
   ) {
-    markLocalInquiryRead(conversationId, readerRole);
+    const changed = markLocalInquiryRead(conversationId, readerRole);
     requestInquiryAppBadgeSync();
-    return;
+    if (changed) notifyInquiryInboxChanged();
+    return changed;
   }
 
   const supabase = getMarketplaceAuthClient();
-  if (!supabase) return;
+  if (!supabase) return false;
 
-  await Promise.all([
-    supabase
-      .from("inquiry_messages")
-      .update({ is_read: true })
-      .eq("conversation_id", conversationId)
-      .eq("sender_role", counterpart)
-      .eq("is_read", false),
+  const [messageResult, clearedStamp] = await Promise.all([
+    markCounterpartMessagesRead(supabase, conversationId, counterpart),
     clearInquiryMarkedUnread(readerRole, conversationId),
   ]);
+  const changed = (messageResult.data?.length ?? 0) > 0 || clearedStamp;
   requestInquiryAppBadgeSync();
+  if (changed) notifyInquiryInboxChanged();
+  return changed;
 }
 
 export async function markSpecialistInquiryRead(
   specialistId: string,
   conversationId: string
 ): Promise<void> {
+  const hadLocalFlag = isInquiryFlaggedUnread(specialistId, conversationId);
   unflagInquiryUnread(specialistId, conversationId);
   markSpecialistInquiryNotificationRead(specialistId, conversationId);
-  await markInquiryThreadRead(conversationId, "specialist");
+  const changed = await markInquiryThreadRead(conversationId, "specialist");
+  if (hadLocalFlag && !changed) notifyInquiryInboxChanged();
 }
 
 function decorateClientInquiryItems(

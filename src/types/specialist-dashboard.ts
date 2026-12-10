@@ -1,5 +1,8 @@
 import type { Trainer } from "@/types";
 
+/** Specialist inbox: who needs to write next. */
+export type SpecialistInquiryTurn = "yours" | "theirs";
+
 export interface SpecialistLead {
   id: string;
   name: string;
@@ -10,6 +13,12 @@ export interface SpecialistLead {
   clientEmail: string;
   actionLabel: string;
   topicLabels: string[];
+  /**
+   * `yours` when the client wrote last (specialist should reply).
+   * `theirs` when the specialist wrote last.
+   * SMOAC team threads leave this unset so the inbox shows no turn chip.
+   */
+  replyTurn?: SpecialistInquiryTurn;
   /** Short line for list subtitle / notification */
   messagePreview: string;
   /** Full inquiry body for portal detail / demo thread seed */

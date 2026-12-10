@@ -37,7 +37,6 @@ import {
   getMobileBottomNavProfileAuthState,
   getMobileBottomNavProfilePresentation,
   isActiveNavItem,
-  isSpecialistInquiriesTab,
   isWorkoutsNavPath,
   type MobileBottomNavItem,
   type MobileBottomNavItemId,
@@ -646,9 +645,8 @@ function SiteNavPillShell({
     isSavesReady &&
     canSaveSpecialists(session) &&
     savedCount > 0;
-  const viewingInquiries = isSpecialistInquiriesTab(pathname, routeSearch);
-  const clientAttention = useSpecialistInquiryNavCount(viewingInquiries);
-  const clientAttentionCount = pendingId === "clients" ? 0 : clientAttention;
+  const clientAttention = useSpecialistInquiryNavCount();
+  const clientAttentionCount = clientAttention;
   const viewingWorkouts = isWorkoutsNavPath(pathname);
   const unseenWorkouts = useWorkoutNavAttention(viewingWorkouts);
   const workoutAlertCount =

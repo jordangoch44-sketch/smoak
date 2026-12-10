@@ -176,12 +176,14 @@ export async function persistInquiryMarkedUnread(
   if (localIds.length > 0) flagInquiryUnreadIds(ownerId, localIds);
   if (liveIds.length === 0) {
     requestInquiryAppBadgeSync();
+    notifyInquiryInboxChanged();
     return;
   }
 
   const supabase = getMarketplaceAuthClient();
   if (!supabase) {
     flagInquiryUnreadIds(ownerId, liveIds);
+    notifyInquiryInboxChanged();
     return;
   }
 
@@ -194,6 +196,7 @@ export async function persistInquiryMarkedUnread(
   if (error) {
     if (isNewInboxColumnError(error.message)) partyColumnsMissing = true;
     flagInquiryUnreadIds(ownerId, liveIds);
+    notifyInquiryInboxChanged();
     return;
   }
 
@@ -209,19 +212,26 @@ export async function persistInquiryMarkedUnread(
   const missed = liveIds.filter((id) => !saved.has(id));
   if (missed.length > 0) flagInquiryUnreadIds(ownerId, missed);
   requestInquiryAppBadgeSync();
+  notifyInquiryInboxChanged();
+}
+
+/** Tell open inboxes and the toolbar badge to reload. */
+export function notifyInquiryInboxChanged(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event("smoac:inquiry-updated"));
 }
 
 /** Clear the party mark-unread stamp. No-op when it is already clear. */
 export async function clearInquiryMarkedUnread(
   viewer: InquiryInboxViewer,
   conversationId: string
-): Promise<void> {
+): Promise<boolean> {
   const id = conversationId.trim();
-  if (!isPersistableInquiryId(id) || !isMarketplaceSupabaseActive()) return;
-  if (partyColumnsMissing) return;
+  if (!isPersistableInquiryId(id) || !isMarketplaceSupabaseActive()) return false;
+  if (partyColumnsMissing) return false;
 
   const supabase = getMarketplaceAuthClient();
-  if (!supabase) return;
+  if (!supabase) return false;
 
   const column = markedUnreadColumn(viewer);
   const { data, error: readError } = await supabase
@@ -232,11 +242,11 @@ export async function clearInquiryMarkedUnread(
 
   if (readError) {
     if (isNewInboxColumnError(readError.message)) partyColumnsMissing = true;
-    return;
+    return false;
   }
 
   const stamp = (data as Record<string, string | null> | null)?.[column];
-  if (!stamp) return;
+  if (!stamp) return false;
 
   const { error } = await supabase
     .from("inquiry_conversations")
@@ -245,7 +255,9 @@ export async function clearInquiryMarkedUnread(
 
   if (error && isNewInboxColumnError(error.message)) {
     partyColumnsMissing = true;
+    return false;
   }
+  return !error;
 }
 
 /**

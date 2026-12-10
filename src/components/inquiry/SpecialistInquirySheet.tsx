@@ -19,6 +19,7 @@ import {
 } from "framer-motion";
 import { SmoacSavingOverlay } from "@/components/brand/SmoacSavingMark";
 import { InquiryAvatar } from "@/components/inquiry/InquiryAvatar";
+import { InquirySentMoment } from "@/components/inquiry/InquirySentMoment";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
 import { CheckIcon, CloseIcon, LockIcon, SendIcon } from "@/components/ui/icons";
@@ -64,8 +65,6 @@ const DISMISS_VELOCITY = 650;
 const KEYBOARD_INSET_PX = 80;
 /** Extra sheet color below the visual viewport so the page cannot show above the keys. */
 const KEYBOARD_BLEED_PX = 320;
-/** Matches the iOS keyboard dismiss so the sheet lands with the keys. */
-const KEYBOARD_RETURN_S = 0.34;
 
 function topicDisplayLabel(label: string): string {
   const trimmed = label.trim();
@@ -207,7 +206,6 @@ export function SpecialistInquirySheet({
   const backdropDismiss = useOwnPointerDismiss(() => {
     if (!sending) onClose();
   });
-  const [emailMode, setEmailMode] = useState<"resend" | "console" | null>(null);
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [ofAge, setOfAge] = useState(false);
@@ -223,16 +221,9 @@ export function SpecialistInquirySheet({
   const keyboardFrameRef = useRef(keyboardViewport);
   keyboardFrameRef.current = keyboardViewport;
   const restingLayoutRef = useRef(0);
-  /** Where the sheet was when the keyboard started closing, and where it rests. */
-  const returnFromRef = useRef<{ top: number; height: number } | null>(null);
-  const returnToRef = useRef<{ top: number; height: number } | null>(null);
-  const returnPhaseRef = useRef<"idle" | "measure" | "hold" | "slide">("idle");
-  const [returnShift, setReturnShift] = useState<{
-    y: number;
-    height: number;
-    stage: "hold" | "arm" | "slide";
-  } | null>(null);
-  const returnPlayingRef = useRef(false);
+  /** iOS is sliding the keyboard down. Leave layout alone until that finishes. */
+  const keyboardDismissRef = useRef(false);
+  const keyboardObstructionRef = useRef(0);
 
   const openKey = open
     ? `${specialistId}:${profilePath}:${preselectTopicId ?? ""}`
@@ -328,35 +319,60 @@ export function SpecialistInquirySheet({
       else if (overflowTop > 1) scroller.scrollTop -= overflowTop;
     }
 
-    function revealFocusedField() {
-      const active = document.activeElement;
-      if (
-        active instanceof HTMLElement &&
-        rootRef.current?.contains(active) &&
-        isEditableField(active)
-      ) {
-        scrollFieldAboveFooter(active);
-      }
+    /** How much of the screen the keyboard still covers, including resizes-content. */
+    function keyboardObstruction(): number {
+      const viewport = window.visualViewport;
+      const layout = window.innerHeight;
+      const resting = Math.max(restingLayoutRef.current, layout);
+      const height = viewport?.height ?? layout;
+      const top = viewport?.offsetTop ?? 0;
+      const overlap = Math.max(0, layout - height - top);
+      const shrink = Math.max(0, resting - layout);
+      return Math.max(overlap, shrink);
+    }
+
+    function releaseKeyboardPin() {
+      setKeyboardViewport({ inset: 0, top: 0, height: 0, cover: 0 });
     }
 
     function syncKeyboardViewport() {
-      pinInquiryPageScroll();
       const layout = window.innerHeight;
       if (restingLayoutRef.current === 0) restingLayoutRef.current = layout;
+      const keys = keyboardObstruction();
+      const previous = keyboardObstructionRef.current;
+      const closing =
+        keyboardDismissRef.current ||
+        (previous > KEYBOARD_INSET_PX && keys < previous - 0.5);
+      keyboardObstructionRef.current = keys;
+
+      /* Checkmark dismiss: iOS is already sliding the keys. Updating the
+         sheet, scrolling the field, or running a second animation on each
+         viewport tick makes that slide stutter. */
+      if (closing) {
+        keyboardDismissRef.current = keys > 1;
+        if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
+        if (!keyboardDismissRef.current) {
+          const active = document.activeElement;
+          const editing =
+            active instanceof HTMLElement &&
+            Boolean(rootRef.current?.contains(active)) &&
+            isEditableField(active);
+          if (!editing) {
+            restingLayoutRef.current = layout;
+            document.documentElement.classList.remove("inquiry-keyboard-open");
+            document.body.classList.remove("inquiry-keyboard-open");
+          }
+        }
+        return;
+      }
+
+      pinInquiryPageScroll();
       const frame = readKeyboardViewport(restingLayoutRef.current);
       if (frame.inset === 0) {
         restingLayoutRef.current = Math.max(restingLayoutRef.current, layout);
       }
-      const phase = returnPhaseRef.current;
 
       if (frame.inset > 0) {
-        if (phase !== "idle") {
-          returnPhaseRef.current = "idle";
-          returnPlayingRef.current = false;
-          returnFromRef.current = null;
-          returnToRef.current = null;
-          setReturnShift(null);
-        }
         setKeyboardViewport((current) => {
           if (
             current.inset === frame.inset &&
@@ -367,23 +383,8 @@ export function SpecialistInquirySheet({
           }
           return { ...frame, cover: current.cover };
         });
-        window.requestAnimationFrame(revealFocusedField);
         return;
       }
-
-      if (phase === "measure" || phase === "hold" || phase === "slide") return;
-
-      const current = keyboardFrameRef.current;
-      if (current.inset > 0) {
-        const rect = sheetRef.current?.getBoundingClientRect();
-        returnFromRef.current = rect
-          ? { top: rect.top, height: rect.height }
-          : null;
-        returnPhaseRef.current = returnFromRef.current ? "measure" : "idle";
-        setKeyboardViewport({ inset: 0, top: 0, height: 0, cover: 0 });
-        return;
-      }
-      window.requestAnimationFrame(revealFocusedField);
     }
 
     let keyboardPaintTimer = 0;
@@ -395,35 +396,45 @@ export function SpecialistInquirySheet({
       document.documentElement.classList.remove("inquiry-keyboard-open");
       document.body.classList.remove("inquiry-keyboard-open");
     }
+    function fieldStillEditing(): boolean {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        Boolean(rootRef.current?.contains(active)) &&
+        isEditableField(active)
+      );
+    }
     function onFocusIn(event: FocusEvent) {
       if (!isEditableField(event.target)) return;
       if (!rootRef.current?.contains(event.target)) return;
+      keyboardDismissRef.current = false;
       window.clearTimeout(keyboardPaintTimer);
       paintInquiryKeyboard();
       const field = event.target;
-      const reveal = () => scrollFieldAboveFooter(field);
-      reveal();
-      window.setTimeout(() => {
+      /* Move the field once, after the keys have finished rising. */
+      keyboardPaintTimer = window.setTimeout(() => {
+        if (keyboardDismissRef.current) return;
         pinInquiryPageScroll();
-        reveal();
-      }, 280);
-      window.setTimeout(reveal, 560);
+        scrollFieldAboveFooter(field);
+      }, 320);
     }
     function onFocusOut(event: FocusEvent) {
       if (!isEditableField(event.target)) return;
       if (!rootRef.current?.contains(event.target)) return;
       window.clearTimeout(keyboardPaintTimer);
+      keyboardDismissRef.current = true;
+      if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
+      /* Keep the scrim until the keys have finished their slide. */
       keyboardPaintTimer = window.setTimeout(() => {
-        const active = document.activeElement;
-        if (
-          active instanceof HTMLElement &&
-          rootRef.current?.contains(active) &&
-          isEditableField(active)
-        ) {
+        if (fieldStillEditing()) {
+          keyboardDismissRef.current = false;
           return;
         }
+        keyboardDismissRef.current = false;
+        keyboardObstructionRef.current = 0;
+        restingLayoutRef.current = window.innerHeight;
         clearInquiryKeyboard();
-      }, 480);
+      }, 400);
     }
 
     syncKeyboardViewport();
@@ -447,73 +458,9 @@ export function SpecialistInquirySheet({
   useEffect(() => {
     if (open) return;
     restingLayoutRef.current = 0;
-    returnPhaseRef.current = "idle";
-    returnPlayingRef.current = false;
-    returnFromRef.current = null;
-    returnToRef.current = null;
-    setReturnShift(null);
+    keyboardDismissRef.current = false;
+    keyboardObstructionRef.current = 0;
   }, [open]);
-
-  useLayoutEffect(() => {
-    if (!open || returnPhaseRef.current !== "measure") return;
-    const from = returnFromRef.current;
-    const sheet = sheetRef.current;
-    const root = rootRef.current;
-    if (!from || !sheet || !root || reduceMotion) {
-      returnPhaseRef.current = "idle";
-      returnFromRef.current = null;
-      return;
-    }
-    const to = sheet.getBoundingClientRect();
-    const rootRect = root.getBoundingClientRect();
-    /* Desktop keeps the sheet centered. Only the phone sheet rides the keyboard. */
-    if (rootRect.bottom - to.bottom > 2) {
-      returnPhaseRef.current = "idle";
-      returnFromRef.current = null;
-      return;
-    }
-    const y = from.top - (rootRect.bottom - from.height);
-    if (Math.abs(y) < 0.5 && Math.abs(from.height - to.height) < 0.5) {
-      returnPhaseRef.current = "idle";
-      returnFromRef.current = null;
-      return;
-    }
-    returnToRef.current = { top: to.top, height: to.height };
-    returnPhaseRef.current = "hold";
-    setReturnShift({ y, height: from.height, stage: "hold" });
-  }, [open, keyboardViewport, reduceMotion]);
-
-  useEffect(() => {
-    if (!returnShift || returnShift.stage !== "hold" || returnPlayingRef.current) {
-      return;
-    }
-    const to = returnToRef.current;
-    if (!to) return;
-    returnPlayingRef.current = true;
-    window.setTimeout(() => {
-      setReturnShift((current) =>
-        current && current.stage === "hold" ? { ...current, stage: "arm" } : current
-      );
-    }, 20);
-    window.setTimeout(() => {
-      if (returnPhaseRef.current === "idle") return;
-      returnPhaseRef.current = "slide";
-      setReturnShift({ y: 0, height: to.height, stage: "slide" });
-    }, 48);
-  }, [returnShift]);
-
-  useEffect(() => {
-    if (!returnShift || returnShift.stage !== "slide") return;
-    const timer = window.setTimeout(() => {
-      if (returnPhaseRef.current !== "slide") return;
-      returnPhaseRef.current = "idle";
-      returnPlayingRef.current = false;
-      returnFromRef.current = null;
-      returnToRef.current = null;
-      setReturnShift(null);
-    }, KEYBOARD_RETURN_S * 1000 + 50);
-    return () => window.clearTimeout(timer);
-  }, [returnShift]);
 
   useLayoutEffect(() => {
     if (!open || keyboardViewport.inset <= 0) return;
@@ -578,7 +525,6 @@ export function SpecialistInquirySheet({
     }
 
     clearPendingInquiryDraft();
-    setEmailMode(result.emailMode ?? null);
     setView("success");
   }, [draft, session, specialistId, firstName]);
 
@@ -649,7 +595,6 @@ export function SpecialistInquirySheet({
 
     clearPendingInquiryDraft();
     await refreshSession();
-    setEmailMode(sendResult.emailMode ?? null);
     setView("success");
   };
 
@@ -692,7 +637,6 @@ export function SpecialistInquirySheet({
 
     clearPendingInquiryDraft();
     await refreshSession();
-    setEmailMode(sendResult.emailMode ?? null);
     setView("success");
   };
 
@@ -717,7 +661,6 @@ export function SpecialistInquirySheet({
 
   const messageLen = draft.message.length;
   const keyboardOpen = keyboardViewport.inset > 0;
-  const keyboardReturning = returnShift != null;
 
   return createPortal(
     <>
@@ -745,14 +688,8 @@ export function SpecialistInquirySheet({
               : undefined
           }
         >
-          {keyboardOpen || keyboardReturning ? (
-            <div
-              className={cn(
-                "inquiry-sheet__keyboard-fill",
-                !keyboardOpen && "inquiry-sheet__keyboard-fill--return"
-              )}
-              aria-hidden
-            />
+          {keyboardOpen ? (
+            <div className="inquiry-sheet__keyboard-fill" aria-hidden />
           ) : null}
 
           <motion.button
@@ -772,33 +709,17 @@ export function SpecialistInquirySheet({
             ref={sheetRef}
             className={cn(
               "inquiry-sheet",
-              keyboardOpen && "inquiry-sheet--keyboard",
-              keyboardReturning && "inquiry-sheet--returning",
-              keyboardReturning &&
-                returnShift.stage !== "slide" &&
-                "inquiry-sheet--returning-hold"
+              keyboardOpen && "inquiry-sheet--keyboard"
             )}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
             initial={{ y: "100%" }}
-            animate={keyboardReturning ? { y: returnShift.y } : { y: 0 }}
+            animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={
-              keyboardReturning
-                ? returnShift.stage === "slide" && !reduceMotion
-                  ? { duration: KEYBOARD_RETURN_S, ease: [0.32, 0.72, 0, 1] }
-                  : { duration: 0 }
-                : sheetTransition
-            }
-            style={
-              keyboardReturning
-                ? { height: returnShift.height }
-                : keyboardOpen
-                  ? undefined
-                  : { height: "auto" }
-            }
-            drag={keyboardReturning ? false : "y"}
+            transition={sheetTransition}
+            style={keyboardOpen ? undefined : { height: "auto" }}
+            drag="y"
             dragControls={dragControls}
             dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
@@ -817,7 +738,12 @@ export function SpecialistInquirySheet({
               >
                 <span className="inquiry-sheet__handle" aria-hidden />
               </button>
-              <div className="inquiry-sheet__header">
+              <div
+                className={cn(
+                  "inquiry-sheet__header",
+                  view === "success" && "inquiry-sheet__header--quiet"
+                )}
+              >
                 <div className="inquiry-sheet__heading">
                   {view === "compose" ? (
                     <>
@@ -857,26 +783,11 @@ export function SpecialistInquirySheet({
                         </p>
                       </div>
                     </div>
-                  ) : (
-                    <h2
-                      id={titleId}
-                      className={cn(
-                        "inquiry-sheet__title",
-                        view === "success" && "inquiry-sheet__title--done"
-                      )}
-                    >
-                      {view === "success" ? (
-                        <>
-                          You're all set
-                          <span className="inquiry-sheet__title-check" aria-hidden>
-                            <CheckIcon />
-                          </span>
-                        </>
-                      ) : view === "awaiting_email" ? (
-                        "Check your email"
-                      ) : (
-                        "Sign in to send"
-                      )}
+                  ) : view === "success" ? null : (
+                    <h2 id={titleId} className="inquiry-sheet__title">
+                      {view === "awaiting_email"
+                        ? "Check your email"
+                        : "Sign in to send"}
                     </h2>
                   )}
                 </div>
@@ -1038,14 +949,26 @@ export function SpecialistInquirySheet({
 
               {view === "success" ? (
                 <div className="inquiry-sheet__state">
-                  <p className="inquiry-sheet__success">
-                    Sent to {specialistName}. They’ll reply in your Messages.
-                  </p>
-                  <p className="inquiry-sheet__support">
-                    {emailMode === "resend"
-                      ? "We’ll email you when they respond."
-                      : "Your inquiry is saved in your SMOAC account."}
-                  </p>
+                  <InquirySentMoment
+                    clientName={
+                      session?.firstName?.trim() ||
+                      firstName.trim() ||
+                      session?.displayName?.trim() ||
+                      "You"
+                    }
+                    clientImage={session?.avatarUrl}
+                    specialistName={specialistName}
+                    specialistImage={specialistImage}
+                  />
+                  <div className="inquiry-sent-copy">
+                    <h2 id={titleId} className="inquiry-sent__title">
+                      All set!
+                    </h2>
+                    <p className="inquiry-sent__note">
+                      <strong>{specialistName}</strong> has received your message
+                      and will respond via email and app inquiries.
+                    </p>
+                  </div>
                   <HeaderChromeLink
                     href={`${CLIENT_DASHBOARD_PATH}?tab=messages`}
                     className="smoac-control inquiry-sheet__submit"

@@ -17,6 +17,8 @@ import type { SpecialistLead } from "@/types/specialist-dashboard";
 
 export interface InquiryClientPreview {
   conversationId: string;
+  /** SMOAC team thread uses the house-account card instead of a client profile. */
+  profileKind?: "client" | "house";
   name: string;
   avatarUrl: string;
   location: string;

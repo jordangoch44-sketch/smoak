@@ -187,11 +187,14 @@ export function TrainerProfilePageClient({
         trainer={trainer}
         cityRanking={cityRanking}
         onClaimFreeSession={
-          offersFreeFirstSession
+          offersFreeFirstSession && trainer.acceptsInquiries !== false
             ? () => openInquiry("claim_free_session")
             : undefined
         }
-        onInquire={() => openInquiry("default")}
+        onInquire={() => {
+          if (trainer.acceptsInquiries === false) return;
+          openInquiry("default");
+        }}
         onBookConsultation={() => {
           recordSpecialistEngagement({
             event: "contact_click",

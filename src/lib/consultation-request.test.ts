@@ -82,12 +82,17 @@ describe("consultation requests", () => {
         senderRole: "specialist",
         body: "Call me at 555-0100.",
         createdAt: "2026-11-22T01:05:00.000Z",
+        readByClient: true,
+        readAt: "2026-11-22T01:06:00.000Z",
       },
     ]);
     assert.equal(thread[0]?.consultation?.status, "accepted");
     assert.equal(thread[1]?.consultation, undefined);
     assert.match(thread[1]?.body ?? "", /^Accepted the Zoom \/ FaceTime/);
     assert.equal(thread[2]?.body, "Call me at 555-0100.");
+    assert.equal(thread[2]?.readByClient, true);
+    assert.equal(thread[2]?.readAt, "2026-11-22T01:06:00.000Z");
+    assert.equal(thread[1]?.readByClient, undefined);
   });
 
   it("ignores a decision that did not come from the specialist", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ListingStripPhoto } from "@/components/ui/ListingStripPhoto";
 import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
 import { useListingPhotoSwipe } from "@/hooks/useListingPhotoSwipe";
 import { exploreMapCardPhotos } from "@/lib/listing-card-photos";
@@ -148,7 +149,7 @@ function PhotoStrip({
         {visible.map(({ src, index }, visibleIndex) => {
           const sized = listingImageUrl(src, 640) ?? src;
           return (
-            <img
+            <ListingStripPhoto
               key={`${trainerId}-${index}`}
               src={sized}
               alt={visibleIndex === 0 ? name : ""}

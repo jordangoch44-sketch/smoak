@@ -25,7 +25,9 @@ import {
 import { formatTrainerSessionPrice } from "@/lib/session-price";
 import { useListingPhotoSwipe } from "@/hooks/useListingPhotoSwipe";
 import { listingImageUrl } from "@/lib/media/listing-image";
+import { ListingStripPhoto } from "@/components/ui/ListingStripPhoto";
 import { warmExploreMapCluster } from "@/lib/warm-trainer-profile-navigation";
+import { LocationMarkIcon } from "@/components/ui/icons";
 import { VerifiedBadgeMark } from "@/components/ui/VerifiedBadgeMark";
 import { SaveTrainerButton } from "@/components/trainers/SaveTrainerButton";
 import { TrainerDistanceLabel } from "@/components/trainers/TrainerDistanceLabel";
@@ -194,7 +196,7 @@ function CardPhotos({
         {visible.map(({ src, index }, visibleIndex) => {
           const sized = listingImageUrl(src, 384) ?? src;
           return (
-          <img
+          <ListingStripPhoto
             key={`${trainerId}-${index}`}
             src={sized}
             alt={
@@ -244,6 +246,8 @@ export interface ExploreMapBottomCardProps {
   selectedSlide: ExploreMapCardSlide | null;
   onSelectTrainer: (trainerId: string) => void;
   onClose: () => void;
+  /** Street address while a gym pin owns the card row. Absent for a broader search. */
+  gymAddress?: string | null;
   className?: string;
 }
 
@@ -259,6 +263,7 @@ export function ExploreMapBottomCard({
   selectedSlide,
   onSelectTrainer,
   onClose,
+  gymAddress = null,
   className,
 }: ExploreMapBottomCardProps) {
   const router = useRouter();
@@ -693,6 +698,8 @@ export function ExploreMapBottomCard({
   const isRow = track.length > 1;
   const activeTrainer = activeSlide.trainer;
   const activeSponsored = isTrainerSponsored(activeTrainer);
+  const addressLabel = gymAddress?.trim() || null;
+  const gymChipLabel = addressLabel ? `Gym - ${addressLabel}` : null;
 
   return (
     <aside
@@ -701,6 +708,7 @@ export function ExploreMapBottomCard({
         "explore-bottom-card-dock--open",
         !isRow && "explore-bottom-card-dock--solo",
         isRow && "explore-bottom-card-dock--row",
+        gymChipLabel && "explore-bottom-card-dock--gym",
         live && "explore-bottom-card-dock--live",
         dragOffset > 0 && "explore-bottom-card-dock--dragging",
         !isRow && activeSponsored && "smoac-sponsored-ring",
@@ -724,11 +732,22 @@ export function ExploreMapBottomCard({
           : undefined
       }
       aria-label={
-        isRow
-          ? `Specialist cards, ${activeTrainer.name} selected`
-          : `Specialist preview for ${activeTrainer.name}`
+        gymChipLabel
+          ? isRow
+            ? `${gymChipLabel}. Specialist cards, ${activeTrainer.name} selected`
+            : `${gymChipLabel}. Specialist preview for ${activeTrainer.name}`
+          : isRow
+            ? `Specialist cards, ${activeTrainer.name} selected`
+            : `Specialist preview for ${activeTrainer.name}`
       }
     >
+      {gymChipLabel ? (
+        <p className="explore-bottom-card__gym-address">
+          <LocationMarkIcon className="explore-bottom-card__gym-address-icon" />
+          <span className="explore-bottom-card__gym-address-text">{gymChipLabel}</span>
+        </p>
+      ) : null}
+      <div className="explore-bottom-card__clip">
       {isRow ? null : (
         <div
           className="explore-bottom-card__drag-handle-hit"
@@ -889,6 +908,7 @@ export function ExploreMapBottomCard({
           );
         })}
         </div>
+      </div>
       </div>
     </aside>
   );

@@ -44,6 +44,10 @@ interface TrainerThumbnailProps {
   priority?: boolean;
   className?: string;
   imageClassName?: string;
+  /** Moving black shimmer until the file has decoded. On for listing photos. */
+  shimmer?: boolean;
+  /** Fires once the photo has decoded or failed. */
+  onSettled?: () => void;
 }
 
 function normalizeImageSrc(src: string | null | undefined): string | null {
@@ -89,17 +93,26 @@ export function TrainerThumbnail({
   priority = false,
   className,
   imageClassName,
+  shimmer = true,
+  onSettled,
 }: TrainerThumbnailProps) {
   const normalizedSrc = normalizeImageSrc(src);
   const sizedSrc = normalizedSrc
     ? listingImageUrl(normalizedSrc, LISTING_WIDTH[size])
     : null;
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const initials = getInitials(name);
+  const waiting = Boolean(shimmer && sizedSrc && !failed && !loaded);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(false);
   }, [sizedSrc]);
+
+  useEffect(() => {
+    if (!sizedSrc || failed || loaded) onSettled?.();
+  }, [failed, loaded, onSettled, sizedSrc]);
 
   return (
     <div
@@ -109,20 +122,29 @@ export function TrainerThumbnail({
         className
       )}
     >
-      <InitialsFallback initials={initials} size={size} overlay />
+      {waiting ? (
+        <span className="profile-media-shimmer" aria-hidden />
+      ) : (
+        <InitialsFallback initials={initials} size={size} overlay />
+      )}
       {sizedSrc && !failed ? (
         <img
+          ref={(node) => {
+            if (node?.complete && node.naturalWidth > 0) setLoaded(true);
+          }}
           src={sizedSrc}
           alt={alt ?? name}
           className={cn(
-            "absolute inset-0 h-full w-full",
+            "absolute inset-0 h-full w-full profile-media-fade",
             imageObjectClass[size],
-            imageClassName
+            imageClassName,
+            waiting && "profile-media--pending"
           )}
           decoding="async"
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "low"}
           draggable={false}
+          onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
         />
       ) : null}

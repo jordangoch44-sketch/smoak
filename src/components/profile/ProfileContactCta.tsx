@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { TrustActionSheet } from "@/components/trust/TrustActionSheet";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-unavailable";
 import { cn } from "@/lib/utils";
 
 interface ProfileContactCtaProps {
   specialistId: string;
   specialistName: string;
   onContact: () => void;
+  /** False when this profile has no private inbox. */
+  acceptsInquiries?: boolean;
   showReport?: boolean;
   className?: string;
 }
@@ -18,6 +21,7 @@ export function ProfileContactCta({
   specialistId,
   specialistName,
   onContact,
+  acceptsInquiries = true,
   showReport = true,
   className,
 }: ProfileContactCtaProps) {
@@ -34,15 +38,23 @@ export function ProfileContactCta({
       <p className="profile-contact-cta__support">
         Ask about pricing, availability, services, or anything else.
       </p>
-      <FastActivateButton
-        className="smoac-control profile-contact-cta__button"
-        onActivate={onContact}
-      >
-        Contact Specialist
-      </FastActivateButton>
-      <p className="profile-contact-cta__helper">
-        Your inquiry is sent to their portal and email.
-      </p>
+      {acceptsInquiries ? (
+        <>
+          <FastActivateButton
+            className="smoac-control profile-contact-cta__button"
+            onActivate={onContact}
+          >
+            Contact this trainer
+          </FastActivateButton>
+          <p className="profile-contact-cta__helper">
+            Your inquiry goes to this trainer through SMOAC.
+          </p>
+        </>
+      ) : (
+        <p className="profile-contact-cta__helper" role="status">
+          {TRAINER_INQUIRY_UNAVAILABLE_MESSAGE}
+        </p>
+      )}
       {showReport ? (
         <button
           type="button"

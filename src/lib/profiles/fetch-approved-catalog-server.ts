@@ -2,6 +2,10 @@ import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
+  acceptsInquiriesForPublicIds,
+  specialistAcceptsInquiries,
+} from "@/lib/inquiry/inquiry-destination-server";
+import {
   fetchApprovedSpecialistByPublicKey,
   fetchApprovedSpecialistProfiles,
 } from "@/lib/profiles/specialist-profiles-db";
@@ -10,6 +14,10 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase/config";
 import { findTrainerByPublicKey, hydrateTrainerPublicSlugs } from "@/lib/trainer-profile-path";
+import {
+  toPublicOverrides,
+  toPublicTrainer,
+} from "@/lib/profiles/public-trainer-contact";
 import { applyPublicMembershipVisibility } from "@/lib/specialist-public-listing";
 import type { SpecialistProfileOverrides } from "@/types/specialist-profile-edit";
 import type { Trainer } from "@/types/trainer";
@@ -37,6 +45,27 @@ function getCatalogSupabaseClient(): SupabaseClient | null {
   });
 }
 
+async function publishApprovedCatalog(
+  supabase: SupabaseClient,
+  payload: ApprovedCatalogPayload
+): Promise<ApprovedCatalogPayload> {
+  const accepts = await acceptsInquiriesForPublicIds(
+    supabase,
+    payload.profiles.map((trainer) => trainer.id)
+  );
+  const overridesById: Record<string, SpecialistProfileOverrides> = {};
+  for (const [id, overrides] of Object.entries(payload.overridesById)) {
+    const published = toPublicOverrides(overrides);
+    if (Object.keys(published).length > 0) overridesById[id] = published;
+  }
+  return {
+    profiles: payload.profiles.map((trainer) =>
+      toPublicTrainer(trainer, accepts.get(trainer.id) === true)
+    ),
+    overridesById,
+  };
+}
+
 async function fetchApprovedCatalogUncached(): Promise<ApprovedCatalogPayload> {
   const supabase = getCatalogSupabaseClient();
   if (!supabase) return EMPTY_CATALOG_PAYLOAD;
@@ -49,20 +78,20 @@ async function fetchApprovedCatalogUncached(): Promise<ApprovedCatalogPayload> {
     );
     return EMPTY_CATALOG_PAYLOAD;
   }
-  return {
+  return publishApprovedCatalog(supabase, {
     profiles: result.profiles,
     overridesById: result.overridesById,
-  };
+  });
 }
 
 /**
  * Cross-request cache so soft nav between Home / Explore is not a cold
  * Supabase round-trip every tap. ~45s is enough for marketplace freshness.
- * v13 drops inline data-URL photos from the cached payload.
+ * v15 strips contact emails after the catalog read, outside the client bundle.
  */
 const loadApprovedCatalogCached = unstable_cache(
   fetchApprovedCatalogUncached,
-  ["approved-specialist-catalog-v13"],
+  ["approved-specialist-catalog-v15"],
   { revalidate: 45, tags: ["public-catalog"] }
 );
 
@@ -99,7 +128,9 @@ export const loadPublicCatalogForServer = cache(
       const { trainers } = await import("@/data/trainers");
       return {
         trainers: hydrateTrainerPublicSlugs(
-          trainers.map(applyPublicMembershipVisibility)
+          trainers.map((trainer) =>
+            toPublicTrainer(applyPublicMembershipVisibility(trainer), false)
+          )
         ),
         mode: "seed",
       };
@@ -125,7 +156,10 @@ export async function loadPublicTrainerRecordForServer(
   if (!isSupabaseConfigured()) return null;
   const supabase = getCatalogSupabaseClient();
   if (!supabase) return null;
-  return fetchApprovedSpecialistByPublicKey(supabase, id);
+  const trainer = await fetchApprovedSpecialistByPublicKey(supabase, id);
+  if (!trainer) return null;
+  const accepts = await specialistAcceptsInquiries(supabase, trainer.id);
+  return toPublicTrainer(trainer, accepts);
 }
 
 /** Resolve a public profile by id for SSR. Live mode never falls back to seed. */
@@ -136,19 +170,23 @@ export async function loadPublicTrainerByIdForServer(
     const supabase = getCatalogSupabaseClient();
     if (supabase) {
       const fresh = await fetchApprovedSpecialistByPublicKey(supabase, id);
-      if (fresh) return applyPublicMembershipVisibility(fresh);
+      if (fresh) {
+        const accepts = await specialistAcceptsInquiries(supabase, fresh.id);
+        return applyPublicMembershipVisibility(toPublicTrainer(fresh, accepts));
+      }
     }
     const { trainers } = await loadPublicCatalogForServer();
     return findTrainerByPublicKey(trainers, id) ?? null;
   }
 
   const { trainers: seedTrainers } = await import("@/data/trainers");
-  return (
-    findTrainerByPublicKey(
-      hydrateTrainerPublicSlugs(
-        seedTrainers.map(applyPublicMembershipVisibility)
-      ),
-      id
-    ) ?? null
+  const match = findTrainerByPublicKey(
+    hydrateTrainerPublicSlugs(
+      seedTrainers.map((trainer) =>
+        toPublicTrainer(applyPublicMembershipVisibility(trainer), false)
+      )
+    ),
+    id
   );
+  return match ?? null;
 }

@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { InquiryThreadPayload } from "@/types/inquiry";
+import type { InquiryThreadMessage, InquiryThreadPayload } from "@/types/inquiry";
 import { composeConsultationDecisionBody } from "@/lib/consultation-request";
 import { INQUIRY_MESSAGE_MAX_LENGTH } from "@/lib/inquiry-options";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
@@ -37,6 +37,20 @@ interface InquiryThreadViewProps {
 }
 
 const KEYBOARD_INSET_PX = 80;
+
+/** iMessage-style: “Read” sits under the latest message you sent, once the client has opened the thread. */
+function readReceiptMessageId(
+  viewer: "client" | "specialist",
+  messages: InquiryThreadMessage[]
+): string | null {
+  if (viewer !== "specialist") return null;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.senderRole !== "specialist") continue;
+    return message.readByClient ? message.id : null;
+  }
+  return null;
+}
 
 /** Visible slice of the screen while the keyboard is up. */
 function readKeyboardFrame(): { open: boolean; top: number; height: number } {
@@ -131,6 +145,18 @@ function formatBubbleTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function formatReadReceipt(iso: string | undefined): string {
+  if (!iso) return "Read";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Read";
+  const time = formatBubbleTime(iso);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  if (date >= startOfToday) return `Read ${time}`;
+  const day = date.toLocaleDateString([], { month: "short", day: "numeric" });
+  return `Read ${day}, ${time}`;
 }
 
 export function InquiryThreadView({
@@ -229,6 +255,7 @@ export function InquiryThreadView({
   }
 
   const topicLine = thread.topicLabels.join(" · ");
+  const readReceiptId = readReceiptMessageId(viewer, thread.messages);
 
   return (
     <>
@@ -300,6 +327,7 @@ export function InquiryThreadView({
           <ol className="inquiry-thread__messages">
             {thread.messages.map((message) => {
               const mine = message.senderRole === viewer;
+              const showRead = message.id === readReceiptId;
               return (
                 <li
                   key={message.id}
@@ -344,6 +372,14 @@ export function InquiryThreadView({
                     >
                       {formatBubbleTime(message.createdAt)}
                     </time>
+                    {showRead ? (
+                      <time
+                        className="inquiry-thread__read"
+                        dateTime={message.readAt}
+                      >
+                        {formatReadReceipt(message.readAt)}
+                      </time>
+                    ) : null}
                   </div>
                 </li>
               );

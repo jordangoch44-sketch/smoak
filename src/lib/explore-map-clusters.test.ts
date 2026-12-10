@@ -4,6 +4,8 @@ import type { Trainer } from "@/types";
 import {
   buildExploreMapPinHtml,
   clusterTrainersForMap,
+  formatGymAddressChip,
+  gymClusterAddressLabel,
   type ExploreMapCluster,
 } from "@/lib/explore-map-clusters";
 import {
@@ -102,6 +104,7 @@ describe("shared gym pins", () => {
     assert.match(html, /explore-map-pin--selected/);
     assert.match(html, /explore-map-pin__shadow/);
     assert.match(html, /explore-map-pin__gym-mark/);
+    assert.match(html, /explore-map-pin__gym-word">GYM</);
     assert.match(html, /aria-label="3 specialists at this gym">3</);
     assert.doesNotMatch(html, /<img/);
     assert.doesNotMatch(html, /\+2/);
@@ -325,5 +328,43 @@ describe("shared gym pins", () => {
     assert.match(html, />\+1</);
     assert.match(html, /<img/);
     assert.doesNotMatch(html, /explore-map-pin--gym/);
+  });
+});
+
+describe("gym address chip", () => {
+  it("uses the street and city, skipping a leading place name and country", () => {
+    assert.equal(
+      formatGymAddressChip("Equinox, 100 Gym Way, San Diego, CA 92108, USA"),
+      "100 Gym Way, San Diego"
+    );
+    assert.equal(
+      formatGymAddressChip("100 Gym Way, San Diego, California 92108, United States"),
+      "100 Gym Way, San Diego"
+    );
+    assert.equal(formatGymAddressChip("7791 Herschel Ave"), "7791 Herschel Ave");
+    assert.equal(formatGymAddressChip("Mission Valley"), null);
+  });
+
+  it("labels a gym pin and stays empty for a headshot pin", () => {
+    const pins = clusterTrainersForMap([
+      trainer({
+        id: "gym-a",
+        gymLocationId: GYM,
+        latitude: 32.77,
+        longitude: -117.15,
+        workAddress: "100 Gym Way, San Diego, CA 92108",
+      }),
+      trainer({
+        id: "solo",
+        latitude: 32.8,
+        longitude: -117.2,
+        workAddress: "9 Side Street, San Diego, CA 92108",
+      }),
+    ]);
+    const gym = pins.find((pin) => pin.kind === "gym");
+    const headshot = pins.find((pin) => pin.kind === "specialist");
+    assert.equal(gymClusterAddressLabel(gym), "100 Gym Way, San Diego");
+    assert.equal(gymClusterAddressLabel(headshot), null);
+    assert.equal(gymClusterAddressLabel(null), null);
   });
 });

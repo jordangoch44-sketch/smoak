@@ -208,6 +208,7 @@ export function SpecialistDashboardPageClient() {
     handleMarkInquiriesRead,
     handleMarkInquiriesUnread,
     isHydrated,
+    inquiriesLoading,
     showSampleMetrics,
   } = useSpecialistDashboard();
 
@@ -548,6 +549,7 @@ export function SpecialistDashboardPageClient() {
   const inquiryPreviewProps = showsInquiries
     ? {
         inquiryLeads: data.newLeads,
+        inquiriesLoading,
         inquirySenderUserId: session.userId,
         initialConversationId: conversationParam || null,
         onOpenInquiryLead: (lead: (typeof data.newLeads)[number]) => {
@@ -761,9 +763,7 @@ export function SpecialistDashboardPageClient() {
       smoacRating={rankingRating.rating}
       smoacReviewCount={rankingRating.reviewCount}
       sampleReputation={showSampleMetrics}
-      welcomeTasks={welcomeTasks}
       live={!showSampleMetrics}
-      canSuggestIntroVideo={isPremium}
       profileStrength={formDefaults ? profileStrength : null}
       categoryLabel={
         trainer ? resolveTrainerProfessionCategory(trainer) : undefined

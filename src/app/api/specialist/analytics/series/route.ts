@@ -12,6 +12,7 @@ import {
   zonedDayStart,
   type TrafficSliceId,
 } from "@/lib/specialist-analytics-series";
+import { visitPathsFromSpecialistProfile } from "@/lib/specialist-profile-visits";
 
 const PAGE = 1000;
 const CAP = 8000;
@@ -22,7 +23,7 @@ async function loadStamps(
   service: ServiceClient,
   table: "site_visits" | "specialist_engagement_events",
   filters: {
-    path?: string;
+    paths?: string[];
     specialistId?: string;
     eventType?: string;
     sinceIso: string;
@@ -39,7 +40,7 @@ async function loadStamps(
       .order("occurred_at", { ascending: true })
       .range(from, from + PAGE - 1);
 
-    if (filters.path) query = query.eq("path", filters.path);
+    if (filters.paths && filters.paths.length > 0) query = query.in("path", filters.paths);
     if (filters.specialistId) query = query.eq("specialist_id", filters.specialistId);
     if (filters.eventType) query = query.eq("event_type", filters.eventType);
 
@@ -62,7 +63,7 @@ async function countRows(
   table: "site_visits" | "specialist_engagement_events" | "saved_trainers",
   column: "occurred_at" | "created_at",
   filters: {
-    path?: string;
+    paths?: string[];
     specialistId?: string;
     eventType?: string;
     sinceIso: string;
@@ -75,7 +76,7 @@ async function countRows(
     .gte(column, filters.sinceIso)
     .lt(column, filters.untilIso);
 
-  if (filters.path) query = query.eq("path", filters.path);
+  if (filters.paths && filters.paths.length > 0) query = query.in("path", filters.paths);
   if (table === "saved_trainers" && filters.specialistId) {
     query = query.eq("specialist_id", filters.specialistId);
   }
@@ -136,7 +137,7 @@ export async function GET(request: Request) {
 
   const { data: profile, error: profileError } = await service
     .from("specialist_profiles")
-    .select("id")
+    .select("id, display_name, city, profile_data")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -154,7 +155,7 @@ export async function GET(request: Request) {
   }
 
   const profileId = profile.id as string;
-  const profilePath = `/trainers/${profileId}`;
+  const visitPaths = visitPathsFromSpecialistProfile(profile);
   const currentWindow = { sinceIso: currentIso, untilIso };
 
   const [
@@ -171,7 +172,7 @@ export async function GET(request: Request) {
     savesPrev,
     visitSources,
   ] = await Promise.all([
-    loadStamps(service, "site_visits", { path: profilePath, ...currentWindow }),
+    loadStamps(service, "site_visits", { paths: visitPaths, ...currentWindow }),
     loadStamps(service, "specialist_engagement_events", {
       specialistId: profileId,
       eventType: "search_appearance",
@@ -182,9 +183,9 @@ export async function GET(request: Request) {
       eventType: "contact_click",
       ...currentWindow,
     }),
-    countRows(service, "site_visits", "occurred_at", { path: profilePath, ...currentWindow }),
+    countRows(service, "site_visits", "occurred_at", { paths: visitPaths, ...currentWindow }),
     countRows(service, "site_visits", "occurred_at", {
-      path: profilePath,
+      paths: visitPaths,
       sinceIso,
       untilIso: currentIso,
     }),
@@ -219,7 +220,7 @@ export async function GET(request: Request) {
       sinceIso,
       untilIso: currentIso,
     }),
-    loadVisitSources(service, profilePath, currentIso, untilIso),
+    loadVisitSources(service, visitPaths, currentIso, untilIso),
   ]);
 
   const capped =
@@ -288,16 +289,17 @@ function emptyChart(
 
 async function loadVisitSources(
   service: ServiceClient,
-  profilePath: string,
+  profilePaths: string[],
   sinceIso: string,
   untilIso: string
 ) {
   const counts: Record<TrafficSliceId, number> = { search: 0, direct: 0, other: 0 };
+  if (profilePaths.length === 0) return { total: 0, slices: [] as Array<{ id: TrafficSliceId; count: number }> };
   for (let from = 0; from < CAP; from += PAGE) {
     const { data, error } = await service
       .from("site_visits")
       .select("referrer_host, utm_source, utm_medium")
-      .eq("path", profilePath)
+      .in("path", profilePaths)
       .gte("occurred_at", sinceIso)
       .lt("occurred_at", untilIso)
       .order("occurred_at", { ascending: true })

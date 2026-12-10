@@ -55,6 +55,8 @@ export function InquiryClientPreviewModal({
 
   if (!open || typeof document === "undefined") return null;
 
+  const house = preview?.profileKind === "house";
+  const eyebrow = house ? "The house account" : "Client profile";
   const hasDetails = Boolean(
     preview &&
       (preview.location ||
@@ -91,7 +93,7 @@ export function InquiryClientPreviewModal({
                     />
                     <div>
                       <p className="inquiry-client-preview__eyebrow">
-                        Client profile
+                        {eyebrow}
                       </p>
                       <h2
                         id="inquiry-client-preview-title"
@@ -129,7 +131,7 @@ export function InquiryClientPreviewModal({
                   size="lg"
                 />
                 <div>
-                  <p className="inquiry-client-preview__eyebrow">Client profile</p>
+                  <p className="inquiry-client-preview__eyebrow">{eyebrow}</p>
                   <h2
                     id="inquiry-client-preview-title"
                     className="inquiry-client-preview__name"
@@ -145,13 +147,19 @@ export function InquiryClientPreviewModal({
               </div>
               <ChipList label="Goals" items={preview.goals} />
               <ChipList label="Looking for" items={preview.professions} />
-              <ChipList label="Specialties" items={preview.specialties} />
+              <ChipList
+                label={house ? "What we do" : "Specialties"}
+                items={preview.specialties}
+              />
               <StatRow label="Budget" value={preview.budgetLabel} />
               <StatRow label="Session format" value={preview.sessionFormat} />
               <StatRow label="Specialist preference" value={preview.genderPreference} />
               <StatRow label="Search radius" value={preview.radiusLabel} />
-              <ChipList label="This inquiry" items={preview.inquiryTopics} />
-              {!hasDetails ? (
+              <ChipList
+                label={house ? "This note" : "This inquiry"}
+                items={preview.inquiryTopics}
+              />
+              {!house && !hasDetails ? (
                 <p className="inquiry-client-preview__empty">
                   This client hasn’t added profile details yet.
                 </p>

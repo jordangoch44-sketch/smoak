@@ -277,6 +277,47 @@ export function facilityAddressKey(raw: string | undefined): string | null {
   return out.join(" ");
 }
 
+function cityFromAddressPart(part: string): string | null {
+  const city = part
+    .replace(/\s+\d{5}(?:-\d{4})?$/, "")
+    .replace(/,?\s+[A-Za-z]{2}$/, "")
+    .trim();
+  if (!city || /^[A-Za-z]{2}$/.test(city)) return null;
+  return city;
+}
+
+/** One line for the gym address chip: street, then city when it is present. */
+export function formatGymAddressChip(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const cleaned = trimmed
+    .replace(/,?\s*United States$/i, "")
+    .replace(/,?\s*USA$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const parts = cleaned
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const streetIndex = parts.findIndex((part) => /^\d/.test(part));
+  const street = streetIndex >= 0 ? parts[streetIndex] : null;
+  if (!street) return null;
+  const city = cityFromAddressPart(parts[streetIndex + 1] ?? "");
+  return city ? `${street}, ${city}` : street;
+}
+
+/** Street address for a selected gym pin. Headshot pins have no chip. */
+export function gymClusterAddressLabel(
+  cluster: Pick<ExploreMapCluster, "kind" | "trainers"> | null | undefined
+): string | null {
+  if (!cluster || cluster.kind !== "gym") return null;
+  for (const trainer of cluster.trainers) {
+    const label = formatGymAddressChip(trainer.workAddress);
+    if (label) return label;
+  }
+  return null;
+}
+
 function sameFacilityAddress(
   left: string | undefined,
   right: string | undefined
@@ -587,7 +628,7 @@ const GYM_DUMBBELL_SVG = `<svg class="explore-map-pin__gym-icon" viewBox="0 0 24
  * Map pin HTML:
  * - Single trainer: circular avatar + location caret
  * - Several nearby without a shared gym: that same avatar, a shadow pin behind, and +x
- * - Confirmed gym: white dumbbell, total-count badge, and a ghost pin when 2+ match
+ * - Confirmed gym: white dumbbell with GYM under it, total-count badge, and a ghost pin when 2+ match
  */
 export interface ExploreMapCardSlide {
   trainer: Trainer;
@@ -613,7 +654,7 @@ export function buildExploreMapPinHtml(
       <div class="explore-map-pin__stack-body">
         ${ghost}
         <div class="explore-map-pin__avatar-ring">
-          <span class="explore-map-pin__avatar-img explore-map-pin__gym-mark" aria-hidden="true">${GYM_DUMBBELL_SVG}</span>
+          <span class="explore-map-pin__avatar-img explore-map-pin__gym-mark" aria-hidden="true">${GYM_DUMBBELL_SVG}<span class="explore-map-pin__gym-word">GYM</span></span>
         </div>
         <span class="explore-map-pin__badge" aria-label="${escapeExploreMapHtml(label)}">${cluster.count}</span>
         <span class="explore-map-pin__caret" aria-hidden="true"></span>

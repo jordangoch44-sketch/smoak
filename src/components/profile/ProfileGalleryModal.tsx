@@ -19,6 +19,39 @@ import {
   formatPlayerClock,
 } from "@/lib/media/video-file";
 import { cn } from "@/lib/utils";
+import {
+  ProfileMediaShimmer,
+  useProfileMediaReady,
+} from "./ProfileMediaShimmer";
+
+function GalleryThumbStill({ src }: { src: string }) {
+  const slotRef = useRef<HTMLSpanElement>(null);
+  const { ready, markReady } = useProfileMediaReady(src);
+
+  useEffect(() => {
+    const img = slotRef.current?.querySelector("img");
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+      markReady();
+    }
+  }, [src, markReady]);
+
+  return (
+    <span ref={slotRef} className="profile-media-slot">
+      {ready ? null : <ProfileMediaShimmer />}
+      <Image
+        src={src}
+        alt=""
+        fill
+        sizes="80px"
+        className={cn("object-cover profile-media-fade", !ready && "profile-media--pending")}
+        loading="lazy"
+        draggable={false}
+        onLoad={markReady}
+        onError={markReady}
+      />
+    </span>
+  );
+}
 
 const CLOSE_MS = 300;
 const OPEN_DISMISS_GRACE_MS = 450;
@@ -253,17 +286,25 @@ export function ProfileGalleryModal({
   }, [mounted, requestClose, goToSlide, index]);
 
   useEffect(() => {
-    if (!visible || mediaReady || isClosing) return;
-    const fallback = window.setTimeout(() => setMediaReady(true), 480);
-    return () => window.clearTimeout(fallback);
-  }, [visible, mediaReady, isClosing, index]);
-
-  useEffect(() => {
     return () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       document.body.classList.remove("gallery-modal-open");
     };
   }, []);
+
+  useEffect(() => {
+    if (!visible || mediaReady) return;
+    const frame = document.querySelector(".profile-gallery-modal__frame--active");
+    const img = frame?.querySelector("img");
+    const video = frame?.querySelector("video");
+    if (
+      (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) ||
+      (video instanceof HTMLVideoElement &&
+        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+    ) {
+      setMediaReady(true);
+    }
+  }, [visible, mediaReady, index]);
 
   useEffect(() => {
     if (!mounted || !thumbsRef.current) return;
@@ -377,6 +418,7 @@ export function ProfileGalleryModal({
               onTouchEnd={onTouchEnd}
             >
               <div className="profile-gallery-modal__stage" data-gallery-protected>
+                {mediaReady ? null : <ProfileMediaShimmer />}
                 {media.map((item, slideIndex) => (
                   <div
                     key={item.id}
@@ -562,20 +604,9 @@ export function ProfileGalleryModal({
                     onActivate={() => goToSlide(thumbIndex)}
                   >
                     {item.type === "video" && !item.thumbnail ? (
-                      <span
-                        className="profile-gallery-modal__thumb-fallback"
-                        aria-hidden
-                      />
+                      <ProfileMediaShimmer />
                     ) : (
-                      <Image
-                        src={item.thumbnail ?? item.url}
-                        alt=""
-                        fill
-                        sizes="80px"
-                        className="object-cover"
-                        loading="lazy"
-                        draggable={false}
-                      />
+                      <GalleryThumbStill src={item.thumbnail ?? item.url} />
                     )}
                     {item.type === "video" ? (
                       <span

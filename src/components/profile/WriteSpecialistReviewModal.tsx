@@ -20,7 +20,7 @@ import {
   getAuthSessionSnapshot,
   setAuthSession,
 } from "@/lib/auth-session-store";
-import { sendClientWelcomeEmail } from "@/lib/email/confirmation-email-service";
+import { sendClientWelcomeEmail } from "@/lib/email/send-client-welcome-client";
 import { submitSpecialistReview } from "@/lib/reviews/specialist-reviews-client";
 import {
   REVIEW_TEXT_MAX,

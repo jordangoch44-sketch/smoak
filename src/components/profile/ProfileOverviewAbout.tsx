@@ -12,6 +12,10 @@ import {
 import { cn } from "@/lib/utils";
 import type { Trainer, TrainerIntroVideo } from "@/types";
 import { ProfileGalleryModal } from "./ProfileGalleryModal";
+import {
+  ProfileMediaShimmer,
+  useProfileMediaReady,
+} from "./ProfileMediaShimmer";
 import { ProfileHeroBio } from "./ProfileHeroBio";
 import { ProfileSection } from "./ProfileSection";
 import { ProfileSectionHeader } from "./ProfileSectionHeader";
@@ -58,6 +62,10 @@ export function ProfileOverviewAbout({
   const poster = introVideo?.poster?.trim() ?? "";
   const previewSrc =
     introVideo && !introLocked ? introVideo.src.trim() : "";
+  const mediaSrc = previewSrc || poster;
+  const { ready: mediaReady, markReady: markMediaReady, bind: bindMedia } =
+    useProfileMediaReady(mediaSrc);
+  const mediaWaiting = Boolean(mediaSrc) && !mediaReady;
   const [introOpen, setIntroOpen] = useState(false);
   const mediaRef = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -151,10 +159,17 @@ export function ProfileOverviewAbout({
               setIntroOpen(true);
             }}
           >
+            {mediaWaiting ? <ProfileMediaShimmer /> : null}
             {previewSrc ? (
               <video
-                ref={videoRef}
-                className="profile-about__poster"
+                ref={(node) => {
+                  videoRef.current = node;
+                  bindMedia(node);
+                }}
+                className={cn(
+                  "profile-about__poster profile-media-fade",
+                  mediaWaiting && "profile-media--pending"
+                )}
                 src={previewSrc}
                 poster={poster || undefined}
                 muted
@@ -163,10 +178,22 @@ export function ProfileOverviewAbout({
                 preload="none"
                 disablePictureInPicture
                 aria-hidden
+                onLoadedData={markMediaReady}
+                onError={markMediaReady}
               />
             ) : poster ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={poster} alt="" className="profile-about__poster" />
+              <img
+                ref={bindMedia}
+                src={poster}
+                alt=""
+                className={cn(
+                  "profile-about__poster profile-media-fade",
+                  mediaWaiting && "profile-media--pending"
+                )}
+                onLoad={markMediaReady}
+                onError={markMediaReady}
+              />
             ) : null}
             {canAddIntro || introLocked ? (
               <span className="profile-about__play" aria-hidden>

@@ -35,6 +35,8 @@ export interface InquiryMessageRow {
   inquiry_action: string | null;
   inquiry_topics: string[];
   is_read: boolean;
+  /** When the other party opened the thread and this message was marked read. */
+  read_at?: string | null;
   created_at: string;
 }
 
@@ -81,6 +83,13 @@ export interface InquiryThreadMessage {
   senderRole: "client" | "specialist";
   body: string;
   createdAt: string;
+  /**
+   * Specialist messages only. True after the client opens the thread.
+   * The specialist view shows “Read” on the latest of these.
+   */
+  readByClient?: boolean;
+  /** When the client opened the thread and this message was marked read. */
+  readAt?: string;
   /** Present on a client consultation request. Later replies stay normal messages. */
   consultation?: InquiryConsultationDetails;
 }

@@ -191,6 +191,7 @@ describe("Apple gym pins", () => {
     assert.match(html, /explore-map-pin--selected/);
     assert.match(html, /data-pin-kind="facility"/);
     assert.match(html, /explore-map-pin__gym-icon/);
+    assert.equal(html.includes("explore-map-pin__gym-word"), false);
     assert.equal(html.includes("explore-map-pin__badge"), false);
     assert.equal(html.includes("explore-map-pin__shadow"), false);
   });

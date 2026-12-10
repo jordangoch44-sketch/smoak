@@ -158,5 +158,7 @@ export function buildTrainerProfileJsonLd(trainer: Trainer): Record<string, unkn
     };
   }
 
+  delete jsonLd.email;
+  delete jsonLd.contactPoint;
   return jsonLd;
 }

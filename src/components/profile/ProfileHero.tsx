@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { Trainer } from "@/types";
 import type { TrainerCityRanking } from "@/data/city-rankings";
 import { formatIndexableProviderLocation } from "@/lib/seo/specialist-search-places";
@@ -32,6 +32,7 @@ import {
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { MEDIA_TAP_SLOP_PX } from "@/hooks/useFastActivate";
 import { ProfileHeroCoverGallery } from "./ProfileHeroCoverGallery";
+import { ProfileStill } from "./ProfileMediaShimmer";
 import { ProfileHeroAvatar } from "./ProfileHeroAvatar";
 import { ProfileGalleryModal } from "./ProfileGalleryModal";
 import { ProfileHeroToolbar } from "./ProfileHeroToolbar";
@@ -42,6 +43,7 @@ import {
   hasSessionPrice,
   resolveTrainerSessionPriceRange,
 } from "@/lib/session-price";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-unavailable";
 import { cn } from "@/lib/utils";
 
 interface ProfileHeroProps {
@@ -77,6 +79,8 @@ export function ProfileHero({
   onBookConsultation,
 }: ProfileHeroProps) {
   const isSpecialistLive = variant === "specialist-live";
+  const inquiriesOpen =
+    isSpecialistLive || trainer.acceptsInquiries !== false;
   const ranking = cityRanking;
   const isProPlus = isTrainerProPlus(trainer);
   const mediaLimits = specialistMediaLimitsForPlan(
@@ -104,6 +108,7 @@ export function ProfileHero({
   const showGalleryStrip = galleryMedia.length >= 2;
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
+  const [coverReady, setCoverReady] = useState(false);
   const showSessionPrice = hasSessionPrice(
     resolveTrainerSessionPriceRange(trainer)
   );
@@ -113,6 +118,10 @@ export function ProfileHero({
     !isSpecialistLive && canLeaveReview && onLeaveReview
       ? onLeaveReview
       : undefined;
+
+  useEffect(() => {
+    setCoverReady(false);
+  }, [trainer.id]);
 
   const openGallery = useCallback(
     (startUrl?: string) => {
@@ -169,6 +178,7 @@ export function ProfileHero({
             trainerName={trainer.name}
             fallbackHeroImage={trainer.heroImage}
             slideshowFrames={trainer.gallerySlideshowFrames}
+            onActiveReadyChange={setCoverReady}
           />
           <div
             className="profile-hero__scrim profile-hero__scrim--top absolute inset-x-0 top-0 z-[1] h-[42%]"
@@ -179,6 +189,9 @@ export function ProfileHero({
             className="profile-hero__scrim-fade absolute inset-x-0 bottom-0 z-[1] h-[72%]"
             aria-hidden
           />
+          {coverReady ? null : (
+            <span className="profile-media-shimmer profile-hero-cover-shimmer" aria-hidden />
+          )}
 
           <div className="profile-hero__identity absolute inset-x-0 bottom-0 z-10">
             <div className="mx-auto max-w-7xl profile-hero__identity-inner px-4 sm:px-6">
@@ -260,10 +273,7 @@ export function ProfileHero({
                         slopPx={MEDIA_TAP_SLOP_PX}
                         onActivate={() => openGallery(item.url)}
                       >
-                        {preview ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={preview} alt="" />
-                        ) : null}
+                        {preview ? <ProfileStill src={preview} /> : null}
                         {isVideo ? (
                           <span className="profile-hero__gallery-seconds">
                             {formatClipSecondsLabel(item.duration ?? 0)}
@@ -321,20 +331,28 @@ export function ProfileHero({
                 ) : null}
               </div>
               <div className="profile-hero__offer-actions">
-                <FastActivateButton
-                  className="smoac-control profile-hero__inquire"
-                  onActivate={onInquire}
-                >
-                  <SendIcon className="profile-hero__offer-icon" />
-                  Inquire Now
-                </FastActivateButton>
-                <FastActivateButton
-                  className="smoac-control profile-hero__consult"
-                  onActivate={onBookConsultation ?? (() => undefined)}
-                >
-                  <CalendarIcon className="profile-hero__offer-icon" />
-                  Book Consultation
-                </FastActivateButton>
+                {inquiriesOpen ? (
+                  <>
+                    <FastActivateButton
+                      className="smoac-control profile-hero__inquire"
+                      onActivate={onInquire}
+                    >
+                      <SendIcon className="profile-hero__offer-icon" />
+                      Contact this trainer
+                    </FastActivateButton>
+                    <FastActivateButton
+                      className="smoac-control profile-hero__consult"
+                      onActivate={onBookConsultation ?? (() => undefined)}
+                    >
+                      <CalendarIcon className="profile-hero__offer-icon" />
+                      Book Consultation
+                    </FastActivateButton>
+                  </>
+                ) : (
+                  <p className="profile-hero__inquiry-closed" role="status">
+                    {TRAINER_INQUIRY_UNAVAILABLE_MESSAGE}
+                  </p>
+                )}
               </div>
               {!isSpecialistLive && hasOwnReview ? (
                 <p className="profile-hero__reviewed-status">

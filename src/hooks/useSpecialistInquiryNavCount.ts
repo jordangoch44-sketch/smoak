@@ -16,9 +16,9 @@ const noopSubscribe = () => () => {};
 
 /**
  * Unread inquiries for the specialist Inquiries tab.
- * Zero while that tab is open.
+ * Stays until those conversations are opened or marked read.
  */
-export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number {
+export function useSpecialistInquiryNavCount(): number {
   const { session } = useAuthSession();
   const isSpecialist = getUserRole(session) === "specialist";
   const email = session?.email;
@@ -40,12 +40,14 @@ export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number 
     }
 
     let cancelled = false;
+    let generation = 0;
 
     function load() {
       const id = specialistId;
       if (!id) return;
+      const request = ++generation;
       void loadSpecialistInquiryLeads(id).then((leads) => {
-        if (cancelled) return;
+        if (cancelled || request !== generation) return;
         const hidden = new Set(listHiddenInquiryIds(id));
         setCount(
           leads.filter((lead) => {
@@ -82,6 +84,5 @@ export function useSpecialistInquiryNavCount(viewingInquiries: boolean): number 
     requestInquiryAppBadgeSync();
   }, [count, countReady, isSpecialist]);
 
-  if (viewingInquiries) return 0;
   return count;
 }

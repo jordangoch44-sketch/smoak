@@ -1,7 +1,7 @@
 import { LegalDocumentPage } from "@/components/legal/LegalDocumentPage";
+import { SupportContactForm } from "@/components/support/SupportContactForm";
 import { LEGAL_EFFECTIVE_DATE, SUPPORT_SECTIONS } from "@/lib/legal-content";
 import { SITE_ROUTES } from "@/lib/navigation";
-import { SUPPORT_EMAIL, supportMailto } from "@/lib/site-contact";
 
 export const metadata = {
   title: "Help Center",
@@ -21,9 +21,7 @@ export default function SupportPage() {
         { label: "FAQ", href: SITE_ROUTES.faq },
       ]}
     >
-      <a href={supportMailto({ subject: "SMOAC help" })} className="legal-page__cta">
-        Email {SUPPORT_EMAIL}
-      </a>
+      <SupportContactForm />
     </LegalDocumentPage>
   );
 }

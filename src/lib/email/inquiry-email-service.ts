@@ -24,15 +24,12 @@ export interface InquiryReceivedEmailInput {
   message: string;
   threadPath: string;
   /**
-   * The sender’s SMOAC account email. Renders “Email … directly” as a
-   * mailto draft. Omitted when we don’t have a real address.
+   * The sender’s SMOAC account email. The “Email … directly” button is a
+   * mailto link so Mail opens a new draft in place. An https link opens
+   * Safari first, and iOS then asks whether to open that page in Mail.
+   * Omitted when we don’t have a real address.
    */
   directEmail?: string;
-  /**
-   * smoac.com page that opens the draft. Prefer this over a mailto in the
-   * message so Yahoo does not see an outside address in the email.
-   */
-  directMailUrl?: string;
   inquiryAction?: InquiryActionId;
   inquiryTopics?: string[];
 }
@@ -69,9 +66,9 @@ export function buildInquiryReceivedEmail(input: InquiryReceivedEmailInput): {
     const topicText = topics.length > 0 ? topics.join(", ") : "";
     const isSpecialist = input.kind === "inquiry_specialist";
     const directEmail = mailbox(input.directEmail);
-    const directMailUrl = input.directMailUrl?.trim() ?? "";
-    const directHref =
-      directMailUrl || (directEmail ? inquiryDirectMailto(directEmail, sender) : "");
+    const directHref = directEmail
+      ? inquiryDirectMailto(directEmail, sender)
+      : "";
     const directLabel = isSpecialist
       ? "Email client directly"
       : "Email specialist directly";
@@ -124,7 +121,7 @@ SMOAC`;
           }
         : undefined,
       footerNote: directHref
-        ? `“${directLabel}” opens on SMOAC, then starts a new draft to ${sender}. That message stays in your inbox and does not appear in the SMOAC thread.`
+        ? `“${directLabel}” opens a new draft to ${sender} in your mail app. That message stays in your inbox and does not appear in the SMOAC thread.`
         : "Open the conversation in SMOAC to reply.",
     });
 

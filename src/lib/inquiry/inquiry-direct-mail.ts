@@ -1,9 +1,5 @@
 import { inquiryDirectMailto } from "@/lib/email/inquiry-email-service";
 import { inquiryThreadHref } from "@/lib/inquiry/inquiry-paths";
-import {
-  resolveSpecialistNotifyEmail,
-  resolveSpecialistUserId,
-} from "@/lib/specialist-notify-email";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import type { InquiryConversationRow } from "@/types/inquiry";
 
@@ -62,21 +58,6 @@ export async function loadInquiryDirectMail(
     };
   }
 
-  const specialistUserId =
-    row.specialist_user_id ??
-    (await resolveSpecialistUserId(service, row.specialist_id));
-  const email = await resolveSpecialistNotifyEmail(
-    service,
-    row.specialist_id,
-    specialistUserId
-  );
-  const recipientName = row.specialist_name.trim() || "the specialist";
-  const mailto = inquiryDirectMailto(email ?? "", recipientName);
-  if (!mailto) return null;
-  return {
-    recipientName,
-    mailto,
-    threadHref: inquiryThreadHref("client", row.id),
-    label: "Email specialist directly",
-  };
+  /* Visitors reply in SMOAC. This page must not reveal the trainer inbox. */
+  return null;
 }

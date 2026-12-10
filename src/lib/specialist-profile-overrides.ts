@@ -35,6 +35,7 @@ import {
 } from "@/lib/specialist-service-area";
 import { parseTravelToClients } from "@/types/specialist-service-area";
 import { parseTrainingOptions } from "@/types/specialist-training-options";
+import { stripPrivateTrainerContact } from "@/lib/profiles/public-trainer-contact";
 import { normalizeProfileStyle } from "@/lib/specialist-profile-style";
 import { isTrainerProPlus } from "@/lib/specialist-premium";
 import {
@@ -657,7 +658,11 @@ export function applySpecialistProfileOverrides(
     merged.pricingOfferings = offerings;
   }
 
-  return withSyncedSessionPrices(syncLocation(syncTrainerGalleryImages(merged)));
+  /* Contact email rides on the override blob for the editor. It is not a
+   * public profile field. */
+  return stripPrivateTrainerContact(
+    withSyncedSessionPrices(syncLocation(syncTrainerGalleryImages(merged)))
+  );
 }
 
 export function overridesFromTrainer(

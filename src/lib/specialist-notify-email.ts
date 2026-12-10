@@ -1,4 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  emailFromRecord,
+  privateInquiryEmail,
+} from "@/lib/inquiry/inquiry-destination";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -11,9 +15,7 @@ function notifyLookupClient(userClient: SupabaseClient): SupabaseClient {
 }
 
 function asEmail(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim().toLowerCase();
-  return trimmed.includes("@") ? trimmed : null;
+  return privateInquiryEmail(value);
 }
 
 export async function resolveSpecialistUserId(
@@ -83,18 +85,15 @@ export async function resolveSpecialistNotifyEmail(
 
   const { data: listing } = await db
     .from("specialist_profiles")
-    .select("profile_data")
+    .select("overrides, profile_data")
     .eq("id", specialistId)
     .maybeSingle();
 
-  const listingEmail =
-    listing &&
-    typeof listing === "object" &&
-    listing.profile_data &&
-    typeof listing.profile_data === "object" &&
-    "email" in (listing.profile_data as object)
-      ? asEmail((listing.profile_data as { email?: string }).email)
+  const row =
+    listing && typeof listing === "object"
+      ? (listing as { overrides?: unknown; profile_data?: unknown })
       : null;
-
-  return listingEmail;
+  const fromOverrides = asEmail(emailFromRecord(row?.overrides));
+  if (fromOverrides) return fromOverrides;
+  return asEmail(emailFromRecord(row?.profile_data));
 }

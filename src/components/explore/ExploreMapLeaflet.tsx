@@ -32,6 +32,7 @@ import { getExploreMapBasemap } from "@/lib/explore-map-tiles";
 import {
   clusterTrainersForMap,
   clustersPinSignature,
+  gymClusterAddressLabel,
   bindExploreMapPinSelect,
   buildExploreMapPinHtml,
   exploreMapPinPresentation,
@@ -767,6 +768,7 @@ export function ExploreMapLeaflet({
           visibleSlides={cardSlides}
           selectedTrainerId={selectedTrainerId}
           selectedSlide={selectedSlide}
+          gymAddress={gymClusterAddressLabel(pinnedGym)}
           onSelectTrainer={(trainerId) => {
             const cluster = clustersRef.current.find((item) =>
               item.trainers.some((trainer) => trainer.id === trainerId)

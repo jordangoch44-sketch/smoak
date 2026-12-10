@@ -2,6 +2,7 @@ import {
   emailInlineAttachmentsForHtml,
   rewriteEmailBrandImagesToCid,
 } from "@/lib/email/email-inline-images";
+import { privateInquiryEmail } from "@/lib/inquiry/inquiry-destination";
 import { SUPPORT_EMAIL } from "@/lib/site-contact";
 
 /** Inquiry notices stay in-app — do not route Hit Reply to support. */
@@ -65,6 +66,16 @@ export async function sendOutboundEmail(
     console.warn("[SMOAC EMAIL] Invalid recipient — skipped", {
       kind: payload.kind,
       to: payload.to,
+    });
+    return { success: false, mode };
+  }
+
+  if (
+    payload.kind === "inquiry_specialist" &&
+    !privateInquiryEmail(to)
+  ) {
+    console.warn("[SMOAC EMAIL] Trainer inquiry was not sent", {
+      kind: payload.kind,
     });
     return { success: false, mode };
   }

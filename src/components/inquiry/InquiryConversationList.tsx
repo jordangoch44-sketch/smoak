@@ -13,6 +13,8 @@ export interface InquiryInboxRow {
   time: string;
   unread: boolean;
   topicLabels?: string[];
+  /** Specialist inbox only. Omitted on the client list. */
+  turn?: "yours" | "theirs";
 }
 
 interface InquiryConversationListProps {
@@ -105,7 +107,21 @@ function InquiryRowContent({
       <span className="inquiry-inbox-row__copy">
         <span className="inquiry-inbox-row__top">
           <span className="inquiry-inbox-row__name">{row.name}</span>
-          <span className="inquiry-inbox-row__time">{row.time}</span>
+          <span className="inquiry-inbox-row__meta">
+            {row.turn ? (
+              <span
+                className={cn(
+                  "inquiry-inbox-row__turn",
+                  row.turn === "yours"
+                    ? "inquiry-inbox-row__turn--reply"
+                    : "inquiry-inbox-row__turn--waiting"
+                )}
+              >
+                {row.turn === "yours" ? "Reply" : "Waiting"}
+              </span>
+            ) : null}
+            <span className="inquiry-inbox-row__time">{row.time}</span>
+          </span>
         </span>
         {row.preview ? (
           <span className="inquiry-inbox-row__preview">{row.preview}</span>

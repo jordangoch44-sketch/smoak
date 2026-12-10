@@ -1,4 +1,4 @@
-import { Cormorant_Garamond, Inter, Outfit, Syne } from "next/font/google";
+import { Cormorant_Garamond, Inter, Michroma, Outfit, Syne } from "next/font/google";
 import "@/styles/globals.css";
 import "@/styles/site-shell.css";
 import { AppMain } from "@/components/layout/AppMain";
@@ -45,6 +45,15 @@ const syne = Syne({
   preload: false,
 });
 
+// Map gym pins name this family directly. MapKit resets inherited variables.
+const gymPin = Michroma({
+  variable: "--font-gym-pin",
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  preload: false,
+});
+
 export default function SiteLayout({
   children,
   modal = null,
@@ -55,7 +64,7 @@ export default function SiteLayout({
 }>) {
   return (
     <div
-      className={`${inter.variable} ${outfit.variable} ${cormorant.variable} ${syne.variable} app-shell min-h-full flex flex-col bg-black text-white antialiased`}
+      className={`${inter.variable} ${outfit.variable} ${cormorant.variable} ${syne.variable} ${gymPin.variable} app-shell min-h-full flex flex-col bg-black text-white antialiased`}
       id="root"
     >
       {process.env.NODE_ENV === "development" ? (

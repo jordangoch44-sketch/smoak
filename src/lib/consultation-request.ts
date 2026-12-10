@@ -221,6 +221,8 @@ interface AnnotateInput {
   senderRole: "client" | "specialist";
   body: string;
   createdAt: string;
+  readByClient?: boolean;
+  readAt?: string;
 }
 
 /** Attach accept/decline state and hide the machine marker from the bubble. */
@@ -255,6 +257,8 @@ export function annotateConsultationMessages(
       senderRole: message.senderRole,
       body: stripConsultationMarker(message.body),
       createdAt: message.createdAt,
+      ...(message.readByClient ? { readByClient: true } : {}),
+      ...(message.readAt ? { readAt: message.readAt } : {}),
       ...(consultation ? { consultation } : {}),
     };
   });

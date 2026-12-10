@@ -174,6 +174,7 @@ interface SpecialistDashboardProfilePreviewProps {
   onReplayWalkthrough?: () => void;
   cityRanking?: TrainerCityRanking | null;
   inquiryLeads?: SpecialistLead[];
+  inquiriesLoading?: boolean;
   inquirySenderUserId?: string;
   initialConversationId?: string | null;
   onOpenInquiryLead?: (lead: SpecialistLead) => void;
@@ -677,6 +678,7 @@ export function SpecialistDashboardProfilePreview({
   onReplayWalkthrough,
   cityRanking = null,
   inquiryLeads = [],
+  inquiriesLoading = false,
   inquirySenderUserId,
   initialConversationId = null,
   onOpenInquiryLead,
@@ -1020,7 +1022,7 @@ export function SpecialistDashboardProfilePreview({
           editing === "intro-video"
             ? "Show clients who you are."
             : editing === "contact"
-              ? "Phone and email can appear on your profile. Password is only for signing in."
+              ? "Clients reach you through SMOAC. Your email stays off the public profile. Password is only for signing in."
               : undefined
         }
         saveLabel={editing === "intro-video" ? "Save intro video" : undefined}
@@ -1676,6 +1678,7 @@ export function SpecialistDashboardProfilePreview({
       >
         <SpecialistInquiriesInbox
           leads={inquiryLeads}
+          loading={inquiriesLoading}
           senderUserId={inquirySenderUserId}
           onOpenLead={onOpenInquiryLead}
           initialConversationId={conversationParam || initialConversationId}

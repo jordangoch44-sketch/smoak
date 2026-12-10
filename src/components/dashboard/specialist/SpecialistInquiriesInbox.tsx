@@ -6,6 +6,7 @@ import { isDemoInquiryConversationId } from "@/lib/inquiry/inquiry-paths";
 
 interface SpecialistInquiriesInboxProps {
   leads: SpecialistLead[];
+  loading?: boolean;
   senderUserId: string;
   onOpenLead?: (lead: SpecialistLead) => void;
   initialConversationId?: string | null;
@@ -17,6 +18,7 @@ interface SpecialistInquiriesInboxProps {
 
 export function SpecialistInquiriesInbox({
   leads,
+  loading = false,
   senderUserId,
   onOpenLead,
   initialConversationId,
@@ -32,6 +34,7 @@ export function SpecialistInquiriesInbox({
       <InquiryInboxPanel
         viewer="specialist"
         senderUserId={senderUserId}
+        loading={loading && leads.length === 0}
         variant="tab"
         listTitle="Inquiries"
         initialConversationId={initialConversationId}
@@ -54,6 +57,7 @@ export function SpecialistInquiriesInbox({
           time: lead.receivedAt,
           unread: lead.unread,
           topicLabels: lead.topicLabels,
+          turn: lead.replyTurn,
         }))}
       />
     </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { GoogleReviewsCard } from "@/components/dashboard/specialist/cards/GoogleReviewsCard";
 import { ReviewsCard } from "@/components/dashboard/specialist/cards/ReviewsCard";
 import { VisibilityRankingCard } from "@/components/dashboard/specialist/cards/VisibilityRankingCard";
@@ -13,7 +12,6 @@ import {
   MessageBubbleIcon,
   SearchIcon,
 } from "@/components/ui/icons";
-import { SPECIALIST_DASHBOARD_EDIT_HREF } from "@/lib/auth-routes";
 import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import { formatAnalyticsMetricValue } from "@/lib/specialist-dashboard-stats";
 import type { AnalyticsDayPoint, AnalyticsPeriodChange } from "@/lib/specialist-analytics-series";
@@ -21,7 +19,6 @@ import { cn } from "@/lib/utils";
 import type { Trainer } from "@/types";
 import type { SpecialistProfileAnalytics } from "@/types/specialist-analytics";
 import type { SpecialistDashboardRanking } from "@/types/specialist-dashboard";
-import type { ProfileWelcomeTask } from "@/lib/specialist-profile-welcome";
 import type { ProfileStrength } from "@/lib/specialist-profile-strength";
 
 interface SpecialistOverviewBoardProps {
@@ -34,11 +31,8 @@ interface SpecialistOverviewBoardProps {
   smoacReviewCount?: number;
   sampleReputation?: boolean;
   categoryLabel?: string;
-  /** Real profile gaps. Sample dashboards pass none and skip the live chart. */
-  welcomeTasks?: ProfileWelcomeTask[];
+  /** Sample dashboards pass false and skip the live chart. */
   live?: boolean;
-  /** Real plan, separate from the free-tier preview that renders numbers underneath the lock. */
-  canSuggestIntroVideo?: boolean;
   /** Saved-profile score. Hidden once it reaches 100. */
   profileStrength?: ProfileStrength | null;
   onOpenBoost?: () => void;
@@ -72,79 +66,16 @@ const METRICS: Array<{ id: ChartMetricId; label: string }> = [
 
 const RANGES: RangeDays[] = [7, 30, 90];
 
-const TRAFFIC_LABEL: Record<TrafficId, string> = {
-  search: "Search",
-  direct: "Direct / in SMOAC",
-  other: "Other",
+const TRAFFIC_LABEL: Record<TrafficId, { name: string; example: string }> = {
+  search: { name: "Search", example: "Google, Bing, etc." },
+  direct: { name: "Direct / in SMOAC", example: "Sent link, QR Code, search in app" },
+  other: { name: "Other", example: "Instagram, another site" },
 };
 
 const TRAFFIC_COLOR: Record<TrafficId, string> = {
   search: "#ff7a6a",
   direct: "#67e8f9",
   other: "#a78bfa",
-};
-
-const NEXT_STEP: Record<string, { message: string; action: string; focus: string }> = {
-  avatar: {
-    message: "Add a profile photo so clients recognize you in search.",
-    action: "Add photo",
-    focus: "avatar",
-  },
-  hero: {
-    message: "Add photos that show how you train.",
-    action: "Add photos",
-    focus: "hero",
-  },
-  specialties: {
-    message: "Add your specialties so the right clients can find you.",
-    action: "Add specialties",
-    focus: "specialties",
-  },
-  credentials: {
-    message: "Add certifications so clients can see your qualifications.",
-    action: "Add credentials",
-    focus: "credentials",
-  },
-  pricing: {
-    message: "Add pricing so clients know what a session costs.",
-    action: "Add pricing",
-    focus: "pricing",
-  },
-  bio: {
-    message: "Expand your bio so clients understand how you work.",
-    action: "Edit bio",
-    focus: "bio",
-  },
-  "service-area": {
-    message: "Add your city or service area.",
-    action: "Add location",
-    focus: "service-area",
-  },
-  "ideal-clients": {
-    message: "Describe who you work best with.",
-    action: "Edit profile",
-    focus: "ideal-clients",
-  },
-  philosophy: {
-    message: "Add your coaching style.",
-    action: "Add style",
-    focus: "philosophy",
-  },
-  "session-experience": {
-    message: "Add the training options you offer.",
-    action: "Add options",
-    focus: "session-experience",
-  },
-  headline: {
-    message: "Add a headline that says what you do.",
-    action: "Add headline",
-    focus: "headline",
-  },
-  "intro-video": {
-    message: "Upload a short introduction video.",
-    action: "Add video",
-    focus: "intro-video",
-  },
 };
 
 export function OverviewPeriodChip({ label }: { label: string }) {
@@ -176,14 +107,11 @@ export function SpecialistOverviewBoard({
   smoacReviewCount = 0,
   sampleReputation = false,
   categoryLabel,
-  welcomeTasks = [],
   live = false,
-  canSuggestIntroVideo = false,
   profileStrength = null,
   onOpenBoost,
   onUpgrade,
 }: SpecialistOverviewBoardProps) {
-  const router = useRouter();
   const [days, setDays] = useState<RangeDays>(30);
   const [metric, setMetric] = useState<ChartMetricId>("profileViews");
   const [chart, setChart] = useState<ChartPayload | null>(null);
@@ -236,27 +164,12 @@ export function SpecialistOverviewBoard({
   const series = chart?.series[metric] ?? [];
   const selectedChange = chart?.metrics[metric];
   const selectedTrend = trendText(selectedChange);
-  const nextTask = welcomeTasks[0];
-  const introMissing = live && canSuggestIntroVideo && !trainer?.introVideo?.src;
   const sampleTotals: Record<ChartMetricId | "savedByClients", number> = {
     searchAppearances: analytics.searchAppearances,
     profileViews: analytics.profileViews,
     contactClicks: analytics.contactClicks,
     savedByClients: analytics.savedByClients,
   };
-  const suggestion = nextTask
-    ? NEXT_STEP[nextTask.id] ?? {
-        message: `Finish ${nextTask.label.toLowerCase()} on your profile.`,
-        action: "Edit profile",
-        focus: nextTask.id,
-      }
-    : introMissing
-      ? NEXT_STEP["intro-video"]
-      : null;
-
-  function openFocus(focus: string) {
-    router.push(`${SPECIALIST_DASHBOARD_EDIT_HREF}&focus=${focus}`);
-  }
 
   return (
     <div className="specialist-overview-board">
@@ -358,26 +271,6 @@ export function SpecialistOverviewBoard({
       {profileStrength ? (
         <SpecialistProfileStrengthCard strength={profileStrength} />
       ) : null}
-
-      <section className="overview-boost" aria-label="Boost your performance">
-        <p className="overview-boost__label">Boost your performance</p>
-        {suggestion ? (
-          <div className="overview-boost__row">
-            <p>{suggestion.message}</p>
-            <button type="button" className="overview-boost__action" onClick={() => openFocus(suggestion.focus)}>
-              {suggestion.action}
-            </button>
-          </div>
-        ) : (
-          <p className="overview-boost__done">
-            {live && selectedChange && selectedChange.direction === "down" && selectedChange.percentChange
-              ? `${metricMeta.label} are down ${selectedChange.percentChange}% from the previous ${days} days.`
-              : live && selectedChange && selectedChange.direction === "up" && selectedChange.percentChange
-                ? `${metricMeta.label} are up ${selectedChange.percentChange}% from the previous ${days} days.`
-                : "Your profile sections are filled in. Use the chart to see whether discovery is moving."}
-          </p>
-        )}
-      </section>
 
       <div className="overview-split">
         <TrafficDonut
@@ -551,9 +444,12 @@ function TrafficDonut({
   let offset = 0;
   return (
     <section className="overview-traffic" aria-label="Traffic sources" aria-busy={loading}>
-      <h2>Traffic sources</h2>
-      <p className="overview-traffic__measure">Profile views</p>
-      <div className="overview-traffic__donut">
+      <div className="overview-traffic__head">
+        <h2>Traffic sources</h2>
+        <p className="overview-traffic__measure">Profile views</p>
+      </div>
+      <div className="overview-traffic__body">
+        <div className="overview-traffic__donut">
         <svg viewBox="0 0 88 88" aria-hidden>
           <circle className="overview-traffic__track" cx="44" cy="44" r={radius} />
           {total > 0
@@ -588,24 +484,28 @@ function TrafficDonut({
           )}
           <span>views</span>
         </p>
+        </div>
+        <ul className="overview-traffic__legend">
+          {(["search", "direct", "other"] as const).map((id) => {
+            const count = slices.find((slice) => slice.id === id)?.count ?? 0;
+            const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+            return (
+              <li key={id}>
+                <i style={{ background: TRAFFIC_COLOR[id] }} />
+                <span className="overview-traffic__name">
+                  {TRAFFIC_LABEL[id].name}{" "}
+                  <span className="overview-traffic__example">({TRAFFIC_LABEL[id].example})</span>
+                </span>
+                {loading ? (
+                  <span className="overview-shimmer overview-shimmer--pct" />
+                ) : (
+                  <b>{live && ready && total > 0 ? `${pct}%` : "—"}</b>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
-      <ul className="overview-traffic__legend">
-        {(["search", "direct", "other"] as const).map((id) => {
-          const count = slices.find((slice) => slice.id === id)?.count ?? 0;
-          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-          return (
-            <li key={id}>
-              <i style={{ background: TRAFFIC_COLOR[id] }} />
-              <span>{TRAFFIC_LABEL[id]}</span>
-              {loading ? (
-                <span className="overview-shimmer overview-shimmer--pct" />
-              ) : (
-                <b>{live && ready && total > 0 ? `${pct}%` : "—"}</b>
-              )}
-            </li>
-          );
-        })}
-      </ul>
       <p className="overview-traffic__note">
         Direct includes opens with no external referrer, including most visits from inside SMOAC. In-app search and marketplace are not stored separately on a profile view.
       </p>

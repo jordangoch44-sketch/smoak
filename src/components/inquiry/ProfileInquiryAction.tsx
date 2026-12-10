@@ -26,7 +26,7 @@ export function ProfileInquiryAction({
   specialistProfession = "",
   open: controlledOpen,
   onOpenChange,
-  buttonLabel = "Contact Specialist",
+  buttonLabel = "Contact this trainer",
   className,
   showButton = true,
   offersFreeFirstSession = false,

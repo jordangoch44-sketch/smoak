@@ -1244,6 +1244,14 @@ button.profile-hero__free-session:active {
   gap: 0.55rem;
 }
 
+.profile-hero__inquiry-closed {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.82);
+}
+
 .profile-hero__inquire,
 .profile-hero__consult {
   display: inline-flex;
@@ -1513,6 +1521,16 @@ button.profile-hero__free-session:active {
   overflow: hidden;
   transition: opacity 0.7s cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+.profile-media-slot {
+  position: absolute;
+  inset: 0;
+}
+
+.profile-hero-cover-shimmer {
+  z-index: 2;
+}
+
 
 .profile-hero-cover__slide--active {
   opacity: 1;
@@ -2010,7 +2028,7 @@ button.profile-hero__free-session:active {
   top: 0;
   right: 0;
   left: 0;
-  z-index: 1;
+  z-index: 3;
   height: 0;
   overflow: visible;
   --profile-toolbar-top: calc(env(safe-area-inset-top, 0px) + 2.85rem);
@@ -2902,6 +2920,7 @@ body.review-modal-open .specialist-live-chrome {
 
 .profile-gallery-modal__thumb-badge {
   position: absolute;
+  z-index: 1;
   right: 0.22rem;
   bottom: 0.22rem;
   display: flex;
@@ -3213,6 +3232,12 @@ body.review-modal-open .specialist-live-chrome {
   }
 
   .profile-hero-cover__slide {
+    transition: none;
+  }
+
+  .profile-media-shimmer,
+  .profile-media-fade {
+    animation: none;
     transition: none;
   }
 }

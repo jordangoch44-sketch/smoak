@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-destination";
 import { persistSpecialistInquiry } from "@/lib/inquiry/inquiry-persist";
+import {
+  clientAddress,
+  takeFormRateLimit,
+} from "@/lib/security/form-rate-limit";
 import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import { sendNewInquiryPush } from "@/lib/push/inquiry-push";
 import {
@@ -63,6 +68,24 @@ export async function POST(request: Request) {
         message: "Client account required to contact specialists.",
       } satisfies SubmitInquiryResult,
       { status: 403 }
+    );
+  }
+
+  const rate = takeFormRateLimit({
+    key: `inquiry:${user.id}:${clientAddress(request)}`,
+    limit: 8,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rate.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Too many messages. Try again later.",
+      } satisfies SubmitInquiryResult,
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      }
     );
   }
 
@@ -158,7 +181,9 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    return NextResponse.json(result, { status: 502 });
+    const status =
+      result.message === TRAINER_INQUIRY_UNAVAILABLE_MESSAGE ? 422 : 502;
+    return NextResponse.json(result, { status });
   }
 
   await sendNewInquiryPush(supabase, {

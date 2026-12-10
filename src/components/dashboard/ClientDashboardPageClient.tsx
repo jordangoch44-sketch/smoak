@@ -70,8 +70,13 @@ export function ClientDashboardPageClient() {
   useEffect(() => {
     const userId = session?.userId;
     if (!userId) return;
+    let generation = 0;
     function loadMessages() {
-      void loadClientInquiryMessages(userId).then(setMessages);
+      const request = ++generation;
+      void loadClientInquiryMessages(userId).then((next) => {
+        if (request !== generation) return;
+        setMessages(next);
+      });
     }
     loadMessages();
     function onVisible() {

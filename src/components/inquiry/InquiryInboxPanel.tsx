@@ -22,6 +22,10 @@ import {
   type InquiryClientPreview,
 } from "@/lib/inquiry/inquiry-client-preview";
 import { isDemoInquiryConversationId } from "@/lib/inquiry/inquiry-paths";
+import {
+  isSmoacTeamInquiryLead,
+  smoacTeamClientPreview,
+} from "@/lib/inquiry/smoac-welcome-thread";
 import { isPersistableInquiryId } from "@/lib/inquiry/inquiry-inbox-state";
 import { parseConsultationDecision } from "@/lib/consultation-request";
 import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
@@ -41,6 +45,31 @@ import {
 } from "./InquiryClientPreviewModal";
 import { InquiryThreadView } from "./InquiryThreadView";
 import "@/styles/inquiry-thread.css";
+
+const INQUIRY_LOADING_ROWS = [0, 1, 2, 3, 4, 5, 6];
+
+function InquiryInboxLoading() {
+  return (
+    <ul
+      className="inquiry-inbox-list inquiry-inbox-loading"
+      aria-busy="true"
+      aria-label="Loading inquiries"
+    >
+      {INQUIRY_LOADING_ROWS.map((row) => (
+        <li key={row} aria-hidden>
+          <div className="inquiry-inbox-row inquiry-inbox-row--loading">
+            <span className="inquiry-inbox-loading__avatar" />
+            <span className="inquiry-inbox-loading__copy">
+              <span className="inquiry-inbox-loading__line inquiry-inbox-loading__line--name" />
+              <span className="inquiry-inbox-loading__line inquiry-inbox-loading__line--preview" />
+            </span>
+            <span className="inquiry-inbox-loading__time" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function isTypingField(target: EventTarget | null): boolean {
   if (target instanceof HTMLTextAreaElement) return !target.disabled && !target.readOnly;
@@ -64,6 +93,8 @@ interface InquiryInboxPanelProps {
   viewer: "client" | "specialist";
   senderUserId: string;
   rows: InquiryInboxRow[];
+  /** True while the first inbox fetch is still in flight and the list is empty. */
+  loading?: boolean;
   initialConversationId?: string | null;
   emptyMessage: string;
   emptyActionHref?: string;
@@ -94,6 +125,7 @@ export function InquiryInboxPanel({
   viewer,
   senderUserId,
   rows,
+  loading = false,
   initialConversationId,
   emptyMessage,
   emptyActionHref,
@@ -168,6 +200,7 @@ export function InquiryInboxPanel({
               clientEmail: "",
               actionLabel: "",
               topicLabels: [],
+              replyTurn: "yours",
               messagePreview: "",
               messageBody: "",
               avatarUrl: "",
@@ -394,13 +427,21 @@ export function InquiryInboxPanel({
 
   async function handleViewProfile(id: string) {
     const lead = leadFor(id);
+    if (lead && isSmoacTeamInquiryLead(lead)) {
+      previewRequestId.current += 1;
+      setClientPreview(smoacTeamClientPreview(id));
+      setPreviewLoading(false);
+      setPreviewOpen(true);
+      return;
+    }
+    const instant = lead ? previewFromLead(lead) : null;
     const requestId = ++previewRequestId.current;
     setPreviewOpen(true);
     setPreviewLoading(true);
-    setClientPreview(lead ? previewFromLead(lead) : null);
+    setClientPreview(instant);
     const fromApi = await fetchInquiryClientPreview(id);
     if (previewRequestId.current !== requestId) return;
-    setClientPreview(fromApi ?? (lead ? previewFromLead(lead) : null));
+    setClientPreview(fromApi ?? instant);
     setPreviewLoading(false);
   }
 
@@ -642,7 +683,9 @@ export function InquiryInboxPanel({
         </header>
 
         <div className="inquiry-inbox-page__body">
-          {rows.length === 0 ? (
+          {loading && rows.length === 0 ? (
+            <InquiryInboxLoading />
+          ) : rows.length === 0 ? (
             <DashboardEmptyState
               message={emptyMessage}
               actionHref={emptyActionHref}
@@ -750,6 +793,10 @@ export function InquiryInboxPanel({
         headerAction={threadAction}
       />
     );
+  }
+
+  if (loading && rows.length === 0) {
+    return <InquiryInboxLoading />;
   }
 
   if (rows.length === 0) {

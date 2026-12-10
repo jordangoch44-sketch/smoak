@@ -3,9 +3,7 @@ import {
   getMarketplaceAuthClient,
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
-import { sendInquiryMessageReceivedEmail } from "@/lib/email/inquiry-email-service";
 import { trackInquiryEvent } from "@/lib/inquiry/inquiry-analytics";
-import { persistSpecialistInquiry } from "@/lib/inquiry/inquiry-persist";
 import {
   saveLocalInquiry,
   saveLocalReply,
@@ -32,6 +30,7 @@ import {
 import { getSpecialistApplicationById } from "@/lib/specialist-application-storage";
 import { getAuthSiteOrigin } from "@/lib/auth/site-origin";
 import { labelsForInquiryTopics, labelForInquiryAction } from "@/lib/inquiry-options";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-unavailable";
 
 function dispatchInquiryUpdated(): void {
   if (typeof window === "undefined") return;
@@ -177,6 +176,9 @@ export async function submitSpecialistInquiry(
         };
       }
 
+      const { persistSpecialistInquiry } = await import(
+        "@/lib/inquiry/inquiry-persist"
+      );
       const result = await persistSpecialistInquiry(supabase, normalized);
       if (result.ok && input.idempotencyKey) {
         writeLastInquiryIdempotencyKey(input.idempotencyKey);
@@ -191,9 +193,39 @@ export async function submitSpecialistInquiry(
       return result;
     }
 
+    const specialistEmail =
+      resolveLocalSpecialistNotifyEmail(normalized.specialistId) ?? "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(specialistEmail)) {
+      trackInquiryEvent("inquiry_failed", { reason: "no_destination" });
+      return { ok: false, message: TRAINER_INQUIRY_UNAVAILABLE_MESSAGE };
+    }
+
     const local = saveLocalInquiry(normalized);
     if (input.idempotencyKey) {
       writeLastInquiryIdempotencyKey(input.idempotencyKey);
+    }
+
+    const origin = siteOrigin();
+    const specialistFirst =
+      normalized.specialistName.trim().split(/\s+/)[0] || "there";
+    const { sendInquiryMessageReceivedEmail } = await import(
+      "@/lib/email/inquiry-email-service"
+    );
+    const specialistResult = await sendInquiryMessageReceivedEmail({
+      to: specialistEmail,
+      kind: "inquiry_specialist",
+      recipientFirstName: specialistFirst,
+      senderName: normalized.clientFirstName,
+      senderAvatarUrl: normalized.clientAvatarUrl,
+      message: normalized.message,
+      threadPath: `${origin}${inquiryThreadHref("specialist", local.conversationId)}`,
+      directEmail: normalized.clientEmail,
+      inquiryAction: normalized.inquiryAction,
+      inquiryTopics: normalized.inquiryTopics,
+    });
+    if (!specialistResult.success) {
+      trackInquiryEvent("inquiry_failed", { reason: "no_destination" });
+      return { ok: false, message: TRAINER_INQUIRY_UNAVAILABLE_MESSAGE };
     }
 
     notifySpecialistPortal({
@@ -205,35 +237,8 @@ export async function submitSpecialistInquiry(
       message: normalized.message,
     });
 
-    const origin = siteOrigin();
-    const specialistEmail = resolveLocalSpecialistNotifyEmail(
-      normalized.specialistId
-    );
-    let specialistEmailSent = false;
-    let emailMode: "resend" | "console" = "console";
-    if (specialistEmail) {
-      const specialistFirst =
-        normalized.specialistName.trim().split(/\s+/)[0] || "there";
-      const specialistResult = await sendInquiryMessageReceivedEmail({
-        to: specialistEmail,
-        kind: "inquiry_specialist",
-        recipientFirstName: specialistFirst,
-        senderName: normalized.clientFirstName,
-        senderAvatarUrl: normalized.clientAvatarUrl,
-        message: normalized.message,
-        threadPath: `${origin}${inquiryThreadHref("specialist", local.conversationId)}`,
-        directEmail: normalized.clientEmail,
-        inquiryAction: normalized.inquiryAction,
-        inquiryTopics: normalized.inquiryTopics,
-      });
-      specialistEmailSent = specialistResult.success;
-      emailMode = specialistResult.mode ?? emailMode;
-    } else {
-      console.warn(
-        "[SMOAC EMAIL] No specialist email found for local inquiry notify",
-        normalized.specialistId
-      );
-    }
+    const specialistEmailSent = true;
+    const emailMode = specialistResult.mode ?? "console";
 
     trackInquiryEvent("inquiry_sent", {
       specialistId: normalized.specialistId,

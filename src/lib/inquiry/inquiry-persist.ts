@@ -7,16 +7,15 @@ import type {
 } from "@/types/inquiry";
 import { sendInquiryMessageReceivedEmail } from "@/lib/email/inquiry-email-service";
 import { composeInquiryThreadBody } from "@/lib/inquiry/inquiry-message-body";
-import {
-  inquiryDirectMailHref,
-  inquiryThreadHref,
-} from "@/lib/inquiry/inquiry-paths";
+import { inquiryThreadHref } from "@/lib/inquiry/inquiry-paths";
 import { resolveSpecialistListingAvatar } from "@/lib/inquiry/inquiry-avatars";
 import { isInquiryActionId } from "@/lib/inquiry-options";
 import { resolveAvatarUrlFromProfile } from "@/lib/profiles/profile-avatar";
 import type { ProfileRow } from "@/types/database";
 import { getAuthSiteOrigin } from "@/lib/auth/site-origin";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-destination";
+import { resolveApprovedSpecialistListing } from "@/lib/inquiry/inquiry-destination-server";
 import {
   resolveSpecialistNotifyEmail,
   resolveSpecialistUserId,
@@ -115,7 +114,6 @@ async function notifyRecipient(input: {
 }): Promise<{ success: boolean; mode?: "resend" | "console" }> {
   const origin = siteOrigin();
   const action = input.inquiryAction;
-  const directTarget = input.viewer === "client" ? "specialist" : "client";
   return sendInquiryMessageReceivedEmail({
     to: input.to,
     kind: input.kind,
@@ -125,9 +123,6 @@ async function notifyRecipient(input: {
     message: input.message,
     threadPath: `${origin}${inquiryThreadHref(input.viewer, input.conversationId)}`,
     directEmail: input.directEmail,
-    directMailUrl: input.directEmail
-      ? `${origin}${inquiryDirectMailHref(input.conversationId, directTarget)}`
-      : undefined,
     inquiryAction: action && isInquiryActionId(action) ? action : undefined,
     inquiryTopics: input.inquiryTopics,
   });
@@ -141,16 +136,37 @@ export async function persistSpecialistInquiry(
   supabase: SupabaseClient,
   input: SubmitInquiryInput
 ): Promise<SubmitInquiryResult> {
+  const listing = await resolveApprovedSpecialistListing(
+    supabase,
+    input.specialistId
+  );
+  if (!listing.ok) {
+    return {
+      ok: false,
+      message:
+        listing.reason === "error"
+          ? "Could not send your message. Try again."
+          : TRAINER_INQUIRY_UNAVAILABLE_MESSAGE,
+    };
+  }
+  const specialistUserId =
+    listing.listing.userId ??
+    (await resolveSpecialistUserId(supabase, listing.listing.id));
+  const specialistEmail = await resolveSpecialistNotifyEmail(
+    supabase,
+    listing.listing.id,
+    specialistUserId
+  );
+  if (!specialistEmail) {
+    return { ok: false, message: TRAINER_INQUIRY_UNAVAILABLE_MESSAGE };
+  }
+
   const now = new Date().toISOString();
   const messageBody = composeInquiryThreadBody({
     inquiryAction: input.inquiryAction,
     inquiryTopics: input.inquiryTopics,
     message: input.message,
   });
-  const specialistUserId = await resolveSpecialistUserId(
-    supabase,
-    input.specialistId
-  );
   if (
     await inquiryPairIsBlocked(supabase, {
       partyA: input.clientUserId,
@@ -181,7 +197,7 @@ export async function persistSpecialistInquiry(
 
   const conversationFields = {
     specialist_user_id: specialistUserId,
-    specialist_name: input.specialistName,
+    specialist_name: listing.listing.name,
     inquiry_action: input.inquiryAction,
     inquiry_topics: input.inquiryTopics,
     client_first_name: input.clientFirstName,
@@ -287,37 +303,25 @@ export async function persistSpecialistInquiry(
     };
   }
 
-  const specialistEmail = await resolveSpecialistNotifyEmail(
-    supabase,
-    input.specialistId,
-    specialistUserId
-  );
   let specialistEmailSent = false;
   let emailMode: "resend" | "console" = "console";
-  if (specialistEmail) {
-    const specialistFirst =
-      input.specialistName.trim().split(/\s+/)[0] || "there";
-    const specialistResult = await notifyRecipient({
-      to: specialistEmail,
-      kind: "inquiry_specialist",
-      recipientFirstName: specialistFirst,
-      senderName: input.clientFirstName,
-      senderAvatarUrl: clientAvatarUrl,
-        message: messageBody,
-        viewer: "specialist",
-        conversationId,
-        directEmail: input.clientEmail,
-        inquiryAction: input.inquiryAction,
-        inquiryTopics: input.inquiryTopics,
-      });
-    specialistEmailSent = specialistResult.success;
-    emailMode = specialistResult.mode ?? emailMode;
-  } else {
-    console.warn(
-      "[SMOAC EMAIL] No specialist email found for inquiry notify",
-      { specialistId: input.specialistId, specialistUserId }
-    );
-  }
+  const specialistFirst =
+    listing.listing.name.trim().split(/\s+/)[0] || "there";
+  const specialistResult = await notifyRecipient({
+    to: specialistEmail,
+    kind: "inquiry_specialist",
+    recipientFirstName: specialistFirst,
+    senderName: input.clientFirstName,
+    senderAvatarUrl: clientAvatarUrl,
+    message: messageBody,
+    viewer: "specialist",
+    conversationId,
+    directEmail: input.clientEmail,
+    inquiryAction: input.inquiryAction,
+    inquiryTopics: input.inquiryTopics,
+  });
+  specialistEmailSent = specialistResult.success;
+  emailMode = specialistResult.mode ?? emailMode;
 
   return {
     ok: true,
@@ -447,11 +451,6 @@ export async function persistInquiryReply(
         row.specialist_id,
         specialistUserId
       );
-      const specialistEmail = await resolveSpecialistNotifyEmail(
-        supabase,
-        row.specialist_id,
-        specialistUserId
-      );
       const result = await notifyRecipient({
         to: clientEmail,
         kind: "inquiry_client",
@@ -461,7 +460,6 @@ export async function persistInquiryReply(
         message: input.message,
         viewer: "client",
         conversationId: row.id,
-        directEmail: specialistEmail ?? undefined,
       });
       emailMode = result.mode ?? emailMode;
     }

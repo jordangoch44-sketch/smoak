@@ -6,8 +6,6 @@ import type {
 import { composeInquiryThreadBody } from "@/lib/inquiry/inquiry-message-body";
 import { validateInquiryDraft } from "@/lib/pending-inquiry-storage";
 import { LOCAL_INQUIRIES_STORAGE_KEY } from "@/lib/dev-storage-keys";
-import { SUPPORT_EMAIL } from "@/lib/site-contact";
-
 export interface LocalInquiryRecord {
   conversation: InquiryConversationRow;
   messages: InquiryMessageRow[];
@@ -169,7 +167,7 @@ export function saveLocalReply(input: {
 export function markLocalInquiryRead(
   conversationId: string,
   readerRole: "client" | "specialist" = "specialist"
-): void {
+): boolean {
   const counterpart = readerRole === "client" ? "specialist" : "client";
   const all = readLocalAll();
   let changed = false;
@@ -178,11 +176,21 @@ export function markLocalInquiryRead(
     for (const message of record.messages) {
       if (message.sender_role === counterpart && !message.is_read) {
         message.is_read = true;
+        message.read_at = new Date().toISOString();
         changed = true;
       }
     }
+    const stamp =
+      readerRole === "client"
+        ? "client_marked_unread_at"
+        : "specialist_marked_unread_at";
+    if (record.conversation[stamp]) {
+      record.conversation[stamp] = null;
+      changed = true;
+    }
   }
   if (changed) writeLocalAll(all);
+  return changed;
 }
 
 export function hideLocalInquiryForSpecialist(conversationId: string): void {
@@ -216,6 +224,7 @@ export function saveLocalSmoacWelcomeInquiry(input: {
   specialistUserId: string;
   body: string;
   avatarUrl: string;
+  clientEmail: string;
 }): { conversationId: string; created: boolean } {
   const existing = findLocalWelcomeInquiry(input.specialistId);
   if (existing) {
@@ -240,7 +249,7 @@ export function saveLocalSmoacWelcomeInquiry(input: {
       inquiry_topics: [],
       source: LOCAL_SMOAC_WELCOME_SOURCE,
       client_first_name: "SMOAC Team",
-      client_email: SUPPORT_EMAIL,
+      client_email: input.clientEmail.trim().toLowerCase(),
       client_avatar_url: input.avatarUrl,
       last_message_at: now,
       created_at: now,

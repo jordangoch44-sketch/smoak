@@ -1,73 +1,30 @@
-import { LOGO_ICON_SRC } from "@/lib/brand";
 import { SUPPORT_EMAIL } from "@/lib/site-contact";
 import { isMarketplaceSupabaseActive } from "@/lib/auth/marketplace-auth";
 import {
   findLocalWelcomeInquiry,
   saveLocalSmoacWelcomeInquiry,
 } from "@/lib/inquiry/inquiry-local-store";
-import { isSmoacWelcomeConversationId } from "@/lib/inquiry/inquiry-paths";
-import type { InquiryConversationRow } from "@/types/inquiry";
-import type { InquiryClientPreview } from "@/lib/inquiry/inquiry-client-preview";
+import {
+  SMOAC_TEAM_AVATAR_SRC,
+  buildSmoacWelcomeInquiryBody,
+} from "@/lib/inquiry/smoac-welcome-thread";
 
-export const SMOAC_WELCOME_SOURCE = "smoac_welcome";
-export const SMOAC_TEAM_LOCAL_USER_ID = "smoac-team";
-export const SMOAC_TEAM_DISPLAY_NAME = "SMOAC Team";
+export {
+  SMOAC_TEAM_AVATAR_SRC,
+  SMOAC_TEAM_DISPLAY_NAME,
+  SMOAC_TEAM_LOCAL_USER_ID,
+  SMOAC_WELCOME_ACTION_LABEL,
+  SMOAC_WELCOME_SOURCE,
+  buildSmoacWelcomeInquiryBody,
+  isSmoacWelcomeConversation,
+  isSmoacWelcomeConversationId,
+  smoacTeamClientPreview,
+  smoacWelcomeAvatarUrl,
+  smoacWelcomeConversationId,
+} from "@/lib/inquiry/smoac-welcome-thread";
+
+/** Local welcome-thread sender. Public profiles do not import this module. */
 export const SMOAC_TEAM_EMAIL = SUPPORT_EMAIL;
-export const SMOAC_WELCOME_ACTION_LABEL = "Welcome";
-export const SMOAC_TEAM_AVATAR_SRC = LOGO_ICON_SRC;
-
-export function smoacWelcomeConversationId(specialistId: string): string {
-  return `smoac-welcome-${specialistId.trim()}`;
-}
-
-export { isSmoacWelcomeConversationId } from "@/lib/inquiry/inquiry-paths";
-
-export function isSmoacWelcomeConversation(
-  conversation: Pick<InquiryConversationRow, "source" | "client_user_id" | "id">
-): boolean {
-  return (
-    conversation.source === SMOAC_WELCOME_SOURCE ||
-    conversation.client_user_id === SMOAC_TEAM_LOCAL_USER_ID ||
-    isSmoacWelcomeConversationId(conversation.id)
-  );
-}
-
-export function smoacWelcomeAvatarUrl(stored?: string | null): string {
-  const trimmed = stored?.trim() ?? "";
-  return trimmed || SMOAC_TEAM_AVATAR_SRC;
-}
-
-export function buildSmoacWelcomeInquiryBody(firstName?: string): string {
-  const name = firstName?.trim().split(/\s+/)[0] ?? "";
-  const hello = name ? `Hi ${name} — welcome to SMOAC.` : "Welcome to SMOAC.";
-
-  return `${hello}
-
-Clients reach you in Inquiries. Reply there to keep everything in one thread.
-
-Use Edit Profile for photos and how you show up on Marketplace.
-
-We’ll only send this once. Reply here if you need help.`;
-}
-
-export function smoacTeamClientPreview(
-  conversationId: string
-): InquiryClientPreview {
-  return {
-    conversationId,
-    name: SMOAC_TEAM_DISPLAY_NAME,
-    avatarUrl: SMOAC_TEAM_AVATAR_SRC,
-    location: "",
-    goals: ["A one-time note from the SMOAC team."],
-    professions: [],
-    specialties: [],
-    budgetLabel: "",
-    sessionFormat: "",
-    genderPreference: "",
-    radiusLabel: "",
-    inquiryTopics: [],
-  };
-}
 
 export type EnsureSpecialistWelcomeResult = {
   ok: true;
@@ -138,6 +95,7 @@ export async function ensureSpecialistWelcomeInquiry(input: {
     specialistUserId: input.specialistUserId,
     body: buildSmoacWelcomeInquiryBody(input.firstName),
     avatarUrl: SMOAC_TEAM_AVATAR_SRC,
+    clientEmail: SMOAC_TEAM_EMAIL,
   });
 
   if (local.created && typeof window !== "undefined") {

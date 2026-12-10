@@ -10902,6 +10902,10 @@ body:has(.specialist-overview-gate) .site-footer {
 .dashboard-page.dashboard-page--specialist:has(.specialist-profile-mode--live)
   .dashboard-page__canvas,
 .dashboard-page.dashboard-page--specialist:has(.specialist-profile-mode--live)
+  .dashboard-page__header-glow,
+.dashboard-page.dashboard-page--specialist:has(.specialist-profile-mode--inquiries)
+  .dashboard-page__canvas,
+.dashboard-page.dashboard-page--specialist:has(.specialist-profile-mode--inquiries)
   .dashboard-page__header-glow {
   display: none;
 }
