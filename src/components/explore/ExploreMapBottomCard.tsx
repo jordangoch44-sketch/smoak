@@ -708,7 +708,7 @@ export function ExploreMapBottomCard({
         "explore-bottom-card-dock--open",
         !isRow && "explore-bottom-card-dock--solo",
         isRow && "explore-bottom-card-dock--row",
-        gymChipLabel && "explore-bottom-card-dock--gym",
+        Boolean(gymChipLabel) && "explore-bottom-card-dock--gym",
         live && "explore-bottom-card-dock--live",
         dragOffset > 0 && "explore-bottom-card-dock--dragging",
         !isRow && activeSponsored && "smoac-sponsored-ring",
