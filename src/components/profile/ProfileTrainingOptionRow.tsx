@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
-import { CheckIcon } from "@/components/ui/icons";
+import { CheckIcon, ChevronDownIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import type { TrainingOptionCard } from "@/lib/profile-details-visual";
 import { ProfileTrainingKindIcon } from "./ProfileDetailsIcons";
@@ -37,6 +37,7 @@ export function ProfileTrainingOptionRow({
             <span className="profile-train-tile__label">{card.title}</span>
             <span className="profile-train-tile__summary">{card.description}</span>
           </span>
+          <ChevronDownIcon className="profile-train-tile__chevron" />
         </span>
         <span
           id={detailsId}

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
-import { CheckIcon } from "@/components/ui/icons";
+import { CheckIcon, ChevronDownIcon } from "@/components/ui/icons";
 import { pricingIncludedLines } from "@/lib/specialist-pricing";
 import { cn } from "@/lib/utils";
 import type { SpecialistPricingOfferingType } from "@/types/specialist-pricing";
@@ -57,6 +57,16 @@ export function ProfilePricingOfferingCard({
     </span>
   ) : null;
 
+  const aside =
+    priceLabel || hasDetails ? (
+      <span className="profile-pricing-card__aside">
+        {priceLabel}
+        {hasDetails ? (
+          <ChevronDownIcon className="profile-train-tile__chevron" />
+        ) : null}
+      </span>
+    ) : null;
+
   const rundown = (
     <span
       id={detailsId}
@@ -94,13 +104,13 @@ export function ProfilePricingOfferingCard({
           onActivate={onToggle}
         >
           {head}
-          {priceLabel}
+          {aside}
           {rundown}
         </FastActivateButton>
       ) : (
         <div className="profile-train-tile__toggle">
           {head}
-          {priceLabel}
+          {aside}
         </div>
       )}
     </li>
