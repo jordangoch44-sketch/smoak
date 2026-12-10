@@ -2541,9 +2541,11 @@ body.review-modal-open .specialist-live-chrome {
   display: flex;
   flex: 1;
   flex-direction: column;
+  justify-content: center;
+  gap: 0.4rem;
   min-height: 0;
   padding:
-    calc(env(safe-area-inset-top, 0px) + 0.5rem)
+    calc(env(safe-area-inset-top, 0px) + 4.25rem)
     max(0.75rem, env(safe-area-inset-right, 0px))
     calc(env(safe-area-inset-bottom, 0px) + 0.75rem)
     max(0.75rem, env(safe-area-inset-left, 0px));
@@ -2599,7 +2601,8 @@ body.review-modal-open .specialist-live-chrome {
 .profile-gallery-modal__main {
   position: relative;
   z-index: 2;
-  flex: 1;
+  flex: 0 0 auto;
+  width: 100%;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -2609,9 +2612,23 @@ body.review-modal-open .specialist-live-chrome {
 }
 
 .profile-gallery-modal__stage {
+  --gallery-max-h: calc(
+    100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) -
+      10.5rem
+  );
+  --gallery-max-h: calc(
+    100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) -
+      10.5rem
+  );
   position: relative;
-  width: min(100%, 56rem);
-  height: min(62vh, 100%);
+  width: min(
+    100%,
+    56rem,
+    calc(var(--gallery-max-h) * var(--gallery-aspect, 1))
+  );
+  height: auto;
+  max-height: var(--gallery-max-h);
+  aspect-ratio: var(--gallery-aspect, 1);
   margin: 0 auto;
   pointer-events: auto;
   cursor: default;
@@ -2851,7 +2868,7 @@ body.review-modal-open .specialist-live-chrome {
   position: relative;
   z-index: 2;
   flex-shrink: 0;
-  padding-top: 0.75rem;
+  padding-top: 0;
   pointer-events: none;
   opacity: 0;
   transform: translateY(6px);
@@ -2860,10 +2877,11 @@ body.review-modal-open .specialist-live-chrome {
     transform 0.28s var(--gallery-ease);
 }
 
-.profile-gallery-modal--visible .profile-gallery-modal__footer {
+.profile-gallery-modal--visible.profile-gallery-modal--sized
+  .profile-gallery-modal__footer {
   opacity: 1;
   transform: translateY(0);
-  transition-delay: 0.12s;
+  transition-delay: 0.04s;
 }
 
 .profile-gallery-modal--exit .profile-gallery-modal__footer {
@@ -2877,12 +2895,16 @@ body.review-modal-open .specialist-live-chrome {
   display: flex;
   gap: 0.5rem;
   overflow-x: auto;
-  padding: 0.25rem 0.125rem 0.125rem;
-  pointer-events: auto;
+  padding: 0.15rem 0.125rem 0.1rem;
+  pointer-events: none;
   cursor: default;
   -webkit-overflow-scrolling: touch;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+}
+
+.profile-gallery-modal--sized .profile-gallery-modal__thumbs {
+  pointer-events: auto;
 }
 
 .profile-gallery-modal__thumbs::-webkit-scrollbar {

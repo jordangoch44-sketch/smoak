@@ -22,6 +22,16 @@ export interface AuroraLightProps {
    * so the phone does not redraw the blur every frame.
    */
   still?: boolean;
+  /**
+   * Which frozen shape to hold when `still` is set (0–7). Stacked ribbons
+   * pass different phases so they do not crest together.
+   */
+  phase?: number;
+  /**
+   * Draw the stroke without the SVG blur. The opening screen blurs a small
+   * bitmap in CSS instead, so the phone can slide that bitmap on the GPU.
+   */
+  unfiltered?: boolean;
 }
 
 /**
@@ -59,11 +69,16 @@ export function AuroraLight({
   duration = "12s",
   begin,
   still = false,
+  phase = 0,
+  unfiltered = false,
 }: AuroraLightProps) {
   const id = useId().replace(/:/g, "");
   const gradientId = `aurora-light-grad-${id}`;
   const blurId = `aurora-light-blur-${id}`;
   const [reduceMotion, setReduceMotion] = useState(false);
+  const phaseCount = RIBBON_PHASES.length - 1;
+  const phaseIndex =
+    ((Math.floor(phase) % phaseCount) + phaseCount) % phaseCount;
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -109,15 +124,17 @@ export function AuroraLight({
               </>
             )}
           </linearGradient>
-          <filter id={blurId} x="-50%" y="-140%" width="200%" height="380%">
-            <feGaussianBlur stdDeviation="34" />
-          </filter>
+          {unfiltered ? null : (
+            <filter id={blurId} x="-50%" y="-140%" width="200%" height="380%">
+              <feGaussianBlur stdDeviation="34" />
+            </filter>
+          )}
         </defs>
         <path
           className="aurora-light__ribbon"
-          d={RIBBON_PHASES[0]}
+          d={RIBBON_PHASES[phaseIndex]}
           stroke={`url(#${gradientId})`}
-          filter={`url(#${blurId})`}
+          filter={unfiltered ? undefined : `url(#${blurId})`}
         >
           {reduceMotion || still ? null : (
             <animate

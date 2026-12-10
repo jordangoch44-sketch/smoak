@@ -188,92 +188,94 @@ function TrafficDeepPanel({
           </div>
         </div>
 
-        {chartSegments.length === 0 ? (
-          <p className="admin-empty">
-            No attributed sources yet. Direct visits and links without UTMs
-            show as Direct once traffic starts flowing.
-          </p>
-        ) : (
-          <AdminDonutChart
-            title="Top sources"
-            segments={chartSegments}
-            centerLabel="Views"
-          />
-        )}
+        <div className="admin-traffic-deep__grid">
+          {chartSegments.length === 0 ? (
+            <p className="admin-empty admin-traffic-deep__section">
+              No attributed sources yet. Direct visits and links without UTMs
+              show as Direct once traffic starts flowing.
+            </p>
+          ) : (
+            <AdminDonutChart
+              title="Top sources"
+              segments={chartSegments}
+              centerLabel="Views"
+            />
+          )}
 
-        {traffic.topSources.length > 0 ? (
+          {traffic.topSources.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">All sources</h4>
+              <ul className="admin-traffic-deep__bars">
+                {traffic.topSources.map((row) => (
+                  <li key={row.source} className="admin-traffic-deep__bar-row">
+                    <div className="admin-traffic-deep__bar-meta">
+                      <span className="admin-traffic-deep__bar-label">
+                        {row.source}
+                      </span>
+                      <span className="admin-traffic-deep__bar-value">
+                        {row.views.toLocaleString()} · {row.sharePercent}%
+                      </span>
+                    </div>
+                    <div
+                      className="admin-traffic-deep__bar-track"
+                      aria-hidden
+                    >
+                      <span
+                        className="admin-traffic-deep__bar-fill"
+                        style={{ width: `${Math.min(100, row.sharePercent)}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="admin-traffic-deep__section">
-            <h4 className="admin-traffic-deep__section-title">All sources</h4>
-            <ul className="admin-traffic-deep__bars">
-              {traffic.topSources.map((row) => (
-                <li key={row.source} className="admin-traffic-deep__bar-row">
-                  <div className="admin-traffic-deep__bar-meta">
-                    <span className="admin-traffic-deep__bar-label">
-                      {row.source}
-                    </span>
-                    <span className="admin-traffic-deep__bar-value">
-                      {row.views.toLocaleString()} · {row.sharePercent}%
-                    </span>
-                  </div>
-                  <div
-                    className="admin-traffic-deep__bar-track"
-                    aria-hidden
-                  >
-                    <span
-                      className="admin-traffic-deep__bar-fill"
-                      style={{ width: `${Math.min(100, row.sharePercent)}%` }}
-                    />
-                  </div>
-                </li>
-              ))}
+            <h4 className="admin-traffic-deep__section-title">Devices</h4>
+            <ul className="admin-traffic-deep__devices">
+              {(
+                [
+                  ["Mobile", traffic.devices.mobile],
+                  ["Desktop", traffic.devices.desktop],
+                  ["Unknown", traffic.devices.unknown],
+                ] as const
+              )
+                .filter(([, count]) => count > 0)
+                .map(([label, count]) => (
+                  <li key={label} className="admin-traffic-deep__device">
+                    <span>{label}</span>
+                    <strong>
+                      {count.toLocaleString()} ·{" "}
+                      {Math.round((count / deviceTotal) * 100)}%
+                    </strong>
+                  </li>
+                ))}
+              {traffic.devices.mobile +
+                traffic.devices.desktop +
+                traffic.devices.unknown ===
+              0 ? (
+                <li className="admin-empty">No device data yet.</li>
+              ) : null}
             </ul>
           </div>
-        ) : null}
 
-        <div className="admin-traffic-deep__section">
-          <h4 className="admin-traffic-deep__section-title">Devices</h4>
-          <ul className="admin-traffic-deep__devices">
-            {(
-              [
-                ["Mobile", traffic.devices.mobile],
-                ["Desktop", traffic.devices.desktop],
-                ["Unknown", traffic.devices.unknown],
-              ] as const
-            )
-              .filter(([, count]) => count > 0)
-              .map(([label, count]) => (
-                <li key={label} className="admin-traffic-deep__device">
-                  <span>{label}</span>
-                  <strong>
-                    {count.toLocaleString()} ·{" "}
-                    {Math.round((count / deviceTotal) * 100)}%
-                  </strong>
-                </li>
-              ))}
-            {traffic.devices.mobile +
-              traffic.devices.desktop +
-              traffic.devices.unknown ===
-            0 ? (
-              <li className="admin-empty">No device data yet.</li>
-            ) : null}
-          </ul>
+          {traffic.topPaths.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">Top pages</h4>
+              <ul className="admin-traffic-deep__paths">
+                {traffic.topPaths.map((row) => (
+                  <li key={row.path} className="admin-traffic-deep__path">
+                    <code className="admin-traffic-deep__path-code">
+                      {row.path}
+                    </code>
+                    <span>{row.views.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
-
-        {traffic.topPaths.length > 0 ? (
-          <div className="admin-traffic-deep__section">
-            <h4 className="admin-traffic-deep__section-title">Top pages</h4>
-            <ul className="admin-traffic-deep__paths">
-              {traffic.topPaths.map((row) => (
-                <li key={row.path} className="admin-traffic-deep__path">
-                  <code className="admin-traffic-deep__path-code">
-                    {row.path}
-                  </code>
-                  <span>{row.views.toLocaleString()}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
 
         <p className="admin-traffic-popover__note">
           Sources come from UTM tags and external referrers (Google, Instagram,

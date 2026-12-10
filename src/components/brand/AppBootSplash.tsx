@@ -26,9 +26,13 @@ import { AppBootSplashController } from "./AppBootSplashController";
 /**
  * First paint of a cold start in the iPhone app. A blocking head script
  * adds `html.native-app` before the body, so this cover is up before
- * Marketplace. The ribbons flow in first. The S is then drawn on top of
+ * Marketplace. The ribbons slide in first. The S is then drawn on top of
  * them, and the star lands at the end of that draw. The website never
  * shows it.
+ *
+ * Each ribbon is one frozen shape, blurred once at half resolution. A
+ * transform moves that bitmap. Morphing the path would redraw the blur
+ * every frame and stutter the S on the phone.
  */
 export function AppBootSplash() {
   const [phase, setPhase] = useState<"hold" | "zoom" | "done">("hold");
@@ -44,15 +48,42 @@ export function AppBootSplash() {
       aria-busy={phase === "hold"}
     >
       <div className="app-boot-splash__field" aria-hidden="true">
-        <AuroraLight className="app-boot-splash__wave app-boot-splash__wave--high" />
-        <AuroraLight
-          className="app-boot-splash__wave app-boot-splash__wave--mid"
-          begin="-4s"
-        />
-        <AuroraLight
-          className="app-boot-splash__wave app-boot-splash__wave--low"
-          begin="-8s"
-        />
+        <div className="app-boot-splash__wave app-boot-splash__wave--high">
+          <div className="app-boot-splash__wave-motion">
+            <div className="app-boot-splash__wave-blur">
+              <AuroraLight
+                still
+                unfiltered
+                phase={0}
+                className="app-boot-splash__ribbon"
+              />
+            </div>
+          </div>
+        </div>
+        <div className="app-boot-splash__wave app-boot-splash__wave--mid">
+          <div className="app-boot-splash__wave-motion">
+            <div className="app-boot-splash__wave-blur">
+              <AuroraLight
+                still
+                unfiltered
+                phase={3}
+                className="app-boot-splash__ribbon"
+              />
+            </div>
+          </div>
+        </div>
+        <div className="app-boot-splash__wave app-boot-splash__wave--low">
+          <div className="app-boot-splash__wave-motion">
+            <div className="app-boot-splash__wave-blur">
+              <AuroraLight
+                still
+                unfiltered
+                phase={6}
+                className="app-boot-splash__ribbon"
+              />
+            </div>
+          </div>
+        </div>
       </div>
       <div className="app-boot-splash__mark smoac-loader smoac-loader--boot">
         <svg

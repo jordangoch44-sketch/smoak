@@ -24,6 +24,7 @@ import {
 } from "@/types/specialist-service-area";
 import { purgeSpecialistFromMarketplace } from "@/lib/admin-specialist-purge-client";
 import { AdminChangePlanModal } from "@/components/admin/specialists/AdminChangePlanModal";
+import { AdminSpecialistListAnalytics } from "@/components/admin/specialists/AdminSpecialistListAnalytics";
 import { parseMembershipPlan, formatProTrialBadgeLabel } from "@/lib/specialist-premium";
 
 interface AdminSpecialistsPanelProps {
@@ -435,20 +436,10 @@ export function AdminSpecialistsPanel({
     return countSpecialistsByTierCategory(specialists, billingById);
   }, [specialists, billingById]);
 
-  const filteredSpecialists = useMemo(() => {
-    const byTier =
-      showTierBilling && billingById
-        ? filterSpecialistsByTierCategory(
-            specialists,
-            billingById,
-            activeCategory
-          )
-        : specialists;
-
+  const searchedSpecialists = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return byTier;
-
-    return byTier.filter((row) => {
+    if (!query) return specialists;
+    return specialists.filter((row) => {
       const name = row.name.toLowerCase();
       const email = row.email.toLowerCase();
       const profession = row.profession.toLowerCase();
@@ -458,12 +449,20 @@ export function AdminSpecialistsPanel({
         profession.includes(query)
       );
     });
+  }, [specialists, search]);
+
+  const filteredSpecialists = useMemo(() => {
+    if (!showTierBilling || !billingById) return searchedSpecialists;
+    return filterSpecialistsByTierCategory(
+      searchedSpecialists,
+      billingById,
+      activeCategory
+    );
   }, [
-    specialists,
+    searchedSpecialists,
     billingById,
     showTierBilling,
     activeCategory,
-    search,
   ]);
 
   const activeMeta = SPECIALIST_TIER_CATEGORIES.find(
@@ -486,6 +485,19 @@ export function AdminSpecialistsPanel({
           : "Manage visibility and profile basics."
       }
     >
+      <div className="admin-specialists-search">
+        <input
+          className="admin-field"
+          type="search"
+          placeholder="Search specialists by name…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search specialists by name"
+        />
+      </div>
+
+      <AdminSpecialistListAnalytics specialists={searchedSpecialists} />
+
       {showTierBilling && tierCounts ? (
         <>
           <p className="admin-status-note">
@@ -507,17 +519,6 @@ export function AdminSpecialistsPanel({
           </p>
         </>
       ) : null}
-
-      <div className="admin-specialists-search">
-        <input
-          className="admin-field"
-          type="search"
-          placeholder="Search specialists by name…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search specialists by name"
-        />
-      </div>
 
       {filteredSpecialists.length === 0 ? (
         <p className="admin-empty">

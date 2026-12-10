@@ -63,11 +63,14 @@ function otherRouteReady(): boolean {
 }
 
 /**
- * Lets the ribbons flow in, then draws the S (and its star) twice.
+ * Lets the ribbons slide in, then draws the S (and its star) twice.
  * Stays longer if Marketplace or another cold-start route is still loading.
  * Then zooms off.
  * The splash node stays under React — removing it directly makes Safari
  * throw NotFoundError on the next insertBefore / removeChild.
+ *
+ * Readiness is checked on a timer, not every animation frame. A layout
+ * read on each frame forces WebKit to repaint the ribbons and the S.
  */
 export function AppBootSplashController({
   onDraw,
@@ -95,8 +98,8 @@ export function AppBootSplashController({
     }
 
     let finished = false;
-    let drawn = false;
-    let frame = 0;
+    let drawTimer = 0;
+    let pollTimer = 0;
     let zoomTimer = 0;
     const started = bootStartedAt();
     const reduceMotion = window.matchMedia(
@@ -114,28 +117,32 @@ export function AppBootSplashController({
       zoomTimer = window.setTimeout(() => onDoneRef.current(), ZOOM_MS);
     };
 
-    const tick = () => {
+    const elapsed = () => performance.now() - started;
+
+    drawTimer = window.setTimeout(
+      () => {
+        if (!finished) onDrawRef.current();
+      },
+      Math.max(0, introMs - elapsed())
+    );
+
+    const poll = () => {
       if (finished) return;
-      const elapsed = performance.now() - started;
-      if (!drawn && elapsed >= introMs) {
-        drawn = true;
-        onDrawRef.current();
-      }
+      const now = elapsed();
       const onHome = window.location.pathname === "/";
       const contentReady = onHome ? marketplaceReady() : otherRouteReady();
-      if (
-        elapsed >= MAX_VISIBLE_MS ||
-        (elapsed >= minVisibleMs && contentReady)
-      ) {
+      if (now >= MAX_VISIBLE_MS || (now >= minVisibleMs && contentReady)) {
         finish();
         return;
       }
-      frame = window.requestAnimationFrame(tick);
+      pollTimer = window.setTimeout(poll, 250);
     };
 
-    frame = window.requestAnimationFrame(tick);
+    pollTimer = window.setTimeout(poll, Math.max(0, minVisibleMs - elapsed()));
+
     return () => {
-      window.cancelAnimationFrame(frame);
+      window.clearTimeout(drawTimer);
+      window.clearTimeout(pollTimer);
       window.clearTimeout(zoomTimer);
     };
   }, []);

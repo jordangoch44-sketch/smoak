@@ -370,6 +370,7 @@ html.native-app #app-boot-splash .app-boot-splash__wave {
       rgba(0, 0, 0, 0.45) 94%,
       transparent 100%
     );
+  -webkit-mask-composite: source-in;
   mask-image:
     linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%),
     linear-gradient(
@@ -381,23 +382,62 @@ html.native-app #app-boot-splash .app-boot-splash__wave {
       rgba(0, 0, 0, 0.45) 94%,
       transparent 100%
     );
+  mask-composite: intersect;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
-  height: 24rem;
+/* The motion box is half the on-screen ribbon. scale(2) in the keyframes
+   enlarges that bitmap on the GPU. The blur lives on the child, so WebKit
+   does not redraw it while the box moves. */
+html.native-app #app-boot-splash .app-boot-splash__wave-motion {
+  position: absolute;
+  left: 25%;
+  top: 50%;
+  width: 50%;
+  height: 12rem;
   opacity: 0;
+  transform-origin: center center;
   will-change: transform;
   animation:
     app-boot-wave-enter 1.05s cubic-bezier(0.16, 0.84, 0.32, 1) forwards,
     app-boot-wave-drift 16s ease-in-out 1.05s infinite alternate;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__wave--mid .aurora-light__svg {
+html.native-app #app-boot-splash .app-boot-splash__wave--mid .app-boot-splash__wave-motion {
   animation-delay: 0.16s, 1.21s;
 }
 
-html.native-app #app-boot-splash .app-boot-splash__wave--low .aurora-light__svg {
+html.native-app #app-boot-splash .app-boot-splash__wave--low .app-boot-splash__wave-motion {
   animation-delay: 0.3s, 1.35s;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave-blur {
+  position: absolute;
+  inset: -18%;
+  filter: blur(22px);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__ribbon {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  opacity: 1;
+  mix-blend-mode: normal;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__ribbon .aurora-light__svg {
+  position: absolute;
+  inset: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  overflow: hidden;
+  transform: none;
+  animation: none;
+  will-change: auto;
 }
 
 html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__ribbon {
@@ -425,6 +465,16 @@ html.native-app #app-boot-splash .app-boot-splash__mark {
   z-index: 2;
   isolation: isolate;
   opacity: 0;
+  transform: translateZ(0);
+}
+
+/* Glow filters repaint with the dash offset. On the phone that stutter
+   reads as a choppy S. The stroke is already white on black. */
+html.native-app #app-boot-splash .smoac-loader__svg,
+html.native-app #app-boot-splash .smoac-loader__draw,
+html.native-app #app-boot-splash .smoac-loader__streak,
+html.native-app #app-boot-splash .smoac-loader__star {
+  filter: none;
 }
 
 /* No faint S while the ribbons are still arriving. */
@@ -471,7 +521,7 @@ html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--lower {
 }
 
 html.native-app #app-boot-splash.is-drawn .smoac-loader__star {
-  animation: smoac-loader-star 1.7s linear infinite;
+  animation: app-boot-loader-star 1.7s linear infinite;
 }
 
 html.native-app #app-boot-splash .smoac-loader--boot {
@@ -522,20 +572,44 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
 @keyframes app-boot-wave-enter {
   from {
     opacity: 0;
-    transform: translate3d(-34%, -42%, 0);
+    transform: translate3d(-68%, -34%, 0) scale(2);
   }
   to {
     opacity: 1;
-    transform: translate3d(-7%, -50%, 0);
+    transform: translate3d(-14%, -50%, 0) scale(2);
   }
 }
 
 @keyframes app-boot-wave-drift {
   from {
-    transform: translate3d(-7%, -50%, 0);
+    transform: translate3d(-14%, -50%, 0) scale(2);
   }
   to {
-    transform: translate3d(8%, -44%, 0);
+    transform: translate3d(16%, -38%, 0) scale(2);
+  }
+}
+
+@keyframes app-boot-loader-star {
+  0%,
+  64% {
+    opacity: 0;
+    transform: scale(0.62);
+  }
+  74% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  80% {
+    opacity: 0.92;
+    transform: scale(0.98);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
   }
 }
 
@@ -550,12 +624,18 @@ html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
   }
 }
 
+/* The hero ribbon morphs a live blur. Hide it while the cover is up so it
+   does not steal the phone's GPU from the opening S. */
+html.native-app:has(#app-boot-splash) .home-hero__aurora-light {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__svg {
+  html.native-app #app-boot-splash .app-boot-splash__wave-motion {
     animation: none;
     will-change: auto;
     opacity: 1;
-    transform: translateY(-50%);
+    transform: translateY(-50%) scale(2);
   }
 
   html.native-app #app-boot-splash .app-boot-splash__mark {

@@ -6,6 +6,8 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
@@ -58,6 +60,18 @@ const OPEN_DISMISS_GRACE_MS = 450;
 const PROTECTED_SELECTOR = "[data-gallery-protected]";
 const CLOSE_SELECTOR = "[data-gallery-close]";
 
+function readMediaAspect(
+  node: HTMLImageElement | HTMLVideoElement | null
+): number | null {
+  if (!node) return null;
+  const width =
+    node instanceof HTMLVideoElement ? node.videoWidth : node.naturalWidth;
+  const height =
+    node instanceof HTMLVideoElement ? node.videoHeight : node.naturalHeight;
+  if (width > 0 && height > 0) return width / height;
+  return null;
+}
+
 interface ProfileGalleryModalProps {
   open: boolean;
   media: ProfileGalleryMedia[];
@@ -82,6 +96,7 @@ export function ProfileGalleryModal({
   const [visible, setVisible] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
+  const [mediaAspect, setMediaAspect] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const thumbsRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -212,6 +227,7 @@ export function ProfileGalleryModal({
         setIsClosing(false);
         setVisible(false);
         setMediaReady(false);
+        setMediaAspect(null);
         setMounted(false);
         document.body.classList.remove("gallery-modal-open");
       });
@@ -223,6 +239,7 @@ export function ProfileGalleryModal({
       setMounted(true);
       setIsClosing(false);
       setMediaReady(false);
+      setMediaAspect(null);
       setVideoMuted(true);
       setVideoTime(0);
       setVideoDuration(0);
@@ -297,11 +314,16 @@ export function ProfileGalleryModal({
     const frame = document.querySelector(".profile-gallery-modal__frame--active");
     const img = frame?.querySelector("img");
     const video = frame?.querySelector("video");
-    if (
-      (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) ||
-      (video instanceof HTMLVideoElement &&
-        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
-    ) {
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+      const aspect = readMediaAspect(img);
+      if (aspect) setMediaAspect(aspect);
+      setMediaReady(true);
+      return;
+    }
+    if (!(video instanceof HTMLVideoElement)) return;
+    const aspect = readMediaAspect(video);
+    if (aspect) setMediaAspect(aspect);
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       setMediaReady(true);
     }
   }, [visible, mediaReady, index]);
@@ -361,6 +383,20 @@ export function ProfileGalleryModal({
     setMediaReady(true);
   }, []);
 
+  const handleImageReady = useCallback(
+    (event: SyntheticEvent<HTMLImageElement>) => {
+      const aspect = readMediaAspect(event.currentTarget);
+      if (aspect) setMediaAspect(aspect);
+      setMediaReady(true);
+    },
+    []
+  );
+
+  const handleImageError = useCallback(() => {
+    setMediaAspect((current) => current ?? 1);
+    setMediaReady(true);
+  }, []);
+
   if (!mounted || typeof document === "undefined") return null;
 
   const empty = count === 0;
@@ -372,7 +408,8 @@ export function ProfileGalleryModal({
         "profile-gallery-modal",
         visible && !isClosing && "profile-gallery-modal--visible",
         isClosing && "profile-gallery-modal--exit",
-        (mediaReady || empty) && "profile-gallery-modal--media-ready"
+        (mediaReady || empty) && "profile-gallery-modal--media-ready",
+        mediaAspect != null && "profile-gallery-modal--sized"
       )}
       role="dialog"
       aria-modal="true"
@@ -417,7 +454,17 @@ export function ProfileGalleryModal({
               onTouchStart={onTouchStart}
               onTouchEnd={onTouchEnd}
             >
-              <div className="profile-gallery-modal__stage" data-gallery-protected>
+              <div
+                className="profile-gallery-modal__stage"
+                data-gallery-protected
+                style={
+                  mediaAspect
+                    ? ({
+                        "--gallery-aspect": String(mediaAspect),
+                      } as CSSProperties)
+                    : undefined
+                }
+              >
                 {mediaReady ? null : <ProfileMediaShimmer />}
                 {media.map((item, slideIndex) => (
                   <div
@@ -440,10 +487,10 @@ export function ProfileGalleryModal({
                         loading={slideIndex === index ? "eager" : "lazy"}
                         draggable={false}
                         onLoad={
-                          slideIndex === index ? handleMediaReady : undefined
+                          slideIndex === index ? handleImageReady : undefined
                         }
                         onError={
-                          slideIndex === index ? handleMediaReady : undefined
+                          slideIndex === index ? handleImageError : undefined
                         }
                       />
                     ) : slideIndex === index ? (
@@ -459,11 +506,17 @@ export function ProfileGalleryModal({
                           preload="auto"
                           disablePictureInPicture
                           controlsList="nodownload nofullscreen noremoteplayback noplaybackrate"
+                          onLoadedMetadata={(event) => {
+                            const aspect = readMediaAspect(event.currentTarget);
+                            if (aspect) setMediaAspect(aspect);
+                          }}
                           onLoadedData={() => {
                             const video = videoRef.current;
                             if (video && Number.isFinite(video.duration)) {
                               setVideoDuration(video.duration);
                             }
+                            const aspect = readMediaAspect(video);
+                            if (aspect) setMediaAspect(aspect);
                             handleMediaReady();
                             void handlePlayVideo();
                           }}

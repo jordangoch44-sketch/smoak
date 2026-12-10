@@ -707,6 +707,11 @@
   max-height: min(90vh, 42rem);
 }
 
+.admin-traffic-deep__grid {
+  display: flex;
+  flex-direction: column;
+}
+
 .admin-traffic-deep__stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -869,6 +874,122 @@
   font-size: 0.75rem;
   line-height: 1.45;
   color: rgba(255, 255, 255, 0.5);
+}
+
+/* Desktop: same sections, spread across a wide analytics window. */
+@media (min-width: 960px) {
+  .admin-traffic-popover:has(.admin-traffic-popover__panel--deep) {
+    padding: 2rem;
+  }
+
+  .admin-traffic-popover__panel--deep {
+    width: min(100%, 80rem);
+    max-height: min(90vh, 56rem);
+    padding: 1.65rem 1.9rem 1.45rem;
+    border-radius: 1.25rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-popover__header {
+    margin-bottom: 1.15rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-popover__title {
+    font-size: 1.5rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__stats {
+    gap: 0.85rem;
+    margin-bottom: 1.15rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__stat {
+    gap: 0.35rem;
+    padding: 1rem 1.15rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__stat-label {
+    font-size: 0.6875rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__stat-value {
+    font-size: 1.85rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__stat-detail {
+    font-size: 0.8125rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: stretch;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__grid > .admin-traffic-deep__section {
+    margin-top: 0;
+    padding: 1.05rem 1.15rem 1.15rem;
+    border-radius: 0.875rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .admin-traffic-popover__panel--deep .admin-chart--donut {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr);
+    column-gap: 1.35rem;
+    align-items: center;
+    margin: 0;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-chart__title {
+    grid-column: 1 / -1;
+    margin-bottom: 0.85rem;
+    font-size: 0.8125rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-chart__donut-wrap {
+    width: 12rem;
+    height: 12rem;
+    margin: 0;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-chart__donut-center-value {
+    font-size: 1.4rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-chart__legend-item {
+    font-size: 0.875rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__section-title {
+    font-size: 0.8125rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__bars {
+    gap: 0.7rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__bar-meta,
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__device,
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__path {
+    font-size: 0.9375rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__bar-track {
+    height: 0.5rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-deep__path-code {
+    font-size: 0.875rem;
+  }
+
+  .admin-traffic-popover__panel--deep .admin-traffic-popover__note {
+    margin-top: 1rem;
+    font-size: 0.8125rem;
+    max-width: 52rem;
+  }
 }
 
 .admin-exec-snapshot__card--earn {
@@ -3156,6 +3277,43 @@
 
 .admin-specialists-search {
   margin: 0 0 0.85rem;
+}
+
+.admin-specialist-analytics {
+  margin: 0 0 1.35rem;
+}
+
+.admin-specialist-analytics__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+  margin-bottom: 0.75rem;
+}
+
+.admin-specialist-analytics__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.admin-specialist-analytics__note {
+  margin: 0.3rem 0 0;
+  max-width: 36rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.admin-table--specialist-analytics {
+  min-width: 40rem;
+}
+
+.admin-table--specialist-analytics th:not(:first-child),
+.admin-table--specialist-analytics td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-specialists-by-tier {
