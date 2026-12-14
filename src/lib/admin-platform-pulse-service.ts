@@ -3,6 +3,12 @@ import {
   SPECIALIST_AD_ADDON_CATALOG,
   SPECIALIST_TIER_CATALOG,
 } from "@/data/admin-specialist-billing-catalog";
+import {
+  activityRangeStartIso,
+  buildAdminActivityCalendar,
+  type AdminActivityClick,
+  type AdminActivityVisit,
+} from "@/lib/admin-activity-calendar";
 import type {
   AdminEngagementWeek,
   AdminLiveEarnings,
@@ -271,14 +277,18 @@ export function friendlyTrafficSource(raw: string): string {
 async function fetchTrafficWeek(
   supabase: SupabaseClient,
   now: number
-): Promise<AdminTrafficWeek | null> {
-  const twoWeeksAgoIso = new Date(now - 2 * WEEK_MS).toISOString();
+): Promise<{
+  week: AdminTrafficWeek;
+  visits: AdminActivityVisit[];
+} | null> {
+  const rangeStartIso = activityRangeStartIso(new Date(now));
   const { data, error } = await supabase
     .from("site_visits")
     .select(
       "occurred_at, visitor_key, utm_source, referrer_host, path, device, is_new_visitor"
     )
-    .gte("occurred_at", twoWeeksAgoIso)
+    .gte("occurred_at", rangeStartIso)
+    .order("occurred_at", { ascending: false })
     .limit(20000);
 
   if (error) {
@@ -288,11 +298,13 @@ async function fetchTrafficWeek(
   }
 
   const weekAgo = now - WEEK_MS;
+  const prevWeekStart = now - 2 * WEEK_MS;
   let views = 0;
   let prevViews = 0;
   let newVisitors = 0;
   const visitors = new Set<string>();
   const prevVisitors = new Set<string>();
+  const visits: AdminActivityVisit[] = [];
   const sourceViews = new Map<string, number>();
   const pathViews = new Map<string, number>();
   const devices: AdminTrafficDeviceSplit = {
@@ -302,7 +314,18 @@ async function fetchTrafficWeek(
   };
 
   for (const visit of data ?? []) {
-    const at = new Date(visit.occurred_at as string).getTime();
+    const occurredAt = visit.occurred_at as string;
+    visits.push({
+      occurredAt,
+      visitorKey: String(visit.visitor_key ?? ""),
+      source: sourceLabel(
+        visit as { utm_source: string | null; referrer_host: string | null }
+      ),
+      path: String(visit.path ?? "/").slice(0, 80) || "/",
+      device: visit.device == null ? null : String(visit.device),
+      isNewVisitor: Boolean(visit.is_new_visitor),
+    });
+    const at = new Date(occurredAt).getTime();
     if (at >= weekAgo) {
       views += 1;
       visitors.add(visit.visitor_key as string);
@@ -320,7 +343,7 @@ async function fetchTrafficWeek(
       if (device === "mobile") devices.mobile += 1;
       else if (device === "desktop") devices.desktop += 1;
       else devices.unknown += 1;
-    } else {
+    } else if (at >= prevWeekStart) {
       prevViews += 1;
       prevVisitors.add(visit.visitor_key as string);
     }
@@ -342,23 +365,26 @@ async function fetchTrafficWeek(
     .slice(0, 8);
 
   return {
-    views,
-    uniqueVisitors: visitors.size,
-    prevViews,
-    prevUniqueVisitors: prevVisitors.size,
-    viewsPercentChange: percentChange(views, prevViews),
-    uniqueVisitorsPercentChange: percentChange(
-      visitors.size,
-      prevVisitors.size
-    ),
-    newVisitors,
-    topSources,
-    topPaths,
-    devices,
+    week: {
+      views,
+      uniqueVisitors: visitors.size,
+      prevViews,
+      prevUniqueVisitors: prevVisitors.size,
+      viewsPercentChange: percentChange(views, prevViews),
+      uniqueVisitorsPercentChange: percentChange(
+        visitors.size,
+        prevVisitors.size
+      ),
+      newVisitors,
+      topSources,
+      topPaths,
+      devices,
+    },
+    visits,
   };
 }
 
-function surfaceLabel(raw: string | null): string {
+export function surfaceLabel(raw: string | null): string {
   const key = (raw ?? "unknown").trim() || "unknown";
   const labels: Record<string, string> = {
     explore: "Explore",
@@ -382,12 +408,16 @@ function surfaceLabel(raw: string | null): string {
 async function fetchEngagementWeek(
   supabase: SupabaseClient,
   now: number
-): Promise<AdminEngagementWeek | null> {
-  const twoWeeksAgoIso = new Date(now - 2 * WEEK_MS).toISOString();
+): Promise<{
+  week: AdminEngagementWeek;
+  clicks: AdminActivityClick[];
+} | null> {
+  const rangeStartIso = activityRangeStartIso(new Date(now));
   const { data, error } = await supabase
     .from("specialist_engagement_events")
     .select("occurred_at, event_type, surface")
-    .gte("occurred_at", twoWeeksAgoIso)
+    .gte("occurred_at", rangeStartIso)
+    .order("occurred_at", { ascending: false })
     .limit(30000);
 
   if (error) {
@@ -396,23 +426,35 @@ async function fetchEngagementWeek(
   }
 
   const weekAgo = now - WEEK_MS;
+  const prevWeekStart = now - 2 * WEEK_MS;
   let searchAppearances = 0;
   let prevSearchAppearances = 0;
   let contactClicks = 0;
   let bookingClicks = 0;
   const surfaceCounts = new Map<string, number>();
+  const clicks: AdminActivityClick[] = [];
 
   for (const row of data ?? []) {
-    const at = new Date(row.occurred_at as string).getTime();
+    const occurredAt = row.occurred_at as string;
+    const at = new Date(occurredAt).getTime();
     const type = String(row.event_type ?? "");
     const inCurrentWeek = at >= weekAgo;
+    const inPreviousWeek = at >= prevWeekStart && at < weekAgo;
+
+    if (type === "contact_click" || type === "booking_click") {
+      clicks.push({
+        occurredAt,
+        kind: type === "booking_click" ? "booking" : "contact",
+        surface: surfaceLabel(row.surface as string | null),
+      });
+    }
 
     if (type === "search_appearance") {
       if (inCurrentWeek) {
         searchAppearances += 1;
         const label = surfaceLabel(row.surface as string | null);
         surfaceCounts.set(label, (surfaceCounts.get(label) ?? 0) + 1);
-      } else {
+      } else if (inPreviousWeek) {
         prevSearchAppearances += 1;
       }
     } else if (inCurrentWeek && type === "contact_click") {
@@ -428,15 +470,18 @@ async function fetchEngagementWeek(
     .slice(0, 3);
 
   return {
-    searchAppearances,
-    contactClicks,
-    bookingClicks,
-    prevSearchAppearances,
-    searchAppearancesPercentChange: percentChange(
+    week: {
       searchAppearances,
-      prevSearchAppearances
-    ),
-    topSurfaces,
+      contactClicks,
+      bookingClicks,
+      prevSearchAppearances,
+      searchAppearancesPercentChange: percentChange(
+        searchAppearances,
+        prevSearchAppearances
+      ),
+      topSurfaces,
+    },
+    clicks,
   };
 }
 
@@ -453,6 +498,7 @@ const UNAVAILABLE: AdminPlatformPulse = {
   clients: EMPTY_WEEKLY,
   pendingApplications: 0,
   traffic: null,
+  activity: null,
   earnings: null,
   engagement: null,
   conversionFunnel: null,
@@ -469,9 +515,9 @@ export async function buildAdminPlatformPulse(
     specialists,
     clients,
     pendingApplications,
-    traffic,
+    trafficBundle,
     earnings,
-    engagement,
+    engagementBundle,
     conversionFunnel,
   ] = await Promise.all([
     fetchWeeklySpecialistCount(supabase, weekAgoIso),
@@ -490,13 +536,23 @@ export async function buildAdminPlatformPulse(
     !specialists &&
     !clients &&
     pendingApplications == null &&
-    !traffic &&
+    !trafficBundle &&
     !earnings &&
-    !engagement &&
+    !engagementBundle &&
     !conversionFunnel
   ) {
     return UNAVAILABLE;
   }
+
+  const traffic = trafficBundle?.week ?? null;
+  const engagement = engagementBundle?.week ?? null;
+  const activity = trafficBundle
+    ? buildAdminActivityCalendar({
+        now: new Date(now),
+        visits: trafficBundle.visits,
+        clicks: engagementBundle?.clicks ?? [],
+      })
+    : null;
 
   return {
     dataSource: "live",
@@ -504,6 +560,7 @@ export async function buildAdminPlatformPulse(
     clients: clients ?? EMPTY_WEEKLY,
     pendingApplications: pendingApplications ?? 0,
     traffic,
+    activity,
     earnings,
     engagement,
     conversionFunnel,

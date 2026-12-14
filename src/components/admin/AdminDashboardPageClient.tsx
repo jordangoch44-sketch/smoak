@@ -376,6 +376,7 @@ export function AdminDashboardPageClient() {
               <AdminExecutiveRevenueSnapshot
                 refreshKey={specialistKey}
                 pulse={pulse}
+                onOpenSection={setActiveSection}
               />
             ) : null}
 

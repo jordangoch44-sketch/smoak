@@ -29,6 +29,16 @@ export interface AdminTrafficDeviceSplit {
   unknown: number;
 }
 
+export type AdminTrafficRangeDays = 7 | 30 | 90;
+
+/** Full-analytics window. Counts are Pacific calendar days, including today. */
+export interface AdminTrafficRange extends AdminTrafficWeek {
+  days: AdminTrafficRangeDays;
+  contactClicks: number;
+  bookingClicks: number;
+  topSurfaces: Array<{ surface: string; count: number }>;
+}
+
 export interface AdminTrafficWeek {
   views: number;
   uniqueVisitors: number;
@@ -54,6 +64,38 @@ export interface AdminLiveEarnings {
   source: "stripe" | "billing_table" | "none";
 }
 
+/** One Pacific calendar day on the admin overview strip. */
+export interface AdminDailyActivity {
+  /** YYYY-MM-DD in America/Los_Angeles */
+  date: string;
+  views: number;
+  /** Contact clicks plus booking clicks */
+  clicks: number;
+  uniqueVisitors: number;
+  newVisitors: number;
+  contactClicks: number;
+  bookingClicks: number;
+  /** Compared with the previous Pacific calendar day */
+  viewsPercentChange: number | null;
+  uniqueVisitorsPercentChange: number | null;
+  topSources: AdminTrafficSource[];
+  topPaths: AdminTrafficPath[];
+  devices: AdminTrafficDeviceSplit;
+  /** Where contact and booking clicks happened */
+  topSurfaces: Array<{ surface: string; count: number }>;
+}
+
+/** Pacific days ending today, plus the prior window of views for comparison. */
+export interface AdminActivityCalendar {
+  /** Oldest first. The last entry is today. */
+  days: AdminDailyActivity[];
+  views: number;
+  clicks: number;
+  uniqueVisitors: number;
+  previousViews: number;
+  viewsPercentChange: number | null;
+}
+
 /** Site-wide specialist engagement (anonymous event totals — not per specialist). */
 export interface AdminEngagementWeek {
   searchAppearances: number;
@@ -72,6 +114,11 @@ export interface AdminPlatformPulse {
   pendingApplications: number;
   /** null until the site_visits table exists / has data access */
   traffic: AdminTrafficWeek | null;
+  /**
+   * Ten calendar days of page views and contact/booking clicks.
+   * null until site_visits can be read.
+   */
+  activity: AdminActivityCalendar | null;
   /**
    * Stripe / specialist_billing settlement — not catalog flag estimates.
    * null when earnings could not be read.
