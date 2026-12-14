@@ -27,7 +27,7 @@ export function ExploreSuggestedSpecialists({
           Suggested specialists
         </h3>
         <p className="explore-suggested__lede">
-          Nearest matches by proximity and category.
+          Outside this search area.
         </p>
       </header>
 

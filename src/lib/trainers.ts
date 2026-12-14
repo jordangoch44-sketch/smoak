@@ -2,6 +2,7 @@ import type { Trainer, TrainerFilters } from "@/types";
 import { trainerMatchesProfessionCategory } from "@/lib/profession-category";
 import { trainerMatchesGenderFilter } from "@/lib/gender";
 import { trainerSessionPriceOverlapsFilter } from "@/lib/session-price";
+import { trainerOffersOnline } from "@/lib/specialist-service-area";
 
 export function trainerMatchesSpecialty(
   trainer: Trainer,
@@ -46,11 +47,8 @@ export function filterTrainers(
         return false;
       }
     }
-    if (filters.serviceType === "virtual") {
-      const mode = trainer.serviceType ?? "both";
-      if (mode !== "virtual" && mode !== "both") {
-        return false;
-      }
+    if (filters.serviceType === "virtual" && !trainerOffersOnline(trainer)) {
+      return false;
     }
     if (filters.priceMin || filters.priceMax) {
       const min = filters.priceMin ? parseInt(filters.priceMin, 10) : NaN;

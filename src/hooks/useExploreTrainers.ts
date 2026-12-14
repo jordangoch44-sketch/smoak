@@ -26,6 +26,7 @@ import {
   getActiveFilterChips,
   removeFilterFromState,
   buildDisplayQueryFromSearchFilters,
+  resolveSearchBarDisplayQuery,
   residualDisplayQueryAfterSearchFilters,
   stripLocationLabelsFromQuery,
   isSearchBarFilterKey,
@@ -69,6 +70,12 @@ import {
   getTrainerWithOverrides,
   subscribeSpecialistProfiles,
 } from "@/lib/specialist-profile-store";
+import {
+  interpretMarketplaceQuery,
+  marketplaceQueryHasTextIntent,
+  rankMarketplaceSearchHits,
+  scoreMarketplaceTrainer,
+} from "@/lib/marketplace-search";
 import { applySearchQueryToExploreState } from "@/lib/search-query-parser";
 import {
   useActiveUserCoordinates,
@@ -207,7 +214,8 @@ export function useExploreTrainers({
     priceMin: initialBaseFilters.priceMin,
     priceMax: initialBaseFilters.priceMax,
   });
-  const initialSyncedDisplay = buildDisplayQueryFromSearchFilters(
+  const initialSyncedDisplay = resolveSearchBarDisplayQuery(
+    initialKeywordQ,
     initialParsed.filters,
     initialParsed.residualQuery
   );
@@ -346,11 +354,11 @@ export function useExploreTrainers({
           city: parsed.filters.city,
           neighborhood: parsed.filters.neighborhood,
         };
-        const syncedDisplay =
-          buildDisplayQueryFromSearchFilters(
-            syncedFilters,
-            parsed.residualQuery
-          ) || nextQ;
+        const syncedDisplay = resolveSearchBarDisplayQuery(
+          nextQ,
+          syncedFilters,
+          parsed.residualQuery
+        );
 
         setDisplayQuery(syncedDisplay);
         setSearchQuery(parsed.residualQuery);
@@ -395,24 +403,19 @@ export function useExploreTrainers({
 
   const setFilters = useCallback(
     (action: SetStateAction<TrainerFilters>) => {
-      let nextFilters: TrainerFilters | null = null;
-      setFiltersState((prev) => {
-        nextFilters = typeof action === "function" ? action(prev) : action;
-        return nextFilters;
-      });
-      if (nextFilters) {
-        const residual = residualDisplayQueryAfterSearchFilters(
-          displayQuery,
-          filters
-        );
-        const nextDisplay = buildDisplayQueryFromSearchFilters(
-          nextFilters,
-          residual
-        );
-        setDisplayQuery(nextDisplay);
-        setSearchQuery(residual);
-        scheduleUrlSync(nextFilters, nextDisplay);
-      }
+      const nextFilters = typeof action === "function" ? action(filters) : action;
+      const residual = residualDisplayQueryAfterSearchFilters(
+        displayQuery,
+        filters
+      );
+      const nextDisplay = buildDisplayQueryFromSearchFilters(
+        nextFilters,
+        residual
+      );
+      setDisplayQuery(nextDisplay);
+      setSearchQuery(residual);
+      setFiltersState(nextFilters);
+      scheduleUrlSync(nextFilters, nextDisplay);
     },
     [scheduleUrlSync, displayQuery, filters]
   );
@@ -621,25 +624,30 @@ export function useExploreTrainers({
       : origin
         ? DEFAULT_EXPLORE_RADIUS_MILES
         : null;
+    const queryText = displayQuery.trim() || searchQuery.trim();
     const area = filterExploreTrainersInArea(
       catalog,
       filters,
-      searchQuery,
+      queryText,
       origin,
       { radiusMiles, nearbyExpanded }
     );
     const coords = origin ?? (hydrated ? userCoords : null);
+    const category = {
+      profession: filters.profession,
+      specialty: filters.specialty,
+    };
     return {
-      filtered: sortTrainersByProximity(area.trainers, coords, {
-        profession: filters.profession,
-        specialty: filters.specialty,
-      }),
+      filtered: queryText
+        ? rankMarketplaceSearchHits(area.trainers, queryText, coords, category)
+        : sortTrainersByProximity(area.trainers, coords, category),
       areaEmpty: area.areaEmpty,
     };
   }, [
     getCatalogTrainers,
     filters,
     searchQuery,
+    displayQuery,
     searchOrigin,
     activeSearchArea,
     nearbyExpanded,
@@ -652,9 +660,27 @@ export function useExploreTrainers({
     if (filtered.length > 0) return [];
     /* Map viewport search is intentional — empty area stays empty (no filler rail). */
     if (mapSearchArea) return [];
+    /* A real query with nobody relevant should stay empty, not look like matches. */
+    if (displayQuery.trim() && !areaEmpty) return [];
     const catalog = getCatalogTrainers();
-    return getSuggestedExploreTrainers(catalog, filters, searchOrigin);
-  }, [filtered, mapSearchArea, getCatalogTrainers, filters, searchOrigin]);
+    const suggested = getSuggestedExploreTrainers(catalog, filters, searchOrigin);
+    const queryText = displayQuery.trim();
+    if (!queryText) return suggested;
+    const intent = interpretMarketplaceQuery(queryText);
+    if (!marketplaceQueryHasTextIntent(intent)) return suggested;
+    /* Outside the radius, suggest only profiles the query actually matches. */
+    return suggested.filter(
+      (trainer) => scoreMarketplaceTrainer(trainer, intent) > 0
+    );
+  }, [
+    filtered,
+    areaEmpty,
+    displayQuery,
+    mapSearchArea,
+    getCatalogTrainers,
+    filters,
+    searchOrigin,
+  ]);
 
   const mapSearchActive = Boolean(mapSearchArea);
 
@@ -671,14 +697,14 @@ export function useExploreTrainers({
       return filterExploreTrainersInArea(
         catalog,
         candidateFilters,
-        searchQuery,
+        displayQuery.trim() || searchQuery,
         origin,
         {
           radiusMiles: area?.radiusMiles ?? (origin ? DEFAULT_EXPLORE_RADIUS_MILES : null),
         }
       ).trainers.length;
     },
-    [getCatalogTrainers, searchQuery, userCoords]
+    [getCatalogTrainers, searchQuery, displayQuery, userCoords]
   );
 
   const expandNearbyResults = useCallback(() => {
@@ -736,21 +762,22 @@ export function useExploreTrainers({
         gender: "",
         priceMin: "",
         priceMax: "",
+        serviceType: "",
       });
       /* Typed gender/price win; otherwise keep drawer / prior values.
-       * serviceType stays drawer-only until NL support is added. */
+       * Online follows this query so a new search does not keep the last one. */
       const nextFilters = {
         ...applied.filters,
         gender: applied.filters.gender || filters.gender,
         priceMin: applied.filters.priceMin || filters.priceMin,
         priceMax: applied.filters.priceMax || filters.priceMax,
-        serviceType: filters.serviceType,
+        serviceType: applied.filters.serviceType,
       };
-      const nextDisplay =
-        buildDisplayQueryFromSearchFilters(
-          nextFilters,
-          applied.residualQuery
-        ) || applied.displayQuery;
+      const nextDisplay = resolveSearchBarDisplayQuery(
+        rawQuery,
+        nextFilters,
+        applied.residualQuery
+      );
       setDisplayQuery(nextDisplay);
       setSearchQuery(applied.residualQuery);
       setFiltersState(nextFilters);
@@ -763,24 +790,19 @@ export function useExploreTrainers({
   );
 
   const clearSearch = useCallback(() => {
-    let nextFilters: TrainerFilters | null = null;
+    const nextFilters: TrainerFilters = {
+      ...filters,
+      zipCode: "",
+      city: "",
+      neighborhood: "",
+      profession: "",
+      specialty: "",
+    };
     setDisplayQuery("");
     setSearchQuery("");
-    setFiltersState((prev) => {
-      nextFilters = {
-        ...prev,
-        zipCode: "",
-        city: "",
-        neighborhood: "",
-        profession: "",
-        specialty: "",
-      };
-      return nextFilters;
-    });
-    if (nextFilters) {
-      scheduleUrlSync(nextFilters, "");
-    }
-  }, [scheduleUrlSync]);
+    setFiltersState(nextFilters);
+    scheduleUrlSync(nextFilters, "");
+  }, [filters, scheduleUrlSync]);
 
   const clearAll = useCallback(() => {
     const cleared = { ...EMPTY_TRAINER_FILTERS };
@@ -793,12 +815,8 @@ export function useExploreTrainers({
   const removeFilter = useCallback(
     (key: ActiveFilterKey) => {
       const label = getFilterChipLabel(filters, key);
-      let nextFilters: TrainerFilters | null = null;
-      setFiltersState((prev) => {
-        nextFilters = removeFilterFromState(prev, key);
-        return nextFilters;
-      });
-      if (!nextFilters) return;
+      const nextFilters = removeFilterFromState(filters, key);
+      setFiltersState(nextFilters);
 
       if (isSearchBarFilterKey(key)) {
         const nextDisplay = label

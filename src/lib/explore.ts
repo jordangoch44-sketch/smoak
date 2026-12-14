@@ -9,6 +9,15 @@ import {
   type UserGeoPoint,
 } from "@/lib/trainer-proximity-sort";
 import { trainerMatchesProfessionCategory } from "@/lib/profession-category";
+import {
+  interpretMarketplaceQuery,
+  isDirectIdentityQuery,
+  scoreMarketplaceTrainer,
+  trainerMatchesIdentity,
+  marketplaceQueryHasTextIntent,
+  trainerPassesSearchPreferences,
+} from "@/lib/marketplace-search";
+import { trainerOffersOnline } from "@/lib/specialist-service-area";
 
 /** Default search radius around ZIP / device GPS (miles). */
 export const DEFAULT_EXPLORE_RADIUS_MILES = 7;
@@ -47,61 +56,34 @@ export function countActiveFilters(filters: TrainerFilters): number {
   return count;
 }
 
-function matchesSearchQuery(trainer: Trainer, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-
-  const haystack = [
-    trainer.name,
-    trainer.specialistPersonName,
-    trainer.specialistFirstName,
-    trainer.profession,
-    trainer.title,
-    trainer.city,
-    trainer.neighborhood,
-    trainer.location,
-    ...(trainer.serviceArea ?? []),
-    ...trainer.specialty,
-  ]
-    .join(" ")
-    .toLowerCase();
-
-  /* Prefer any-token match so leftover words rarely zero out a category search */
-  const tokens = q.split(/\s+/).filter((t) => t.length > 1);
-  if (tokens.length <= 1) {
-    return haystack.includes(q);
-  }
-  return tokens.some((token) => haystack.includes(token));
-}
-
-/** Business listing or personal name — a direct lookup, not a category word. */
-function queryMatchesSpecialistIdentity(
-  trainer: Trainer,
-  query: string
-): boolean {
-  const q = query.trim().toLowerCase();
-  if (q.length < 2) return false;
-
-  const names = [trainer.name, trainer.specialistPersonName, trainer.specialistFirstName]
-    .filter((part) => Boolean(part?.trim()))
-    .join(" ")
-    .toLowerCase();
-  if (!names) return false;
-
-  const tokens = q.split(/\s+/).filter((token) => token.length > 1);
-  if (tokens.length <= 1) return names.includes(q);
-  return tokens.every((token) => names.includes(token));
-}
-
 /** Combines sidebar filters + search bar query for Explore results */
 function filterExploreTrainers(
   trainers: Trainer[],
   filters: TrainerFilters,
   searchQuery: string
 ): Trainer[] {
-  const filtered = filterTrainers(trainers, filters);
-  if (!searchQuery.trim()) return filtered;
-  return filtered.filter((t) => matchesSearchQuery(t, searchQuery));
+  const intent = interpretMarketplaceQuery(searchQuery);
+  if (intent.matchNone) return [];
+  const queryOwnsCategory = Boolean(
+    searchQuery.trim() &&
+      (intent.profession ||
+        intent.specialty ||
+        intent.credential ||
+        intent.ambiguousPt)
+  );
+  const structural: TrainerFilters = queryOwnsCategory
+    ? { ...filters, profession: "", specialty: "" }
+    : filters;
+  let pool = filterTrainers(trainers, structural);
+  /* A price chip like "$50 – $100" is not a text search. Scoring it would
+   * drop every specialist, including the ones inside the slider. */
+  if (!searchQuery.trim() || !marketplaceQueryHasTextIntent(intent)) return pool;
+  pool = pool.filter((trainer) => scoreMarketplaceTrainer(trainer, intent) > 0);
+  pool = pool.filter((trainer) => trainerPassesSearchPreferences(trainer, intent));
+  if (filters.serviceType === "virtual") {
+    pool = pool.filter((trainer) => trainerOffersOnline(trainer));
+  }
+  return pool;
 }
 
 /** Keep gender / price / service mode; drop location text filters for suggestions. */
@@ -208,6 +190,7 @@ export function filterExploreTrainersInArea(
     nearbyExpanded?: boolean;
   }
 ): ExploreAreaResult {
+  const intent = interpretMarketplaceQuery(searchQuery);
   const base = filterExploreTrainers(trainers, filters, searchQuery);
   const radiusMiles = options.nearbyExpanded ? null : options.radiusMiles;
   const inRadius = filterTrainersWithinRadius(base, origin, radiusMiles);
@@ -218,14 +201,19 @@ export function filterExploreTrainersInArea(
     ? base.filter((trainer) => trainerMatchesTypedPlace(trainer, filters))
     : [];
   /* A typed person or business name stays in the list outside the radius. */
-  const identityMatches = searchQuery.trim()
-    ? trainers.filter((trainer) =>
-        queryMatchesSpecialistIdentity(trainer, searchQuery)
-      )
-    : [];
+  const identityMatches =
+    isDirectIdentityQuery(intent)
+      ? base.filter((trainer) => trainerMatchesIdentity(trainer, intent))
+      : [];
+  /* Online coaching can serve the selected area without a local pin. */
+  const onlineMatches =
+    !typedPlace &&
+    (filters.serviceType === "virtual" || intent.serviceType === "virtual")
+      ? base.filter((trainer) => trainerOffersOnline(trainer))
+      : [];
   const inArea = typedPlace
     ? uniqueTrainers([named, inRadius, identityMatches])
-    : uniqueTrainers([inRadius, identityMatches]);
+    : uniqueTrainers([inRadius, identityMatches, onlineMatches]);
   const areaEmpty = Boolean(
     origin &&
       options.radiusMiles != null &&

@@ -207,6 +207,35 @@ export function trainingOptionsFromTrainer(trainer: Trainer): string[] {
   return uniqueTrimmed(inferred);
 }
 
+/** Travels to the client. Seed radius defaults are not an in-home confirmation. */
+export function trainerOffersInHome(trainer: Trainer): boolean {
+  if (trainer.travelToClients === "yes") return true;
+  const session = (trainer.sessionExperience ?? []).join("\n");
+  return /\bin[-\s]?home\b|\bat home\b/i.test(session);
+}
+
+/**
+ * Online coaching the specialist actually marked.
+ * A missing service type is not treated as virtual.
+ */
+export function trainerOffersOnline(trainer: Trainer): boolean {
+  if (trainer.serviceType === "virtual" || trainer.serviceType === "both") {
+    return true;
+  }
+  const options = trainer.trainingOptions ?? [];
+  if (options.includes("online") || options.includes("hybrid")) return true;
+  const session = (trainer.sessionExperience ?? []).join("\n");
+  return /\bonline\b|\bvirtual\b/i.test(session);
+}
+
+/** Semi-private or class options — not a bio mention of groups. */
+export function trainerOffersSmallGroup(trainer: Trainer): boolean {
+  const options = trainer.trainingOptions ?? [];
+  if (options.includes("semi-private") || options.includes("class")) return true;
+  const session = (trainer.sessionExperience ?? []).join("\n");
+  return /\bsmall group\b|\bsemi[-\s]?private\b|\bgroup training\b/i.test(session);
+}
+
 export function formatTravelRadiusLabel(travelRadius: string | undefined): string | null {
   const value = travelRadius?.trim() ?? "";
   if (!value) return null;

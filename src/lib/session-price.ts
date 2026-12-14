@@ -124,7 +124,11 @@ export function applicationPricingFromRange(
   };
 }
 
-/** Explore filter overlap: specialist range intersects the selected budget. */
+/**
+ * Explore price slider and “under $100” use the midpoint of the published
+ * 1:1 session range. A $90–$120 listing averages $105, so it stays out of a
+ * $100 ceiling. A missing price does not match.
+ */
 export function trainerSessionPriceOverlapsFilter(
   trainer: SessionPriceSource,
   filterMin: number | null,
@@ -132,7 +136,8 @@ export function trainerSessionPriceOverlapsFilter(
 ): boolean {
   const range = resolveTrainerSessionPriceRange(trainer);
   if (!hasSessionPrice(range)) return false;
-  if (filterMin != null && range.max < filterMin) return false;
-  if (filterMax != null && range.min > filterMax) return false;
+  const average = (range.min + range.max) / 2;
+  if (filterMin != null && average < filterMin) return false;
+  if (filterMax != null && average > filterMax) return false;
   return true;
 }
