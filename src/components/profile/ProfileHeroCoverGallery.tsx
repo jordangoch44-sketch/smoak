@@ -32,22 +32,33 @@ interface ProfileHeroCoverGalleryProps {
   onActiveReadyChange?: (ready: boolean) => void;
 }
 
+function armInlineVideo(node: HTMLVideoElement) {
+  node.defaultMuted = true;
+  node.muted = true;
+  node.setAttribute("playsinline", "");
+  node.setAttribute("webkit-playsinline", "");
+}
+
 function CoverSlideVideo({
   src,
   poster,
   loop,
-  onPlaying,
   onEnded,
+  onBlocked,
   onReadyChange,
 }: {
   src: string;
   poster?: string;
   loop: boolean;
-  onPlaying: () => void;
   onEnded: () => void;
+  /** Clip never started — let the slideshow move on. */
+  onBlocked: () => void;
   onReadyChange?: (ready: boolean) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const onBlockedRef = useRef(onBlocked);
+  const blockedRef = useRef(false);
+  onBlockedRef.current = onBlocked;
   const { ready, markReady, bind } = useProfileMediaReady(src);
 
   useEffect(() => {
@@ -57,10 +68,60 @@ function CoverSlideVideo({
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
-    video.muted = true;
-    const play = video.play();
-    if (play) play.catch(() => {});
+    let cancelled = false;
+    blockedRef.current = false;
+    const reportBlocked = () => {
+      if (cancelled || blockedRef.current) return;
+      blockedRef.current = true;
+      onBlockedRef.current();
+    };
+    const start = () => {
+      if (cancelled) return;
+      armInlineVideo(video);
+      const play = video.play();
+      if (play) play.catch(() => {});
+    };
+    const galleryOpen = () =>
+      document.body.classList.contains("gallery-modal-open");
+    start();
+    video.addEventListener("canplay", start);
+    // The lightbox uses the only decoder on iPhone. Pause this clip while
+    // that player is open, then resume when it closes.
+    const syncGallery = () => {
+      if (cancelled) return;
+      if (galleryOpen()) {
+        video.pause();
+        return;
+      }
+      if (video.paused && !video.error) start();
+    };
+    const galleryObserver = new MutationObserver(syncGallery);
+    galleryObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    syncGallery();
+    // A phone clip can take a moment to buffer. If it has a frame and still
+    // isn't moving, or it never starts, hand the slideshow back to photos.
+    const stalled = window.setTimeout(() => {
+      if (galleryOpen()) return;
+      if (
+        video.error ||
+        (video.readyState >= 2 && video.paused && video.currentTime < 0.05)
+      ) {
+        reportBlocked();
+      }
+    }, 2500);
+    const hung = window.setTimeout(() => {
+      if (galleryOpen()) return;
+      if (video.paused || video.error) reportBlocked();
+    }, 8000);
     return () => {
+      cancelled = true;
+      window.clearTimeout(stalled);
+      window.clearTimeout(hung);
+      galleryObserver.disconnect();
+      video.removeEventListener("canplay", start);
       video.pause();
     };
   }, [src]);
@@ -72,25 +133,25 @@ function CoverSlideVideo({
         ref={(node) => {
           ref.current = node;
           bind(node);
+          if (node) armInlineVideo(node);
         }}
-        className={cn(
-          "profile-hero-cover__video profile-media-fade",
-          !ready && "profile-media--pending"
-        )}
+        className="profile-hero-cover__video"
         src={src}
         poster={poster || undefined}
         playsInline
         muted
         autoPlay
         loop={loop}
-        preload="metadata"
+        preload="auto"
         onLoadedData={markReady}
-        onPlaying={() => {
-          markReady();
-          onPlaying();
-        }}
+        onPlaying={markReady}
         onEnded={onEnded}
-        onError={markReady}
+        onError={() => {
+          markReady();
+          if (blockedRef.current) return;
+          blockedRef.current = true;
+          onBlocked();
+        }}
       />
     </>
   );
@@ -178,17 +239,16 @@ export function ProfileHeroCoverGallery({
       : [];
   }, [slideInput, fallbackHeroImage]);
 
-  const [videoHolding, setVideoHolding] = useState(false);
   const [failedStills, setFailedStills] = useState<Record<string, true>>({});
+  const indexRef = useRef(0);
   const { index, canSlide, goNext, onTouchStart, onTouchEnd } =
     useProfileHeroCoverGallery({
       imageCount: slides.length,
-      holdAutoplay: videoHolding,
+      // Stay on a clip until it finishes. The photo timer was cutting videos
+      // off before the phone had a frame to play.
+      holdAutoplay: () => slides[indexRef.current]?.type === "video",
     });
-
-  useEffect(() => {
-    setVideoHolding(false);
-  }, [index]);
+  indexRef.current = index;
 
   const activeSrc = slides[index]?.src ?? "";
   const [readyBySrc, setReadyBySrc] = useState<Record<string, boolean>>({});
@@ -260,9 +320,10 @@ export function ProfileHeroCoverGallery({
                   src={slide.src}
                   poster={still}
                   loop={!canSlide}
-                  onPlaying={() => setVideoHolding(true)}
                   onEnded={() => {
-                    setVideoHolding(false);
+                    if (canSlide) goNext();
+                  }}
+                  onBlocked={() => {
                     if (canSlide) goNext();
                   }}
                   onReadyChange={

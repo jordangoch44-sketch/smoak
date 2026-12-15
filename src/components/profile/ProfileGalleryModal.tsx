@@ -354,6 +354,8 @@ export function ProfileGalleryModal({
   }, [index, media, videoMuted]);
 
   const handleTogglePlayback = useCallback(() => {
+    /* The tap that opens the gallery can land on this control and pause it. */
+    if (Date.now() - openedAtRef.current < OPEN_DISMISS_GRACE_MS) return;
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
@@ -362,6 +364,32 @@ export function ProfileGalleryModal({
     }
     pauseVideo(false);
   }, [handlePlayVideo, pauseVideo]);
+
+  const activeVideoUrl =
+    media[index]?.type === "video" ? media[index].url : "";
+
+  useEffect(() => {
+    if (!visible || isClosing || !activeVideoUrl) return;
+    const video = videoRef.current;
+    if (!video) return;
+    video.defaultMuted = true;
+    video.muted = true;
+    const start = () => {
+      if (videoRef.current !== video) return;
+      video.muted = true;
+      const play = video.play();
+      if (!play) return;
+      play
+        .then(() => {
+          video.removeEventListener("canplay", start);
+          if (videoRef.current === video) setVideoPlaying(true);
+        })
+        .catch(() => {});
+    };
+    start();
+    video.addEventListener("canplay", start);
+    return () => video.removeEventListener("canplay", start);
+  }, [activeVideoUrl, isClosing, visible]);
 
   const handleSeek = useCallback((nextTime: number) => {
     const video = videoRef.current;
@@ -496,7 +524,14 @@ export function ProfileGalleryModal({
                     ) : slideIndex === index ? (
                       <div className="profile-gallery-modal__video-shell">
                         <video
-                          ref={videoRef}
+                          ref={(node) => {
+                            videoRef.current = node;
+                            if (!node) return;
+                            node.defaultMuted = true;
+                            node.muted = true;
+                            node.setAttribute("playsinline", "");
+                            node.setAttribute("webkit-playsinline", "");
+                          }}
                           className="profile-gallery-modal__video"
                           src={item.url}
                           poster={item.thumbnail}

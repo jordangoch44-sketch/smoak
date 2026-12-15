@@ -1562,6 +1562,7 @@ button.profile-hero__free-session:active {
 
 .profile-hero-cover__slide--active {
   opacity: 1;
+  z-index: 1;
 }
 
 .profile-hero-cover__slide img {
@@ -2681,6 +2682,12 @@ body.review-modal-open .specialist-live-chrome {
   transition: opacity 0.38s var(--gallery-ease);
 }
 
+/* A fading video stays on its poster on iPhone. Keep the clip fully visible. */
+.profile-gallery-modal__frame--active .profile-gallery-modal__video {
+  opacity: 1;
+  transition: none;
+}
+
 .profile-gallery-modal--visible.profile-gallery-modal--media-ready
   .profile-gallery-modal__frame--active
   .profile-gallery-modal__media,
@@ -3530,10 +3537,10 @@ body.review-modal-open .specialist-live-chrome {
   margin: 0;
   padding: 0.2rem;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.03);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .profile-sheet-tabs__indicator {
@@ -3589,10 +3596,10 @@ body.review-modal-open .specialist-live-chrome {
   border-radius: 9999px;
   background: transparent;
   box-shadow: none;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(236, 236, 241, 0.92);
   font-family: inherit;
   font-size: 0.8125rem;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.2;
   white-space: nowrap;
@@ -3797,12 +3804,12 @@ body.review-modal-open .specialist-live-chrome {
   margin-inline: -1rem;
 }
 
-/* Picks for you — same footprint as Marketplace portrait rails */
-.profile-discovery .home-portrait-card {
+/* Picks for you — boosted rail keeps its own frame */
+.profile-discovery__picks .home-portrait-card {
   flex-basis: min(53vw, 12.3rem);
 }
 
-.profile-discovery .home-portrait-card__article {
+.profile-discovery__picks .home-portrait-card__article {
   border: 1.5px solid transparent;
   border-radius: 1rem;
   background:
@@ -3813,29 +3820,82 @@ body.review-modal-open .specialist-live-chrome {
     0 12px 32px rgba(0, 0, 0, 0.3);
 }
 
-.profile-discovery .home-portrait-card__body {
+.profile-discovery__picks .home-portrait-card__body {
   height: 9.55rem;
   min-height: 9.55rem;
   max-height: 9.55rem;
   padding: 0.65rem 0.7rem 0.7rem;
 }
 
-.profile-discovery .home-portrait-card__name {
+.profile-discovery__picks .home-portrait-card__name {
   font-size: 0.8125rem;
 }
 
-.profile-discovery .home-portrait-card__profession {
+.profile-discovery__picks .home-portrait-card__profession {
   font-size: 0.6875rem;
 }
 
-.profile-discovery .home-portrait-card__meta {
+.profile-discovery__picks .home-portrait-card__meta {
   font-size: 0.625rem;
   padding-top: 0.3rem;
 }
 
-.profile-discovery .home-portrait-card__chip,
-.profile-discovery .home-portrait-card__ribbon {
+.profile-discovery__picks .home-portrait-card__chip,
+.profile-discovery__picks .home-portrait-card__ribbon {
   display: none;
+}
+
+/* You may also like — marketplace portrait rail size and frame */
+.profile-discovery__also .horizontal-carousel__track {
+  gap: 0.875rem;
+  padding-block: 0.25rem;
+  align-items: stretch;
+}
+
+.profile-discovery__also .home-portrait-card {
+  flex-basis: min(53vw, 12.3rem);
+}
+
+.profile-discovery__also .home-portrait-card__article {
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #15151e 0%, #121218 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.profile-discovery__also .home-portrait-card__body {
+  height: 9.55rem;
+  min-height: 9.55rem;
+  max-height: 9.55rem;
+  padding: 0.65rem 0.7rem 0.7rem;
+}
+
+.profile-discovery__also .home-portrait-card__name {
+  font-size: 0.8125rem;
+}
+
+.profile-discovery__also .home-portrait-card__profession {
+  font-size: 0.6875rem;
+}
+
+.profile-discovery__also .home-portrait-card__meta {
+  font-size: 0.625rem;
+  padding-top: 0.3rem;
+}
+
+@media (max-width: 639px) {
+  .profile-discovery__also .home-portrait-card {
+    flex-basis: calc((100vw - 2rem - 1.75rem) / 2.5);
+  }
+
+  .profile-discovery__also .home-portrait-card__body {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    padding: 0.55rem 0.55rem 0.6rem;
+  }
 }
 
 @media (min-width: 640px) {
@@ -3847,8 +3907,13 @@ body.review-modal-open .specialist-live-chrome {
     margin-inline: -1.5rem;
   }
 
-  .profile-discovery .home-portrait-card {
+  .profile-discovery__picks .home-portrait-card,
+  .profile-discovery__also .home-portrait-card {
     flex-basis: 13.2rem;
+  }
+
+  .profile-discovery__also .horizontal-carousel__track {
+    gap: 1rem;
   }
 }
 
