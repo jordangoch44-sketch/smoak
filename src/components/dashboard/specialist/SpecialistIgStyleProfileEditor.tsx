@@ -28,7 +28,11 @@ import {
 import { AlertTriangleIcon, CheckIcon, LockIcon } from "@/components/ui/icons";
 import { SpecialistLinkInBioCard } from "./SpecialistLinkInBioCard";
 import { cn } from "@/lib/utils";
-import { parseMediaUrlList, SPECIALIST_MEDIA_LIMITS } from "@/lib/specialist-media-limits";
+import {
+  parseMediaUrlList,
+  SPECIALIST_MEDIA_LIMITS,
+  specialistMediaLimitsForPlan,
+} from "@/lib/specialist-media-limits";
 import {
   formatSessionPriceRange,
   hasSessionPrice,
@@ -260,31 +264,19 @@ export function SpecialistIgStyleProfileEditor({
 
   const hasPhoto = Boolean(formDefaults.profilePhotoUrl.trim());
   const slideshowCount = parseMediaUrlList(formDefaults.photoNotes).length;
-  const hasSlideshow = slideshowCount > 0;
-  const picturesPreview = hasSlideshow
-    ? !isPremium && slideshowCount > SPECIALIST_MEDIA_LIMITS.free.images
-      ? `${slideshowCount} photos · ${SPECIALIST_MEDIA_LIMITS.free.images} live`
-      : slideshowCount === 1
-        ? "1 photo"
-        : `${slideshowCount} photos`
-    : "Add";
   const videoCount = parseMediaUrlList(formDefaults.videoNotes).length;
+  const hasSlideshow = slideshowCount > 0 || videoCount > 0;
+  const imageCap = specialistMediaLimitsForPlan(isPremium, isProPlus).images;
+  const videoCap = SPECIALIST_MEDIA_LIMITS.proPlus.videos;
+  const picturesPreview = hasSlideshow
+    ? `Pics ${slideshowCount}/${imageCap} · Vids ${videoCount}/${videoCap}`
+    : "Add";
   const hasIntroVideo = Boolean(formDefaults.introVideoUrl.trim());
   const introPreview = hasIntroVideo
     ? !isPremium
       ? "Saved · not live"
       : "Added"
     : "Add";
-  const videosPreview =
-    videoCount === 0
-      ? "Add"
-      : !isProPlus
-        ? videoCount === 1
-          ? "1 video · not live"
-          : `${videoCount} videos · not live`
-        : videoCount === 1
-          ? "1 video"
-          : `${videoCount} videos`;
   const photo = formDefaults.profilePhotoUrl.trim() || trainer.image;
   const profession =
     resolveTrainerProfessionCategory({
@@ -348,9 +340,13 @@ export function SpecialistIgStyleProfileEditor({
     highlightedSection === key ||
     (key === "avatar" &&
       (highlightedSection === "photo" || highlightedSection === "picture")) ||
+    (key === "hero" &&
+      (highlightedSection === "videos" ||
+        highlightedSection === "video" ||
+        highlightedSection === "slideshow" ||
+        highlightedSection === "pictures")) ||
     (key === "intro-video" &&
       (highlightedSection === "intro" || highlightedSection === "meet")) ||
-    (key === "videos" && highlightedSection === "video") ||
     (key === "pricing" && highlightedSection === "price") ||
     (key === "service-area" && highlightedSection === "location") ||
     (key === "session-experience" && highlightedSection === "booking");
@@ -427,7 +423,7 @@ export function SpecialistIgStyleProfileEditor({
         <IgEditRow
           id="ig-edit-row-hero"
           sectionKey="hero"
-          label="Pictures / slideshow"
+          label="Pics/Vids/Slideshow"
           value={picturesPreview}
           incomplete={!hasSlideshow}
           highlighted={isHighlighted("hero")}
@@ -450,25 +446,6 @@ export function SpecialistIgStyleProfileEditor({
               }
             }
             onEditSection("intro-video");
-          }}
-        />
-        <IgEditRow
-          id="ig-edit-row-videos"
-          sectionKey="videos"
-          label="Videos"
-          value={videosPreview}
-          incomplete={isProPlus && videoCount === 0}
-          highlighted={isHighlighted("videos")}
-          locked={!isProPlus}
-          lockPlan="PRO+"
-          onClick={() => {
-            if (!isProPlus) {
-              if (onUpgrade) {
-                onUpgrade();
-                return;
-              }
-            }
-            onEditSection("videos");
           }}
         />
         <IgEditRow

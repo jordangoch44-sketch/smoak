@@ -143,7 +143,7 @@ export function buildProfileWelcomeTasks(
     },
     {
       id: PROFILE_WELCOME_PHOTOS_TASK_ID,
-      label: "Pictures / slideshow",
+      label: "Pics/Vids/Slideshow",
       description: SMOAC_PROFILE_WELCOME.photosDescription,
       done: hasSlideshow,
     },

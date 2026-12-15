@@ -123,14 +123,14 @@ Email is a ping, not the inbox. Deep links: `/client-dashboard?tab=messages&c=�
 ### Specialist photos (dashboard → public profile)
 
 ```
-SpecialistProfileMediaEditor          Live tab + /specialist-dashboard/edit-profile
+SpecialistProfileMediaEditor          Pics/vids/slideshow (photos + PRO+ clips)
   ├── ProfileMediaUploadField         avatar crop
   ├── slideshow crop queue           4:5 baked JPEG
+  ├── phone clips                    PRO+ videos, 45s, signed upload
   └── SpecialistTransformationsEditor PRO+ client results photos
-  └── SpecialistVideosEditor          PRO+ phone clips (45s, signed upload)
-        └── lib/media/specialist-media-upload.ts
-              photos: POST /api/media/specialist-application
-              videos:  POST /api/media/specialist-video → signed PUT to bucket
+lib/media/specialist-media-upload.ts
+      photos: POST /api/media/specialist-application
+      videos:  POST /api/media/specialist-video → signed PUT to bucket
 saveManagedSpecialistProfileEdits → application media URLs + specialist_profiles
 Public hero: ProfileHeroCoverGallery + slideshow-frame.ts
 ```

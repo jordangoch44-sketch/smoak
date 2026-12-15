@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -20,7 +21,6 @@ import { SpecialistInquiriesInbox } from "@/components/dashboard/specialist/Spec
 import { SpecialistProfileMediaEditor } from "@/components/dashboard/specialist/SpecialistProfileMediaEditor";
 import { ProfileMediaUploadField } from "@/components/dashboard/specialist/ProfileMediaUploadField";
 import { SpecialistTransformationsEditor } from "@/components/dashboard/specialist/SpecialistTransformationsEditor";
-import { SpecialistVideosEditor } from "@/components/dashboard/specialist/SpecialistVideosEditor";
 import { SpecialistIntroVideoEditor } from "@/components/dashboard/specialist/SpecialistIntroVideoEditor";
 import { TrainerProfileView } from "@/components/profile/TrainerProfileView";
 import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/SpecialistTrainingOptionsFields";
@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
 import { useManagedSpecialistProfile } from "@/hooks/useManagedSpecialistProfile";
+import { useSpecialistSettingsFieldFocus } from "@/hooks/useSpecialistSettingsFieldFocus";
+import { useSpecialistSettingsKeyboard } from "@/hooks/useSpecialistSettingsKeyboard";
 import { useTrainerWithOverrides } from "@/hooks/useTrainerWithOverrides";
 import {
   PROFILE_ACCENT_OPTIONS,
@@ -55,7 +57,6 @@ import {
   secondaryWorkSpotFromForm,
 } from "@/lib/specialist-work-spots";
 import { cn } from "@/lib/utils";
-import { resolveTrainerSessionPriceRange } from "@/lib/session-price";
 import type { SpecialistProfileEditForm } from "@/types/specialist-profile-edit";
 import type { SpecialistServiceType } from "@/types/specialist-service-area";
 import {
@@ -136,7 +137,7 @@ type SectionId =
   | "profile-style";
 
 const SECTION_TITLES: Record<SectionId, string> = {
-  hero: "Pictures / slideshow",
+  hero: "Pics/Vids/Slideshow",
   "intro-video": "Intro video",
   videos: "Videos",
   avatar: "Profile photo",
@@ -196,14 +197,13 @@ function mapTargetSectionToSectionId(target: string | null | undefined): Section
     case "hero":
     case "slideshow":
     case "pictures":
+    case "videos":
+    case "video":
       return "hero";
     case "intro-video":
     case "intro":
     case "meet":
       return "intro-video";
-    case "videos":
-    case "video":
-      return "videos";
     case "name":
     case "business-name":
       return "name";
@@ -299,8 +299,15 @@ function LiveEditSheet({
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
+  const [focusRoot, setFocusRoot] = useState<HTMLDivElement | null>(null);
+  const setSheetNode = useCallback((node: HTMLDivElement | null) => {
+    sheetRef.current = node;
+    setFocusRoot((current) => (current === node ? current : node));
+  }, []);
+  useSpecialistSettingsFieldFocus(focusRoot);
   const pickerGuardUntilRef = useRef(0);
   const pickerOpenRef = useRef(false);
+  useSpecialistSettingsKeyboard(focusRoot, pickerOpenRef);
 
   useEffect(() => {
     setMounted(true);
@@ -363,78 +370,6 @@ function LiveEditSheet({
     };
   }, [onClose, saving]);
 
-  useEffect(() => {
-    if (!mounted) return;
-    const sheet = sheetRef.current;
-    const viewport = window.visualViewport;
-    if (!sheet || !viewport) return;
-
-    /* The save bar is the bottom of a fixed sheet. On iPhone that sheet
-       stays full height and paints over the keyboard, so the space bar
-       never receives the tap. Lift only the part that sits past the
-       visible viewport. The stored lift is added back on the next
-       measure so resizing the sheet does not clear itself. */
-    function revealFocusedField() {
-      const node = sheetRef.current;
-      const active = document.activeElement;
-      const scroller = node?.querySelector(".specialist-live-sheet__body");
-      if (
-        !node ||
-        !(active instanceof HTMLElement) ||
-        !node.contains(active) ||
-        !(scroller instanceof HTMLElement)
-      ) {
-        return;
-      }
-      const field = active.getBoundingClientRect();
-      const frame = scroller.getBoundingClientRect();
-      const overflowBottom = field.bottom - (frame.bottom - 12);
-      const overflowTop = frame.top + 12 - field.top;
-      if (overflowBottom > 1) scroller.scrollTop += overflowBottom;
-      else if (overflowTop > 1) scroller.scrollTop -= overflowTop;
-    }
-
-    function clearKeyboardLift(node: HTMLDivElement) {
-      delete node.dataset.keyboardLift;
-      node.style.top = "";
-      node.style.height = "";
-      node.style.bottom = "";
-      node.classList.remove("specialist-live-sheet--keyboard");
-    }
-
-    function syncKeyboardFrame() {
-      const node = sheetRef.current;
-      if (!node || !viewport || pickerOpenRef.current) return;
-      const applied = Number(node.dataset.keyboardLift || 0);
-      const rect = node.getBoundingClientRect();
-      const visibleBottom = viewport.offsetTop + viewport.height;
-      const overlap = Math.max(0, rect.bottom + applied - visibleBottom);
-      const wasOpen = node.classList.contains("specialist-live-sheet--keyboard");
-      const open = overlap > (wasOpen ? 40 : 80);
-      if (!open) {
-        if (wasOpen || applied > 0) clearKeyboardLift(node);
-        return;
-      }
-      node.dataset.keyboardLift = String(Math.round(overlap));
-      node.style.top = `${Math.round(viewport.offsetTop)}px`;
-      node.style.height = `${Math.round(viewport.height)}px`;
-      node.style.bottom = "auto";
-      node.classList.add("specialist-live-sheet--keyboard");
-      if (!wasOpen) window.requestAnimationFrame(revealFocusedField);
-    }
-
-    syncKeyboardFrame();
-    viewport.addEventListener("resize", syncKeyboardFrame);
-    viewport.addEventListener("scroll", syncKeyboardFrame);
-    sheet.addEventListener("focusin", revealFocusedField);
-    return () => {
-      viewport.removeEventListener("resize", syncKeyboardFrame);
-      viewport.removeEventListener("scroll", syncKeyboardFrame);
-      sheet.removeEventListener("focusin", revealFocusedField);
-      clearKeyboardLift(sheet);
-    };
-  }, [mounted]);
-
   function requestClose() {
     if (saving) return;
     if (document.querySelector(".profile-photo-cropper")) return;
@@ -446,7 +381,7 @@ function LiveEditSheet({
 
   return createPortal(
     <div
-      ref={sheetRef}
+      ref={setSheetNode}
       className={cn(
         "specialist-live-sheet",
         variant === "intro" && "specialist-live-sheet--intro"
@@ -465,6 +400,17 @@ function LiveEditSheet({
           /* Ignore ghost clicks after the iOS photo picker closes. */
           if (event.currentTarget.dataset.sheetBackdropArmed !== "true") return;
           delete event.currentTarget.dataset.sheetBackdropArmed;
+          const active = document.activeElement;
+          const sheet = sheetRef.current;
+          if (
+            sheet &&
+            (active instanceof HTMLInputElement ||
+              active instanceof HTMLTextAreaElement) &&
+            sheet.contains(active)
+          ) {
+            active.blur();
+            return;
+          }
           requestClose();
         }}
       />
@@ -894,6 +840,10 @@ export function SpecialistDashboardProfilePreview({
   }
 
   function startEdit(section: SectionId) {
+    if (section === "videos") {
+      startEdit("hero");
+      return;
+    }
     if (!canEdit || !formDefaults) return;
     if (section === "free-first-session" && !isPremium) {
       onUpgrade?.();
@@ -903,10 +853,7 @@ export function SpecialistDashboardProfilePreview({
       onUpgrade?.();
       return;
     }
-    if (
-      (section === "transformations" || section === "videos") &&
-      !isProPlus
-    ) {
+    if (section === "transformations" && !isProPlus) {
       onUpgrade?.();
       return;
     }
@@ -998,13 +945,6 @@ export function SpecialistDashboardProfilePreview({
     editBaseline != null &&
     draft != null &&
     JSON.stringify(draft) !== editBaseline;
-  const pricingRange = form
-    ? resolveTrainerSessionPriceRange({
-        pricePerSession: form.pricePerSession,
-        pricePerSessionMin: form.pricePerSessionMin,
-        pricePerSessionMax: form.pricePerSessionMax,
-      })
-    : { min: 0, max: 0 };
   const selectedProfession = form
     ? canonicalizeProfessionLabel(form.profession)
     : null;
@@ -1029,9 +969,7 @@ export function SpecialistDashboardProfilePreview({
         variant={
           editing === "intro-video"
             ? "intro"
-            : editing === "hero" ||
-                editing === "videos" ||
-                editing === "avatar"
+            : editing === "hero" || editing === "avatar"
               ? "photos"
               : editing === "pricing"
                 ? "pricing"
@@ -1076,19 +1014,6 @@ export function SpecialistDashboardProfilePreview({
             isPremium={isPremium}
             specialistId={trainerId ?? application?.id ?? trainer.id}
             showHeading={false}
-            onUpgrade={onUpgrade}
-            onChange={(next) => {
-              setDraft((prev) => (prev ? { ...prev, ...next } : prev));
-            }}
-          />
-        ) : null}
-
-        {editing === "videos" ? (
-          <SpecialistVideosEditor
-            videoNotes={form.videoNotes}
-            videoPostersJson={form.videoPostersJson}
-            isProPlus={isProPlus}
-            specialistId={trainerId ?? application?.id ?? trainer.id}
             onUpgrade={onUpgrade}
             onChange={(next) => {
               setDraft((prev) => (prev ? { ...prev, ...next } : prev));
@@ -1448,8 +1373,8 @@ export function SpecialistDashboardProfilePreview({
 
         {editing === "pricing" ? (
           <SpecialistPricingFields
-            priceMin={pricingRange.min}
-            priceMax={pricingRange.max}
+            priceMin={form.pricePerSessionMin}
+            priceMax={form.pricePerSessionMax}
             onRangeChange={(min, max) => {
               setDraft((prev) =>
                 prev

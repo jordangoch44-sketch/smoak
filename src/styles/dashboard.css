@@ -1913,23 +1913,24 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  caret-color: #fff;
 }
 
+/* The box carries the rounded glow. This input is square, so its own ring reads as a second outline. */
 .specialist-pricing-money .specialist-pricing-money__input.login-field__input:hover,
 .specialist-pricing-money .specialist-pricing-money__input.login-field__input:focus,
 .specialist-pricing-money .specialist-pricing-money__input.login-field__input:focus-visible {
   border: 0;
   background: transparent;
   box-shadow: none;
+  outline: none;
 }
 
-.specialist-pricing-money__box:focus-within {
-  border-color: rgba(255, 255, 255, 0.2);
-  background: rgba(0, 0, 0, 0.42);
-  box-shadow: 0 0 0 2px rgba(var(--accent-glow-rgb), 0.14);
-}
 
 .specialist-pricing-money__input::-webkit-outer-spin-button,
 .specialist-pricing-money__input::-webkit-inner-spin-button {
@@ -2118,11 +2119,6 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
   background: rgba(255, 255, 255, 0.045);
 }
 
-.specialist-pricing-bullets:focus-within {
-  border-color: rgba(96, 165, 250, 0.5);
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
-}
 
 .specialist-pricing-bullet {
   display: flex;
@@ -2152,8 +2148,9 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: 0.12rem 0;
-  border: 0;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 0.875rem;
   background: transparent;
   box-shadow: none;
   color: rgba(255, 255, 255, 0.96);
@@ -2242,19 +2239,27 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
 
 .specialist-live-sheet__body
   .specialist-pricing-money
-  .specialist-pricing-money__input.login-field__input {
+  .specialist-pricing-money__input.login-field__input,
+.specialist-live-sheet__body
+  .specialist-pricing-money
+  .specialist-pricing-money__input.login-field__input:hover,
+.specialist-live-sheet__body
+  .specialist-pricing-money
+  .specialist-pricing-money__input.login-field__input:focus,
+.specialist-live-sheet__body
+  .specialist-pricing-money
+  .specialist-pricing-money__input.login-field__input:focus-visible {
   min-height: 0;
   padding: 0.875rem 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
-.specialist-live-sheet__body .specialist-pricing-money__box:focus-within {
-  border-color: rgba(96, 165, 250, 0.5);
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
-}
 
 .dashboard-edit__actions {
   display: flex;
@@ -10375,6 +10380,15 @@ body:has(.specialist-overview-gate) .site-footer {
   color: rgba(255, 255, 255, 0.48);
 }
 
+.specialist-media-editor__usage {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.78);
+}
+
 .specialist-media-editor__thumbs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -10813,6 +10827,10 @@ body:has(.specialist-overview-gate) .site-footer {
   font-size: 1.35rem;
   line-height: 1;
   color: rgba(var(--accent-glow-rgb), 0.95);
+}
+
+.specialist-media-editor__pin-tile--add span:last-of-type {
+  white-space: nowrap;
 }
 
 .specialist-media-editor__pin-tile--busy {
@@ -11727,15 +11745,33 @@ body.specialist-live-edit-open .mobile-bottom-nav {
   animation: specialist-live-sheet-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Keyboard open: the sheet is pinned to the visual viewport in JS so the
-   save bar stops above the keys instead of covering the space bar. */
-.specialist-live-sheet--keyboard .specialist-live-sheet__dialog {
-  height: 100%;
-  max-height: 100%;
+/* Keyboard open: the dialog keeps its resting height so Save and Cancel
+   stay behind the keys. Only the header and the field list accept taps. */
+.specialist-live-sheet--typing {
+  pointer-events: none;
 }
 
-.specialist-live-sheet--keyboard .specialist-live-sheet__actions {
-  padding-bottom: 0.75rem;
+.specialist-live-sheet--typing .specialist-live-sheet__backdrop {
+  pointer-events: auto;
+  bottom: var(--specialist-keyboard-cover, 0px);
+}
+
+.specialist-live-sheet--typing .specialist-live-sheet__dialog,
+.specialist-live-sheet--typing .specialist-live-sheet__actions {
+  pointer-events: none;
+}
+
+.specialist-live-sheet--typing .specialist-live-sheet__head,
+.specialist-live-sheet--typing .specialist-live-sheet__body {
+  pointer-events: auto;
+}
+
+.specialist-live-sheet--typing .specialist-live-sheet__body {
+  flex: 0 1 auto;
+}
+
+.specialist-live-sheet--typing .specialist-live-sheet__actions {
+  margin-top: auto;
 }
 
 .specialist-live-sheet__head {
@@ -11810,13 +11846,11 @@ body.specialist-live-edit-open .mobile-bottom-nav {
   background: rgba(255, 255, 255, 0.045);
 }
 
-.specialist-live-sheet__body .login-field__input:focus,
-.specialist-live-sheet__body .profile-edit-input:focus,
-.specialist-live-sheet__body .dashboard-edit-textarea:focus,
 .specialist-live-sheet__body .dashboard-edit-select:focus {
   border-color: rgba(96, 165, 250, 0.5);
   background: rgba(255, 255, 255, 0.06);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+  outline: none;
 }
 
 .specialist-live-sheet__body .dashboard-edit-textarea {
@@ -14270,4 +14304,101 @@ html.native-app
 
 .specialist-faq-editor__status--public {
   color: rgba(255, 255, 255, 0.78);
+}
+
+/*
+ * Specialist Settings text focus.
+ * Same blue ring as the credentials fields in the live editor: 1px
+ * rgba(96, 165, 250, 0.5) border, 0.875rem corners in the sheet, and a
+ * 2px rgba(37, 99, 235, 0.22) ring. The class is moved from the real
+ * focused field so a previous tap cannot keep a second ring.
+ */
+.specialist-live-sheet__body input.login-field__input,
+.specialist-live-sheet__body textarea.login-field__input,
+.specialist-live-sheet__body input.profile-edit-input,
+.specialist-live-sheet__body textarea.profile-edit-input,
+.specialist-live-sheet__body .specialist-pricing-bullet__input,
+.specialist-live-sheet__body .specialist-pricing-money__box,
+.dashboard-edit--profile input.login-field__input,
+.dashboard-edit--profile textarea.login-field__input,
+.dashboard-edit--profile input.profile-edit-input,
+.dashboard-edit--profile textarea.profile-edit-input,
+.dashboard-edit--profile .specialist-pricing-bullet__input,
+.dashboard-edit--profile .specialist-pricing-money__box {
+  transition: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.specialist-live-sheet__body input.login-field__input:focus,
+.specialist-live-sheet__body textarea.login-field__input:focus,
+.specialist-live-sheet__body input.profile-edit-input:focus,
+.specialist-live-sheet__body textarea.profile-edit-input:focus,
+.specialist-live-sheet__body input.password-input__field:focus,
+.specialist-live-sheet__body textarea.password-input__field:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: none;
+}
+
+.dashboard-edit--profile input.login-field__input:focus,
+.dashboard-edit--profile textarea.login-field__input:focus,
+.dashboard-edit--profile input.profile-edit-input:focus,
+.dashboard-edit--profile textarea.profile-edit-input:focus,
+.dashboard-edit--profile input.password-input__field:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.09);
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: none;
+}
+
+.dashboard-edit--profile input.specialist-precise-location__input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.34);
+  box-shadow: none;
+}
+
+.specialist-live-sheet__body .specialist-pricing-bullet__input:focus,
+.dashboard-edit--profile .specialist-pricing-bullet__input:focus {
+  outline: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.specialist-live-sheet__body input.specialist-pricing-money__input:focus,
+.specialist-live-sheet__body input.specialist-pricing-money__input:focus-visible,
+.dashboard-edit--profile input.specialist-pricing-money__input:focus,
+.dashboard-edit--profile input.specialist-pricing-money__input:focus-visible {
+  outline: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.specialist-live-sheet__body input.login-field__input.specialist-settings-focus,
+.specialist-live-sheet__body textarea.login-field__input.specialist-settings-focus,
+.specialist-live-sheet__body input.profile-edit-input.specialist-settings-focus,
+.specialist-live-sheet__body textarea.profile-edit-input.specialist-settings-focus,
+.specialist-live-sheet__body input.password-input__field.specialist-settings-focus,
+.specialist-live-sheet__body .specialist-pricing-bullet__input.specialist-settings-focus,
+.specialist-live-sheet__body .specialist-pricing-money__box.specialist-settings-focus,
+.dashboard-edit--profile input.login-field__input.specialist-settings-focus,
+.dashboard-edit--profile textarea.login-field__input.specialist-settings-focus,
+.dashboard-edit--profile input.profile-edit-input.specialist-settings-focus,
+.dashboard-edit--profile textarea.profile-edit-input.specialist-settings-focus,
+.dashboard-edit--profile input.password-input__field.specialist-settings-focus,
+.dashboard-edit--profile .specialist-pricing-bullet__input.specialist-settings-focus,
+.dashboard-edit--profile .specialist-pricing-money__box.specialist-settings-focus,
+.dashboard-edit--profile input.specialist-precise-location__input.specialist-settings-focus,
+.specialist-live-sheet__body input.specialist-precise-location__input.specialist-settings-focus {
+  outline: none;
+  border-color: rgba(96, 165, 250, 0.5);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
 }

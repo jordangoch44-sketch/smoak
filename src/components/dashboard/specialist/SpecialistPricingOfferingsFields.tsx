@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { parseSessionPrice } from "@/lib/session-price";
 import {
   MAX_PRICING_OFFERINGS,
   PRICING_OFFERING_NAME_MAX,
@@ -65,22 +66,16 @@ export function SpecialistPricingFields({
             label="From (USD)"
             value={priceMin}
             placeholder="85"
-            onChange={(min) => {
-              const max = priceMax || min;
-              onRangeChange(min, max > 0 ? max : min);
-            }}
+            onChange={(min) => onRangeChange(min, priceMax)}
           />
           <span className="specialist-pricing-range__dash" aria-hidden>
             –
           </span>
           <MoneyField
             label="To (USD)"
-            value={priceMax || priceMin}
+            value={priceMax}
             placeholder="100"
-            onChange={(max) => {
-              const min = priceMin || max;
-              onRangeChange(min, max);
-            }}
+            onChange={(max) => onRangeChange(priceMin, max)}
           />
         </div>
       </section>
@@ -402,6 +397,10 @@ function IncludedBulletField({
   function onKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
+      if (event.currentTarget.enterKeyHint === "done") {
+        event.currentTarget.blur();
+        return;
+      }
       if (index >= lines.length) return;
       if (index === lines.length - 1) {
         refs.current[index + 1]?.focus();
@@ -467,6 +466,21 @@ function IncludedBulletField({
   );
 }
 
+/** Whole-dollar text while the field is focused. Blank stays blank. */
+function priceDraftFromValue(value: number): string {
+  return value > 0 ? String(Math.round(value)) : "";
+}
+
+/**
+ * Empty draft is the existing blank price (0). Do not coerce "" with
+ * `Number(value) || 0` on a `type="number"` input — iOS writes the step
+ * default, `1`, back into the field.
+ */
+function priceValueFromDraft(draft: string): number {
+  if (draft === "") return 0;
+  return parseSessionPrice(draft);
+}
+
 function MoneyField({
   label,
   value,
@@ -478,6 +492,19 @@ function MoneyField({
   placeholder: string;
   onChange: (next: number) => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState(() => priceDraftFromValue(value));
+  const draftRef = useRef(draft);
+
+  useEffect(() => {
+    const stored = value > 0 ? Math.round(value) : 0;
+    if (priceValueFromDraft(draftRef.current) === stored) return;
+    if (inputRef.current && document.activeElement === inputRef.current) return;
+    const next = priceDraftFromValue(value);
+    draftRef.current = next;
+    setDraft(next);
+  }, [value]);
+
   return (
     <label className="login-field specialist-pricing-money">
       <span className="login-field__label">{label}</span>
@@ -486,13 +513,24 @@ function MoneyField({
           $
         </span>
         <input
+          ref={inputRef}
           className="login-field__input profile-edit-input specialist-pricing-money__input"
-          type="number"
-          min={0}
-          step={1}
+          type="text"
           inputMode="numeric"
-          value={value || ""}
-          onChange={(event) => onChange(Number(event.target.value) || 0)}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="done"
+          pattern="[0-9]*"
+          value={draft}
+          onChange={(event) => {
+            const next = event.target.value.replace(/\D/g, "");
+            if (next === draftRef.current) return;
+            draftRef.current = next;
+            setDraft(next);
+            onChange(priceValueFromDraft(next));
+          }}
           placeholder={placeholder}
         />
       </span>

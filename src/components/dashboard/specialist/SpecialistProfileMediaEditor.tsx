@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useId, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { ProfilePhotoCropper } from "@/components/media/ProfilePhotoCropper";
+import { ProfileVideoFramePicker } from "@/components/media/ProfileVideoFramePicker";
 import { usePhotoGridDrag } from "@/hooks/usePhotoGridDrag";
 import { prepareImageDataUrlForUpload } from "@/lib/media/crop-image";
 import {
+  dataUrlByteLength,
+  weightedUploadPercent,
+} from "@/lib/media/upload-progress";
+import {
   rejectUnsupportedPhonePhoto,
   uploadSpecialistDashboardMedia,
+  uploadSpecialistDashboardVideo,
 } from "@/lib/media/specialist-media-upload";
 import {
   measureSlideshowCoverAspect,
@@ -22,6 +28,7 @@ import {
   parseMediaUrlList,
   promoteMediaUrl,
   serializeMediaUrlList,
+  SPECIALIST_MEDIA_LIMITS,
   specialistMediaLimitsForPlan,
 } from "@/lib/specialist-media-limits";
 import {
@@ -29,8 +36,12 @@ import {
   pruneVideoPosterMap,
   resolveVideoPoster,
   serializeVideoPosterMap,
+  type VideoPosterMap,
 } from "@/lib/media/video-poster";
-import { formatClipSecondsLabel } from "@/lib/media/video-file";
+import {
+  formatClipSecondsLabel,
+  inspectPhoneVideoFile,
+} from "@/lib/media/video-file";
 import { SPECIALIST_STORAGE_ACCEPT } from "@/lib/supabase/constants";
 import { CloseIcon, LockIcon, PlayIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
@@ -72,6 +83,16 @@ interface CropQueueState {
   uploadedFrames: SlideshowFrameMap;
 }
 
+interface FrameQueueItem {
+  file: File;
+  duration: number;
+}
+
+function isVideoFile(file: File): boolean {
+  if (file.type.startsWith("video/")) return true;
+  return /\.(mp4|mov|m4v|webm)$/i.test(file.name);
+}
+
 function buildSlideshowOrder(
   stored: string,
   photos: readonly string[],
@@ -95,7 +116,7 @@ function buildSlideshowOrder(
   return order;
 }
 
-/** Header slideshow — short labels, multi-photo selection, in-browser crop. */
+/** Header slideshow — photos and videos in one order, with in-browser crop. */
 export function SpecialistProfileMediaEditor({
   coverImageUrl,
   photoNotes,
@@ -120,15 +141,20 @@ export function SpecialistProfileMediaEditor({
   const slideshowFrames = parseSlideshowFrameMap(slideshowFramesJson);
   const videoPosters = parseVideoPosterMap(videoPostersJson);
   const cover = coverImageUrl.trim() || headerImages[0] || "";
-  const inputId = useId();
+  const mediaInputId = useId();
+  const pendingVideosRef = useRef<File[]>([]);
+  const videoCap = SPECIALIST_MEDIA_LIMITS.proPlus.videos;
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [brokenHeaderUrls, setBrokenHeaderUrls] = useState<string[]>([]);
   const [cropQueue, setCropQueue] = useState<CropQueueState | null>(null);
+  const [frameQueue, setFrameQueue] = useState<FrameQueueItem[]>([]);
+  const [frameIndex, setFrameIndex] = useState(0);
 
   const atImageLimit = headerImages.length >= limits.images;
-  const extraPhotoCount = Math.max(0, headerImages.length - limits.images);
-  const livePhotoCount = Math.min(headerImages.length, limits.images);
+  const atVideoLimit = headerVideos.length >= videoCap;
+  const currentFrame = frameQueue[frameIndex] ?? null;
 
   function markHeaderBroken(url: string) {
     setBrokenHeaderUrls((prev) =>
@@ -175,11 +201,8 @@ export function SpecialistProfileMediaEditor({
     });
   }
 
-  async function handleAddHeaderImages(event: ChangeEvent<HTMLInputElement>) {
-    /* Snapshot first — FileList is live and empties when value is cleared. */
-    const selected = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    if (selected.length === 0) return;
+  async function queueHeaderImages(selected: File[]): Promise<boolean> {
+    if (selected.length === 0 || currentFrame) return false;
 
     if (atImageLimit) {
       setError(
@@ -187,7 +210,7 @@ export function SpecialistProfileMediaEditor({
           ? `Pro allows up to ${limits.images} header images.`
           : `Free includes ${limits.images} header images.`
       );
-      return;
+      return false;
     }
 
     const remainingSlots = limits.images - headerImages.length;
@@ -219,7 +242,7 @@ export function SpecialistProfileMediaEditor({
         }
       }
 
-      if (validItems.length === 0) return;
+      if (validItems.length === 0) return false;
 
       setCropQueue({
         items: validItems,
@@ -227,9 +250,16 @@ export function SpecialistProfileMediaEditor({
         uploadedUrls: [],
         uploadedFrames: {},
       });
+      return true;
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleAddHeaderImages(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void queueHeaderImages(selected);
   }
 
   function handleAdjustExistingPhoto(index: number) {
@@ -367,6 +397,14 @@ export function SpecialistProfileMediaEditor({
     setCoverAspect(measureSlideshowCoverAspect());
   }, [currentCropItem]);
 
+  useEffect(() => {
+    if (cropQueue) return;
+    const pending = pendingVideosRef.current;
+    if (pending.length === 0) return;
+    pendingVideosRef.current = [];
+    void queueHeaderVideos(pending);
+  }, [cropQueue]);
+
   function reorderSlideshow(next: string[]) {
     const photoSet = new Set(headerImages);
     const videoSet = new Set(headerVideos);
@@ -399,17 +437,159 @@ export function SpecialistProfileMediaEditor({
     setHeaderImages(headerImages.filter((item) => item !== url));
   }
 
-  function removeHeaderVideo(url: string) {
-    const nextUrls = headerVideos.filter((item) => item !== url);
+  function commitVideos(nextUrls: string[], nextPosters: VideoPosterMap) {
+    const pruned = pruneVideoPosterMap(nextPosters, nextUrls);
+    const nextSet = new Set(nextUrls);
+    const kept = slideshowUrls.filter(
+      (url) => headerImages.includes(url) || nextSet.has(url)
+    );
+    const added = nextUrls.filter((url) => !kept.includes(url));
     onChange({
       videoNotes: serializeMediaUrlList(nextUrls),
-      videoPostersJson: serializeVideoPosterMap(
-        pruneVideoPosterMap(parseVideoPosterMap(videoPostersJson), nextUrls)
-      ),
-      headerMediaOrder: serializeMediaUrlList(
-        slideshowUrls.filter((item) => item !== url)
-      ),
+      videoPostersJson: serializeVideoPosterMap(pruned),
+      headerMediaOrder: serializeMediaUrlList([...kept, ...added]),
     });
+  }
+
+  function removeHeaderVideo(url: string) {
+    commitVideos(
+      headerVideos.filter((item) => item !== url),
+      parseVideoPosterMap(videoPostersJson)
+    );
+  }
+
+  async function queueHeaderVideos(selected: File[]) {
+    if (selected.length === 0 || !isProPlus || currentFrame || cropQueue) return;
+    if (atVideoLimit) {
+      setError(`PRO+ allows up to ${videoCap} videos.`);
+      return;
+    }
+
+    const remaining = videoCap - headerVideos.length;
+    const files = selected.slice(0, remaining);
+    setBusy(true);
+    setError(null);
+    setProgress("Reading…");
+    try {
+      const valid: FrameQueueItem[] = [];
+      for (const file of files) {
+        try {
+          const { duration } = await inspectPhoneVideoFile(file);
+          valid.push({ file, duration });
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "Could not add video."
+          );
+        }
+      }
+      if (valid.length === 0) return;
+      if (selected.length > remaining) {
+        setError(
+          `Selected ${selected.length} videos; only ${remaining} more allowed.`
+        );
+      }
+      setFrameQueue(valid);
+      setFrameIndex(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add video.");
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  async function handleAddSlideshowMedia(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (selected.length === 0 || currentFrame || cropQueue) return;
+
+    const images = selected.filter((file) => !isVideoFile(file));
+    const videos = selected.filter((file) => isVideoFile(file));
+
+    if (videos.length > 0 && !isProPlus) {
+      onUpgrade?.();
+    }
+
+    const videosToAdd = isProPlus ? videos : [];
+    if (images.length === 0 && videosToAdd.length === 0) return;
+
+    if (images.length > 0 && videosToAdd.length > 0) {
+      const started = await queueHeaderImages(images);
+      if (started) pendingVideosRef.current = videosToAdd;
+      else await queueHeaderVideos(videosToAdd);
+      return;
+    }
+
+    if (images.length > 0) {
+      await queueHeaderImages(images);
+      return;
+    }
+
+    await queueHeaderVideos(videosToAdd);
+  }
+
+  async function handleVideoFrameSave(
+    posterDataUrl: string,
+    time: number,
+    reportProgress?: (percent: number) => void
+  ) {
+    const item = currentFrame;
+    if (!item) return;
+    setBusy(true);
+    setProgress("Uploading…");
+    const posterWeight = Math.max(1, dataUrlByteLength(posterDataUrl));
+    const videoWeight = Math.max(1, item.file.size);
+    let posterPercent = 0;
+    let videoPercent = 0;
+    const reportUpload = () => {
+      const next = weightedUploadPercent([
+        { weight: posterWeight, percent: posterPercent },
+        { weight: videoWeight, percent: videoPercent },
+      ]);
+      if (next != null) reportProgress?.(next);
+    };
+    try {
+      const posterUrl = await uploadSpecialistDashboardMedia(
+        specialistId,
+        posterDataUrl,
+        "gallery",
+        (percent) => {
+          posterPercent = percent;
+          reportUpload();
+        }
+      );
+      posterPercent = 100;
+      reportUpload();
+      const videoUrl = await uploadSpecialistDashboardVideo(
+        specialistId,
+        item.file,
+        (percent) => {
+          videoPercent = percent;
+          reportUpload();
+        }
+      );
+      const nextPosters: VideoPosterMap = {
+        ...videoPosters,
+        [videoUrl]: {
+          posterUrl,
+          duration: item.duration,
+          time,
+        },
+      };
+      commitVideos([...headerVideos, videoUrl], nextPosters);
+      if (frameIndex < frameQueue.length - 1) {
+        setFrameIndex(frameIndex + 1);
+      } else {
+        setFrameQueue([]);
+        setFrameIndex(0);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload video.");
+      throw err;
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
   }
 
   const editingUrl = currentCropItem?.sourceUrl ?? "";
@@ -419,24 +599,16 @@ export function SpecialistProfileMediaEditor({
   return (
     <div className="specialist-media-editor">
       <div className="specialist-media-editor__pins">
-        <div className="specialist-media-editor__label-row">
-          <p className="login-field__label">
-            Header slideshow · {livePhotoCount}/{limits.images}
-            {!isPremium ? " · Free live" : ""}
-            {extraPhotoCount > 0
-              ? ` · ${extraPhotoCount} saved`
-              : ""}
-          </p>
-        </div>
         <p className="specialist-media-editor__hint">
-          {headerImages.length === 0 && headerVideos.length === 0
-            ? "No slideshow photos. Clients see your profile photo in the header."
-            : "Drag to reorder. Tap a photo to crop or set the cover. This order is the gallery under your name."}
+          Drag to Edit slideshow order
+        </p>
+        <p className="specialist-media-editor__usage">
+          Pics - {headerImages.length}/{limits.images} Vids {headerVideos.length}/{videoCap}
         </p>
         <div
           ref={headerDrag.rowRef}
           className="specialist-media-editor__pin-row"
-          aria-label="Header slideshow photos"
+          aria-label="Slideshow pictures and videos"
         >
           {slideshowUrls.map((url, index) => {
             const isVideo = headerVideos.includes(url);
@@ -460,12 +632,16 @@ export function SpecialistProfileMediaEditor({
                 data-result-index={index}
               >
                 {isBroken ? (
-                  <label
-                    htmlFor={inputId}
-                    className="smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add"
-                  >
+                  <label className="smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add">
                     <span aria-hidden>+</span>
                     <span>Replace</span>
+                    <input
+                      type="file"
+                      accept={`${SPECIALIST_STORAGE_ACCEPT.galleryImage},.jpg,.jpeg,.png,.webp`}
+                      className="specialist-media-editor__pin-file"
+                      onChange={(event) => void handleAddHeaderImages(event)}
+                      disabled={busy || Boolean(currentFrame)}
+                    />
                   </label>
                 ) : (
                   <button
@@ -507,6 +683,14 @@ export function SpecialistProfileMediaEditor({
                         </span>
                       </span>
                     ) : null}
+                    {isVideo &&
+                    (resolveVideoPoster(videoPosters, url)?.duration ?? 0) > 0 ? (
+                      <span className="specialist-media-editor__clip-seconds">
+                        {formatClipSecondsLabel(
+                          resolveVideoPoster(videoPosters, url)?.duration ?? 0
+                        )}
+                      </span>
+                    ) : null}
                     {notLive ? (
                       <span className="specialist-media-editor__pin-not-live">
                         Not live
@@ -535,7 +719,7 @@ export function SpecialistProfileMediaEditor({
             );
           })}
 
-          {!atImageLimit ? (
+          {!atImageLimit || !atVideoLimit ? (
             <label
               className={cn(
                 "smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add",
@@ -543,26 +727,41 @@ export function SpecialistProfileMediaEditor({
               )}
             >
               <span aria-hidden>+</span>
-              <span>{busy ? "Preparing…" : "Add"}</span>
+              <span>
+                {progress
+                  ? progress
+                  : busy
+                    ? "Preparing…"
+                    : "Pic/Vid"}
+              </span>
               <input
-                id={inputId}
+                id={mediaInputId}
                 type="file"
                 multiple
-                accept={`${SPECIALIST_STORAGE_ACCEPT.galleryImage},.jpg,.jpeg,.png,.webp`}
+                accept={[
+                  !atImageLimit
+                    ? `${SPECIALIST_STORAGE_ACCEPT.galleryImage},.jpg,.jpeg,.png,.webp,image/*`
+                    : "",
+                  !atVideoLimit
+                    ? `${SPECIALIST_STORAGE_ACCEPT.galleryVideo},video/*`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(",")}
                 className="specialist-media-editor__pin-file"
-                onChange={(event) => void handleAddHeaderImages(event)}
-                disabled={busy}
+                onChange={(event) => void handleAddSlideshowMedia(event)}
+                disabled={busy || Boolean(currentFrame) || Boolean(cropQueue)}
               />
             </label>
-          ) : !isPremium ? (
+          ) : !isPremium || !isProPlus ? (
             <button
               type="button"
               className="smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add specialist-media-editor__pin-tile--locked"
               onClick={() => onUpgrade?.()}
-              aria-label="Unlock more slideshow photos with Pro"
+              aria-label="Unlock more slideshow photos and videos"
             >
               <LockIcon className="specialist-media-editor__add-lock" />
-              <span>Add</span>
+              <span>Pic/Vid</span>
             </button>
           ) : null}
         </div>
@@ -630,6 +829,23 @@ export function SpecialistProfileMediaEditor({
           onSave={async (imageData, frame, _area, _rotation, reportProgress) => {
             await handleFrameSave(imageData, frame, reportProgress);
           }}
+        />
+      ) : null}
+
+      {currentFrame ? (
+        <ProfileVideoFramePicker
+          file={currentFrame.file}
+          duration={currentFrame.duration}
+          stepBadge={
+            frameQueue.length > 1
+              ? `Video ${frameIndex + 1} of ${frameQueue.length}`
+              : undefined
+          }
+          onCancel={() => {
+            setFrameQueue([]);
+            setFrameIndex(0);
+          }}
+          onSave={handleVideoFrameSave}
         />
       ) : null}
     </div>

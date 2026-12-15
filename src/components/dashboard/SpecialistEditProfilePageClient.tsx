@@ -20,7 +20,6 @@ import {
 } from "@/components/dashboard/specialist/ProfileEditSection";
 import { SpecialistProfileMediaEditor } from "@/components/dashboard/specialist/SpecialistProfileMediaEditor";
 import { SpecialistTransformationsEditor } from "@/components/dashboard/specialist/SpecialistTransformationsEditor";
-import { SpecialistVideosEditor } from "@/components/dashboard/specialist/SpecialistVideosEditor";
 import { SpecialistIntroVideoEditor } from "@/components/dashboard/specialist/SpecialistIntroVideoEditor";
 import { ProfileMediaUploadField } from "@/components/dashboard/specialist/ProfileMediaUploadField";
 import { SpecialistPendingApprovalNotice } from "@/components/dashboard/specialist/SpecialistPendingApprovalNotice";
@@ -30,6 +29,7 @@ import { useToast } from "@/components/ui/toast";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useManagedSpecialistProfile } from "@/hooks/useManagedSpecialistProfile";
 import { useProfileKeyboardChrome } from "@/hooks/useProfileKeyboardChrome";
+import { useSpecialistSettingsFieldFocus } from "@/hooks/useSpecialistSettingsFieldFocus";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { SPECIALIST_DASHBOARD_PATH, SPECIALIST_DASHBOARD_PROFILE_TAB_HREF } from "@/lib/auth-routes";
 import { SPECIALIST_ONBOARDING_RESUME_HREF } from "@/lib/join-flow";
@@ -109,6 +109,10 @@ import {
 import { parseGender } from "@/lib/gender";
 import { canonicalizeProfessionLabel } from "@/lib/profession-category";
 import { FREE_FIRST_SESSION_LABEL, trainerOffersFreeFirstSession } from "@/lib/free-first-session";
+import {
+  SPECIALIST_MEDIA_LIMITS,
+  specialistMediaLimitsForPlan,
+} from "@/lib/specialist-media-limits";
 import { RIGHT_FIT_SECTION_TITLE } from "@/lib/specialist-right-fit";
 import {
   SPECIALIST_FAQ_QUESTIONS,
@@ -150,6 +154,10 @@ export function SpecialistEditProfilePageClient({
   const { formDefaults, saveForm, application, trainer, trainerId, isHydrated } =
     useManagedSpecialistProfile();
 
+  const [settingsFocusRoot, setSettingsFocusRoot] = useState<HTMLDivElement | null>(
+    null
+  );
+  useSpecialistSettingsFieldFocus(settingsFocusRoot);
   const [editingSection, setEditingSection] = useState<SectionId | null>(null);
   const [sectionDraft, setSectionDraft] = useState<SpecialistProfileEditForm | null>(
     null
@@ -508,6 +516,7 @@ export function SpecialistEditProfilePageClient({
 
   const editorBody = (
     <div
+      ref={setSettingsFocusRoot}
       className={cn(
         "dashboard-edit dashboard-edit--profile dashboard-edit--sections",
         isModal && "dashboard-edit--full-editor-modal"
@@ -551,7 +560,7 @@ export function SpecialistEditProfilePageClient({
               el?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
           >
-            Edit pictures/slideshow
+            Pics/Vids/Slideshow
           </button>
         </div>
 
@@ -1266,20 +1275,8 @@ export function SpecialistEditProfilePageClient({
             }
             editContent={
               <SpecialistPricingFields
-                priceMin={
-                  resolveTrainerSessionPriceRange({
-                    pricePerSession: form.pricePerSession,
-                    pricePerSessionMin: form.pricePerSessionMin,
-                    pricePerSessionMax: form.pricePerSessionMax,
-                  }).min
-                }
-                priceMax={
-                  resolveTrainerSessionPriceRange({
-                    pricePerSession: form.pricePerSession,
-                    pricePerSessionMin: form.pricePerSessionMin,
-                    pricePerSessionMax: form.pricePerSessionMax,
-                  }).max
-                }
+                priceMin={form.pricePerSessionMin}
+                priceMax={form.pricePerSessionMax}
                 onRangeChange={(min, max) => {
                   setSectionDraft((prev) =>
                     prev
@@ -1373,15 +1370,17 @@ export function SpecialistEditProfilePageClient({
                   emptyLabel="Add profile photo"
                 />
                 <ProfileEditViewField
-                  label="Header photos"
+                  label="Pics / vids"
                   value={
-                    savedForm.photoNotes.trim()
-                      ? `${savedForm.photoNotes
-                          .split("\n")
-                          .filter(Boolean).length} photo(s)`
+                    savedForm.photoNotes.trim() || savedForm.videoNotes.trim()
+                      ? `Pics - ${
+                          savedForm.photoNotes.split("\n").filter(Boolean).length
+                        }/${specialistMediaLimitsForPlan(isPremium, isProPlus).images} Vids ${
+                          savedForm.videoNotes.split("\n").filter(Boolean).length
+                        }/${SPECIALIST_MEDIA_LIMITS.proPlus.videos}`
                       : ""
                   }
-                  emptyLabel="Add header photos"
+                  emptyLabel="Add pics and vids"
                 />
                 <ProfileEditViewField
                   label="Intro video"
@@ -1393,17 +1392,6 @@ export function SpecialistEditProfilePageClient({
                       : ""
                   }
                   emptyLabel="Add intro video"
-                />
-                <ProfileEditViewField
-                  label="Videos"
-                  value={
-                    savedForm.videoNotes.trim()
-                      ? `${savedForm.videoNotes
-                          .split("\n")
-                          .filter(Boolean).length} video(s)`
-                      : ""
-                  }
-                  emptyLabel="Add profile videos"
                 />
                 <ProfileEditViewField
                   label="Client Results"
@@ -1450,18 +1438,6 @@ export function SpecialistEditProfilePageClient({
                   introVideoUrl={form.introVideoUrl}
                   introVideoPosterJson={form.introVideoPosterJson}
                   isPremium={isPremium}
-                  specialistId={trainerId}
-                  onUpgrade={() => setUpgradeOpen(true)}
-                  onChange={(next) => {
-                    setSectionDraft((prev) =>
-                      prev ? { ...prev, ...next } : prev
-                    );
-                  }}
-                />
-                <SpecialistVideosEditor
-                  videoNotes={form.videoNotes}
-                  videoPostersJson={form.videoPostersJson}
-                  isProPlus={isProPlus}
                   specialistId={trainerId}
                   onUpgrade={() => setUpgradeOpen(true)}
                   onChange={(next) => {
