@@ -34,6 +34,7 @@ import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { buildLeaveReviewHref } from "@/lib/reviews/leave-review-href";
 import {
+  quickClientSignupPasswordError,
   startInquiryQuickAccount,
   signInClientForInquiry,
 } from "@/lib/auth/inquiry-auth";
@@ -210,6 +211,7 @@ export function SpecialistInquirySheet({
   const [email, setEmail] = useState("");
   const [ofAge, setOfAge] = useState(false);
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [syncedOpenKey, setSyncedOpenKey] = useState("");
   const submittingRef = useRef(false);
   const [keyboardViewport, setKeyboardViewport] = useState({
@@ -538,6 +540,11 @@ export function SpecialistInquirySheet({
       setError(AGE_CONFIRMATION_ERROR);
       return;
     }
+    const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
     const validation = validateInquiryDraft(draft);
     if (!validation.ok) {
       setError(validation.message);
@@ -553,6 +560,7 @@ export function SpecialistInquirySheet({
     const result = await startInquiryQuickAccount({
       firstName,
       email,
+      password,
       returnPath: profilePath,
     });
 
@@ -875,11 +883,15 @@ export function SpecialistInquirySheet({
                   idPrefix="inquiry"
                   firstName={firstName}
                   email={email}
+                  password={password}
+                  confirmPassword={confirmPassword}
                   onFirstNameChange={setFirstName}
                   onEmailChange={setEmail}
+                  onPasswordChange={setPassword}
+                  onConfirmPasswordChange={setConfirmPassword}
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
-                  supportText={`Enter your name and email so we can send it to ${specialistName}.`}
+                  supportText={`Enter your name, email, and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}
 
@@ -1020,7 +1032,7 @@ export function SpecialistInquirySheet({
                     </p>
                     {!isSignedIn ? (
                       <p className="inquiry-sheet__helper">
-                        Next you’ll add your name and email — then we send it.
+                        Next you’ll add your name, email, and a password — then we send it.
                       </p>
                     ) : null}
                   </>

@@ -30,6 +30,7 @@ import { useAuthSession } from "@/hooks/useAuthSession";
 import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import {
+  quickClientSignupPasswordError,
   signInClientForInquiry,
   startInquiryQuickAccount,
 } from "@/lib/auth/inquiry-auth";
@@ -118,6 +119,7 @@ export function ConsultationBookSheet({
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [ofAge, setOfAge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -140,6 +142,7 @@ export function ConsultationBookSheet({
     setFirstName("");
     setEmail("");
     setPassword("");
+    setConfirmPassword("");
     setOfAge(false);
     setError(null);
     setSending(false);
@@ -303,6 +306,11 @@ export function ConsultationBookSheet({
       setError(AGE_CONFIRMATION_ERROR);
       return;
     }
+    const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
     const validation = validateInquiryDraft(draft);
     if (!validation.ok) {
       setError(validation.message);
@@ -316,6 +324,7 @@ export function ConsultationBookSheet({
     const result = await startInquiryQuickAccount({
       firstName,
       email,
+      password,
       returnPath: draft.profilePath,
     });
     if (result.ok === "email_sent") {
@@ -659,11 +668,15 @@ export function ConsultationBookSheet({
                   idPrefix="consultation"
                   firstName={firstName}
                   email={email}
+                  password={password}
+                  confirmPassword={confirmPassword}
                   onFirstNameChange={setFirstName}
                   onEmailChange={setEmail}
+                  onPasswordChange={setPassword}
+                  onConfirmPasswordChange={setConfirmPassword}
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
-                  supportText={`Enter your name and email so we can send it to ${specialistName}.`}
+                  supportText={`Enter your name, email, and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}
 
@@ -765,7 +778,7 @@ export function ConsultationBookSheet({
                     </p>
                     {!isSignedIn ? (
                       <p className="inquiry-sheet__helper">
-                        Next you’ll add your name and email — then we send it.
+                        Next you’ll add your name, email, and a password — then we send it.
                       </p>
                     ) : null}
                   </>

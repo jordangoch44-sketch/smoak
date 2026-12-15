@@ -316,7 +316,7 @@ export interface LoadedSpecialistOnboardingDraft {
 export function parseSpecialistOnboardingDraftRecord(
   parsed: unknown
 ): LoadedSpecialistOnboardingDraft | null {
-  if (!parsed || typeof parsed !== "object") return null;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const record = parsed as SpecialistOnboardingDraftRecord;
   const wizardStep =
     typeof record.wizardStep === "number" && Number.isFinite(record.wizardStep)

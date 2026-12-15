@@ -368,9 +368,12 @@ export function getSpecialistInterviewResumeBeatId(
     serviceType: state.serviceType,
   };
   const beats = listSpecialistInterviewBeats(context);
+  /* The confirm field lives only in the form. A saved password was already matched. */
   const firstIncomplete =
     beats.find((beat) =>
-      Boolean(getSpecialistInterviewBeatError(beat, state, context))
+      Boolean(
+        getSpecialistInterviewBeatError(beat, state, context, state.password)
+      )
     ) ?? beats[beats.length - 1];
   const inferred = firstIncomplete.id;
 

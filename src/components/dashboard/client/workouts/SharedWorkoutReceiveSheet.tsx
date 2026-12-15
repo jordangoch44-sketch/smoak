@@ -13,6 +13,7 @@ import { useAuthSession } from "@/hooks/useAuthSession";
 import { useClientCoaching } from "@/hooks/useClientCoaching";
 import { useClientWorkouts } from "@/hooks/useClientWorkouts";
 import { WORKOUTS_PATH } from "@/lib/auth-routes";
+import { quickClientSignupPasswordError } from "@/lib/auth/inquiry-auth";
 import { getAuthCallbackUrl } from "@/lib/auth/site-origin";
 import { lockOverlayDocumentScroll } from "@/lib/lock-overlay-scroll";
 import { cn } from "@/lib/utils";
@@ -61,6 +62,7 @@ export function SharedWorkoutReceiveSheet({
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [ofAge, setOfAge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -129,9 +131,16 @@ export function SharedWorkoutReceiveSheet({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (mode === "signup" && !ofAge) {
-      setAuthError(AGE_CONFIRMATION_ERROR);
-      return;
+    if (mode === "signup") {
+      if (!ofAge) {
+        setAuthError(AGE_CONFIRMATION_ERROR);
+        return;
+      }
+      const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+      if (passwordError) {
+        setAuthError(passwordError);
+        return;
+      }
     }
     setBusy(true);
     setAuthError(null);
@@ -300,6 +309,18 @@ export function SharedWorkoutReceiveSheet({
                 onChange={(event) => setPassword(event.target.value)}
               />
             </label>
+            {mode === "signup" ? (
+              <label className="shared-workout-sheet__field">
+                <span>Confirm password</span>
+                <input
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                />
+              </label>
+            ) : null}
             {mode === "signup" ? (
               <LegalAgreementNotice ofAge={ofAge} onOfAgeChange={setOfAge} />
             ) : null}

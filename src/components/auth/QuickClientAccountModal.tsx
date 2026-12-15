@@ -25,7 +25,7 @@ import {
 import {
   ensureInquiryClientProfileAfterAuth,
   QUICK_CLIENT_EMAIL_PATTERN,
-  QUICK_CLIENT_PASSWORD_MIN_LENGTH,
+  quickClientSignupPasswordError,
   signInClientForAccount,
   signInClientForSave,
   startMenuQuickAccount,
@@ -297,14 +297,9 @@ export function QuickClientAccountModal({
       return;
     }
 
-    if (password.length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
-      setError(
-        `Password must be at least ${QUICK_CLIENT_PASSWORD_MIN_LENGTH} characters.`
-      );
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords don’t match.");
+    const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (!ofAge) {

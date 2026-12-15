@@ -15,7 +15,7 @@ import { SITE_ROUTES } from "@/lib/navigation";
 import {
   ensureInquiryClientProfileAfterAuth,
   QUICK_CLIENT_EMAIL_PATTERN,
-  QUICK_CLIENT_PASSWORD_MIN_LENGTH,
+  quickClientSignupPasswordError,
   signInClientForAccount,
   startMenuQuickAccount,
 } from "@/lib/auth/inquiry-auth";
@@ -89,14 +89,9 @@ export function ReviewAccountGate({
       setError("Enter a valid email address.");
       return;
     }
-    if (password.length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
-      setError(
-        `Password must be at least ${QUICK_CLIENT_PASSWORD_MIN_LENGTH} characters.`
-      );
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords don’t match.");
+    const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (!ofAge) {
@@ -326,7 +321,7 @@ export function ReviewAccountGate({
                   className="review-modal__label"
                   htmlFor={`${formId}-confirm`}
                 >
-                  Verify password
+                  Confirm password
                 </label>
                 <div className="review-account-gate__field">
                   <LockIcon className="review-account-gate__field-icon" />

@@ -13,6 +13,7 @@ import { useAuthSession } from "@/hooks/useAuthSession";
 import { AGE_CONFIRMATION_ERROR } from "@/components/legal/LegalAgreementNotice";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import {
+  quickClientSignupPasswordError,
   signInClientForAccount,
   startQuickClientAccount,
 } from "@/lib/auth/inquiry-auth";
@@ -68,6 +69,7 @@ export function WriteSpecialistReviewForm({
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [ofAge, setOfAge] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [descriptionRejected, setDescriptionRejected] = useState(false);
@@ -196,6 +198,11 @@ export function WriteSpecialistReviewForm({
       setAccountError(AGE_CONFIRMATION_ERROR);
       return;
     }
+    const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+    if (passwordError) {
+      setAccountError(passwordError);
+      return;
+    }
     submittingRef.current = true;
     setSubmitting(true);
     setAccountError(null);
@@ -203,6 +210,7 @@ export function WriteSpecialistReviewForm({
     const result = await startQuickClientAccount({
       firstName,
       email,
+      password,
       returnPath: `${window.location.pathname}${window.location.search}`,
       accountSource: "account_menu",
       resumeQuery: "account",
@@ -231,7 +239,7 @@ export function WriteSpecialistReviewForm({
       email: result.session.email,
       firstName: firstName.trim() || result.session.firstName,
     });
-  }, [email, finishSignedIn, firstName, ofAge, refreshSession]);
+  }, [confirmPassword, email, finishSignedIn, firstName, ofAge, password, refreshSession]);
 
   const handleAccountSignIn = useCallback(async () => {
     if (submittingRef.current) return;
@@ -316,9 +324,13 @@ export function WriteSpecialistReviewForm({
                 idPrefix="review-account"
                 firstName={firstName}
                 email={email}
+                password={password}
+                confirmPassword={confirmPassword}
                 onFirstNameChange={setFirstName}
                 onEmailChange={setEmail}
-                supportText="Your review is ready. Add your name and email to post it."
+                onPasswordChange={setPassword}
+                onConfirmPasswordChange={setConfirmPassword}
+                supportText="Your review is ready. Add your name, email, and a password to post it."
                 privacyText="You can finish your profile later."
                 ofAge={ofAge}
                 onOfAgeChange={setOfAge}

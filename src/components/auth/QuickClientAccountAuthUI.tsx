@@ -59,8 +59,12 @@ export interface QuickClientAccountSignupFieldsProps {
   idPrefix: string;
   firstName: string;
   email: string;
+  password: string;
+  confirmPassword: string;
   onFirstNameChange: (value: string) => void;
   onEmailChange: (value: string) => void;
+  onPasswordChange: (value: string) => void;
+  onConfirmPasswordChange: (value: string) => void;
   /** Inquiry sheet — paragraph above fields */
   supportText?: ReactNode;
   /** Inquiry sheet — note under the email field */
@@ -74,8 +78,12 @@ export function QuickClientAccountSignupFields({
   idPrefix,
   firstName,
   email,
+  password,
+  confirmPassword,
   onFirstNameChange,
   onEmailChange,
+  onPasswordChange,
+  onConfirmPasswordChange,
   supportText,
   privacyText = "We share your email with the specialist so they can reply. You can finish your profile later.",
   ofAge,
@@ -109,6 +117,30 @@ export function QuickClientAccountSignupFields({
         inputMode="email"
         value={email}
         onChange={(event) => onEmailChange(event.target.value)}
+      />
+      <label className={classes.label} htmlFor={`${idPrefix}-password`}>
+        Password
+      </label>
+      <input
+        id={`${idPrefix}-password`}
+        type="password"
+        className={classes.input}
+        autoComplete="new-password"
+        placeholder="Create a password"
+        value={password}
+        onChange={(event) => onPasswordChange(event.target.value)}
+      />
+      <label className={classes.label} htmlFor={`${idPrefix}-confirm-password`}>
+        Confirm password
+      </label>
+      <input
+        id={`${idPrefix}-confirm-password`}
+        type="password"
+        className={classes.input}
+        autoComplete="new-password"
+        placeholder="Re-enter your password"
+        value={confirmPassword}
+        onChange={(event) => onConfirmPasswordChange(event.target.value)}
       />
       {variant === "login-gate" ? (
         <p className={classes.helper}>You can complete your profile anytime.</p>

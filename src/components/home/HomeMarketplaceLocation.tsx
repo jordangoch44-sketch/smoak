@@ -8,7 +8,7 @@ import { completeGeolocationAsync } from "@/lib/user-location-store";
 import { cn } from "@/lib/utils";
 
 /**
- * Quiet line under the marketplace search bar.
+ * Location control under the marketplace search bar.
  * Asks for the device location, then shows the saved place.
  */
 export function HomeMarketplaceLocation() {
@@ -81,6 +81,7 @@ export function HomeMarketplaceLocation() {
         ref={buttonRef}
         className={cn(
           "home-marketplace-location__btn",
+          !hasLocation && "home-marketplace-location__btn--prompt",
           hasLocation && "home-marketplace-location__btn--set",
           isPanelOpen && "home-marketplace-location__btn--open"
         )}

@@ -19,6 +19,7 @@ import {
 } from "@/lib/inquiry/inquiry-session-flags";
 import type { AuthSession } from "@/types/auth";
 import { getAuthCallbackUrl } from "@/lib/auth/site-origin";
+import { markInquirySignupWelcomePending } from "@/lib/email/send-inquiry-signup-welcome-client";
 
 export type QuickClientAuthResult =
   | { ok: true; session: AuthSession; mode: "session" }
@@ -27,6 +28,20 @@ export type QuickClientAuthResult =
 
 export const QUICK_CLIENT_PASSWORD_MIN_LENGTH = 8;
 export const QUICK_CLIENT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Shared check for every client quick signup: create a password, then confirm it. */
+export function quickClientSignupPasswordError(
+  password: string,
+  confirmPassword: string
+): string | null {
+  if (password.trim().length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
+    return `Password must be at least ${QUICK_CLIENT_PASSWORD_MIN_LENGTH} characters.`;
+  }
+  if (password !== confirmPassword) {
+    return "Passwords don’t match.";
+  }
+  return null;
+}
 
 function existingAccountMessage(source: QuickAccountSource): string {
   if (source === "saved_specialist") {
@@ -41,17 +56,6 @@ function existingAccountMessage(source: QuickAccountSource): string {
 function firstNameFromEmail(email: string): string {
   const local = email.split("@")[0]?.trim() ?? "";
   return local.replace(/[._+-]+/g, " ").slice(0, 40) || "there";
-}
-
-/** Password the person never sees. They choose a real one after the inquiry sends. */
-function ephemeralClientPassword(): string {
-  const randomPart =
-    typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID().slice(0, 10)
-      : Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) =>
-          b.toString(16).padStart(2, "0")
-        ).join("");
-  return `Smoac-${randomPart}!aA1`;
 }
 
 function mapPasswordSignupResult(
@@ -199,33 +203,29 @@ async function startQuickClientAccountWithPassword(params: {
 }
 
 /**
- * Shared low-friction client signup for inquiry + save flows.
- * A chosen password (save / account menu) creates the client immediately.
- * Inquiry has no password yet. Sign-up still creates the session directly:
- * magic-link mail fails after Auth has already created the user, and the
- * old fallback then told every new address they already had an account.
+ * Shared client signup for inquiry, save, reviews, and the account menu.
+ * The person chooses the password before the account exists, so they can
+ * sign back in. Sign-up still creates the session directly: magic-link mail
+ * fails after Auth has already created the user, and the old fallback then
+ * told every new address they already had an account.
  */
 export async function startQuickClientAccount(params: {
   firstName?: string;
   email: string;
-  password?: string;
+  password: string;
   returnPath: string;
   accountSource: QuickAccountSource;
   /** Query flag restored after magic-link callback */
   resumeQuery: "inquiry" | "save" | "account";
 }): Promise<QuickClientAuthResult> {
   const email = params.email.trim().toLowerCase();
-  const password = params.password?.trim() ?? "";
-  const firstName =
-    params.firstName?.trim() || (password ? firstNameFromEmail(email) : "");
+  const password = params.password.trim();
+  const firstName = params.firstName?.trim() || firstNameFromEmail(email);
 
-  if (!password && !firstName) {
-    return { ok: false, message: "Enter your first name." };
-  }
   if (!QUICK_CLIENT_EMAIL_PATTERN.test(email)) {
     return { ok: false, message: "Enter a valid email address." };
   }
-  if (password && password.length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
+  if (password.length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
     return {
       ok: false,
       message: `Password must be at least ${QUICK_CLIENT_PASSWORD_MIN_LENGTH} characters.`,
@@ -242,30 +242,35 @@ export async function startQuickClientAccount(params: {
   return startQuickClientAccountWithPassword({
     firstName,
     email,
-    password: password || ephemeralClientPassword(),
+    password,
     returnPath: params.returnPath,
     accountSource: params.accountSource,
     resumeQuery: params.resumeQuery,
-    passwordSetupStatus: password ? "complete" : "pending",
+    passwordSetupStatus: "complete",
   });
 }
 
 export async function startInquiryQuickAccount(params: {
   firstName: string;
   email: string;
+  password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
-  return startQuickClientAccount({
+  const result = await startQuickClientAccount({
     ...params,
     accountSource: "specialist_inquiry",
     resumeQuery: "inquiry",
   });
+  if (result.ok === true || result.ok === "email_sent") {
+    markInquirySignupWelcomePending(params.email);
+  }
+  return result;
 }
 
 export async function startSaveQuickAccount(params: {
   firstName?: string;
   email: string;
-  password?: string;
+  password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
   return startQuickClientAccount({
@@ -278,7 +283,7 @@ export async function startSaveQuickAccount(params: {
 export async function startMenuQuickAccount(params: {
   firstName?: string;
   email: string;
-  password?: string;
+  password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
   return startQuickClientAccount({

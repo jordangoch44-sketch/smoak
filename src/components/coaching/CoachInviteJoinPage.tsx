@@ -9,6 +9,7 @@ import {
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
+import { quickClientSignupPasswordError } from "@/lib/auth/inquiry-auth";
 import { getMarketplaceAuthClient } from "@/lib/auth/marketplace-auth";
 import { getAuthCallbackUrl } from "@/lib/auth/site-origin";
 import {
@@ -40,6 +41,7 @@ export function CoachInviteJoinPage({ token }: { token: string }) {
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [ofAge, setOfAge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,9 +96,16 @@ export function CoachInviteJoinPage({ token }: { token: string }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (mode === "signup" && !ofAge) {
-      setError(AGE_CONFIRMATION_ERROR);
-      return;
+    if (mode === "signup") {
+      if (!ofAge) {
+        setError(AGE_CONFIRMATION_ERROR);
+        return;
+      }
+      const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+      if (passwordError) {
+        setError(passwordError);
+        return;
+      }
     }
     setBusy(true);
     setError(null);
@@ -244,6 +253,19 @@ export function CoachInviteJoinPage({ token }: { token: string }) {
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
+        {mode === "signup" ? (
+          <label className="coach-join__field">
+            Confirm password
+            <input
+              className="roster-send__input"
+              type="password"
+              autoComplete="new-password"
+              required
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
+          </label>
+        ) : null}
         {mode === "signup" ? (
           <p className="coach-join__muted">At least 8 characters.</p>
         ) : null}

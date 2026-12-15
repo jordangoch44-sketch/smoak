@@ -31,6 +31,22 @@ import { getSpecialistApplicationById } from "@/lib/specialist-application-stora
 import { getAuthSiteOrigin } from "@/lib/auth/site-origin";
 import { labelsForInquiryTopics, labelForInquiryAction } from "@/lib/inquiry-options";
 import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-unavailable";
+import { sendInquirySignupWelcomeIfPending } from "@/lib/email/send-inquiry-signup-welcome-client";
+
+function welcomeAfterInquirySignup(
+  input: SubmitInquiryInput,
+  conversationId: string
+): void {
+  void sendInquirySignupWelcomeIfPending({
+    email: input.clientEmail,
+    firstName: input.clientFirstName,
+    specialistName: input.specialistName,
+    message: input.message,
+    inquiryAction: input.inquiryAction,
+    inquiryTopics: input.inquiryTopics,
+    conversationId,
+  });
+}
 
 function dispatchInquiryUpdated(): void {
   if (typeof window === "undefined") return;
@@ -153,6 +169,7 @@ export async function submitSpecialistInquiry(
           trackInquiryEvent("inquiry_sent", {
             specialistId: normalized.specialistId,
           });
+          welcomeAfterInquirySignup(normalized, result.conversationId);
         } else {
           trackInquiryEvent("inquiry_failed", { reason: result.message });
         }
@@ -244,6 +261,7 @@ export async function submitSpecialistInquiry(
       specialistId: normalized.specialistId,
       local: true,
     });
+    welcomeAfterInquirySignup(normalized, local.conversationId);
     return {
       ok: true,
       conversationId: local.conversationId,
