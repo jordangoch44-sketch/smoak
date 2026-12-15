@@ -59,7 +59,7 @@ export function useSpecialistSettingsFieldFocus(root: HTMLElement | null) {
     }
 
     function reaffirm() {
-      if (!root.isConnected) return;
+      if (!root?.isConnected) return;
       sync(document.activeElement);
     }
 
