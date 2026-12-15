@@ -9,6 +9,9 @@ import { load, type MapKit } from "@apple/mapkit-loader";
 export type AppleMapKit = MapKit;
 
 let mapkitPromise: Promise<AppleMapKit> | null = null;
+let appleMapsAuthFailed = false;
+let appleMapsConsoleWatchInstalled = false;
+const appleMapsAuthListeners = new Set<() => void>();
 
 export function getAppleMapsToken(): string | undefined {
   const token =
@@ -22,6 +25,67 @@ export function isAppleMapsConfigured(): boolean {
   return Boolean(getAppleMapsToken());
 }
 
+/** True after MapKit rejects the token (invalid, or over the daily limit). */
+export function hasAppleMapsAuthFailed(): boolean {
+  return appleMapsAuthFailed;
+}
+
+export function subscribeAppleMapsAuthFailed(listener: () => void): () => void {
+  appleMapsAuthListeners.add(listener);
+  return () => {
+    appleMapsAuthListeners.delete(listener);
+  };
+}
+
+function markAppleMapsAuthFailed() {
+  if (appleMapsAuthFailed) return;
+  appleMapsAuthFailed = true;
+  appleMapsAuthListeners.forEach((listener) => listener());
+}
+
+function noteAppleMapsAuthMessage(text: string) {
+  if (
+    text.includes("authorization token is invalid") ||
+    text.includes("daily usage limit has exceeded")
+  ) {
+    markAppleMapsAuthFailed();
+  }
+}
+
+function watchAppleMapsAuth(mapkit: AppleMapKit) {
+  /*
+   * MapKit logs the rejection and dispatches it on an internal object, not
+   * the public `mapkit` namespace, so the console line is the reliable signal.
+   */
+  if (!appleMapsConsoleWatchInstalled) {
+    appleMapsConsoleWatchInstalled = true;
+    const original = console.error.bind(console);
+    console.error = (...args: unknown[]) => {
+      const text = args.map((part) => String(part)).join(" ");
+      if (
+        text.includes("authorization token is invalid") ||
+        text.includes("daily usage limit has exceeded")
+      ) {
+        markAppleMapsAuthFailed();
+        return;
+      }
+      original(...args);
+    };
+  }
+
+  mapkit.addEventListener("error", (event: Event) => {
+    const status =
+      "status" in event && typeof event.status === "string" ? event.status : "";
+    const message =
+      "message" in event && typeof event.message === "string" ? event.message : "";
+    if (status === "Unauthorized" || status === "Too Many Requests") {
+      markAppleMapsAuthFailed();
+    } else {
+      noteAppleMapsAuthMessage(message);
+    }
+  });
+}
+
 /** Load MapKit once per page (map + annotations). */
 export function loadAppleMapKit(): Promise<AppleMapKit> {
   const token = getAppleMapsToken();
@@ -30,13 +94,26 @@ export function loadAppleMapKit(): Promise<AppleMapKit> {
   }
   if (!mapkitPromise) {
     mapkitPromise = load({
-      token,
       language: "en-US",
       libraries: ["map", "annotations", "overlays", "services"],
-    }).catch((error) => {
-      mapkitPromise = null;
-      throw error;
-    });
+    })
+      .then((mapkit) => {
+        watchAppleMapsAuth(mapkit);
+        try {
+          mapkit.init({
+            authorizationCallback: (done) => {
+              done(token);
+            },
+          });
+        } catch {
+          /* MapKit was already initialized by an earlier script tag. */
+        }
+        return mapkit;
+      })
+      .catch((error) => {
+        mapkitPromise = null;
+        throw error;
+      });
   }
   return mapkitPromise;
 }

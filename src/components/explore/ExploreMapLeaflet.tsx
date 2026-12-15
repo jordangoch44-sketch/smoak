@@ -41,6 +41,11 @@ import {
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { ExploreMapBottomCard } from "./ExploreMapBottomCard";
 import { ExploreMapSearchRing } from "./ExploreMapSearchRing";
+import { ExploreMapVeil } from "./ExploreMapVeil";
+import {
+  useExploreMapOnline,
+  whenMapPinsPainted,
+} from "./useExploreMapOnline";
 import { cn } from "@/lib/utils";
 
 export type ExploreMapArea = {
@@ -72,6 +77,11 @@ export interface ExploreMapProps {
    * when several share a location. Stays put until the next search.
    */
   pinFaceSeed?: number;
+  /**
+   * Catalog is still empty. Keep the map veiled so an empty frame does not
+   * flash before specialist pins exist.
+   */
+  specialistsPending?: boolean;
   /** Display-only: no drag / zoom (default true) */
   locked?: boolean;
   /** `split` = compact height; `panel` = full map view; `hero` = full-bleed under header; `column` = desktop split rail */
@@ -169,6 +179,7 @@ export function ExploreMapLeaflet({
   searchLoading = false,
   onRecenterSearch,
   pinFaceSeed = 0,
+  specialistsPending = false,
   locked = true,
   variant = "panel",
   showNotes = true,
@@ -244,6 +255,36 @@ export function ExploreMapLeaflet({
   }, [trainers, pinFaceSeed]);
   const clustersRef = useRef(clusters);
   clustersRef.current = clusters;
+  const pinSignature = useMemo(() => {
+    const meKey = userLocationDot
+      ? `me:${userLocationDot.latitude.toFixed(4)},${userLocationDot.longitude.toFixed(4)}`
+      : "me:none";
+    return `${clustersPinSignature(clusters)}|${meKey}`;
+  }, [clusters, userLocationDot]);
+  const pinSignatureRef = useRef(pinSignature);
+  pinSignatureRef.current = pinSignature;
+  const frameToken = areaCenter
+    ? `${areaCenter.latitude.toFixed(4)},${areaCenter.longitude.toFixed(4)}`
+    : "open";
+  const {
+    showVeil,
+    revealed,
+    noteBasemapSettled,
+    markPinsPlaced,
+    reset,
+  } = useExploreMapOnline({
+    pinSignature,
+    frameToken,
+    hold: specialistsPending,
+  });
+  const revealedRef = useRef(revealed);
+  revealedRef.current = revealed;
+  const noteBasemapSettledRef = useRef(noteBasemapSettled);
+  noteBasemapSettledRef.current = noteBasemapSettled;
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+  const markPinsPlacedRef = useRef(markPinsPlaced);
+  markPinsPlacedRef.current = markPinsPlaced;
 
   const readViewport = useCallback(() => {
     const map = mapRef.current;
@@ -410,6 +451,7 @@ export function ExploreMapLeaflet({
     let cancelled = false;
     let map: import("leaflet").Map | null = null;
     const invalidateTimeouts: number[] = [];
+    resetRef.current();
 
     async function mountMap() {
       const el = containerRef.current;
@@ -453,13 +495,18 @@ export function ExploreMapLeaflet({
       }
 
       const basemap = getExploreMapBasemap();
-      L.tileLayer(basemap.url, {
+      const tiles = L.tileLayer(basemap.url, {
         maxZoom: basemap.maxZoom,
         detectRetina: basemap.detectRetina ?? false,
         ...(basemap.subdomains ? { subdomains: basemap.subdomains } : {}),
         className: `explore-map-tiles ${basemap.tileModifierClass}`,
         attribution: basemap.attribution,
       }).addTo(map);
+      const noteTiles = () => {
+        if (!revealedRef.current) noteBasemapSettledRef.current();
+      };
+      tiles.on("load", noteTiles);
+      invalidateTimeouts.push(window.setTimeout(noteTiles, 1600));
 
       markersLayerRef.current = L.layerGroup().addTo(map);
       mapRef.current = map;
@@ -481,6 +528,7 @@ export function ExploreMapLeaflet({
           else noteProgrammaticMoveEndRef.current();
         }, 180);
         emitPendingFromMap(map!);
+        if (!revealedRef.current) noteBasemapSettledRef.current();
       };
       const onMoveStart = () => {
         if (Date.now() < suppressUntilRef.current && !userMapGestureRef.current) {
@@ -642,7 +690,17 @@ export function ExploreMapLeaflet({
       ? `me:${userLocationDot.latitude.toFixed(4)},${userLocationDot.longitude.toFixed(4)}`
       : "me:none";
     const signature = `${mapEpoch}|${clustersPinSignature(clusters)}|${meKey}`;
-    if (pinsSignatureRef.current === signature) return;
+    const revealSignature = pinSignatureRef.current;
+    const settleReveal = () => {
+      void whenMapPinsPainted(containerRef.current).then(() => {
+        if (pinSignatureRef.current !== revealSignature) return;
+        markPinsPlacedRef.current(revealSignature);
+      });
+    };
+    if (pinsSignatureRef.current === signature) {
+      settleReveal();
+      return;
+    }
     pinsSignatureRef.current = signature;
 
     layer.clearLayers();
@@ -722,11 +780,20 @@ export function ExploreMapLeaflet({
       containerRef.current,
       selectedClusterIdRef.current
     );
+    settleReveal();
   }, [clusters, userLocationDot, mapEpoch, selectCluster]);
 
   useEffect(() => {
     safeInvalidateMapSize(mapRef.current);
   }, [layoutEpoch]);
+
+  useEffect(() => {
+    if (revealed || !mapRef.current) return;
+    const cap = window.setTimeout(() => {
+      if (!revealedRef.current) noteBasemapSettledRef.current();
+    }, 1100);
+    return () => window.clearTimeout(cap);
+  }, [frameToken, revealed, mapEpoch, noteBasemapSettled]);
 
   const handleRecenter = useCallback(() => {
     if (mapPaused) return;
@@ -757,13 +824,17 @@ export function ExploreMapLeaflet({
 
   return (
     <div className={rootClass}>
-      <div className="explore-map__stage">
+      <div
+        className="explore-map__stage"
+        aria-busy={showVeil}
+      >
         <div
           ref={containerRef}
           className="explore-map__canvas"
           role="img"
           aria-label="Map of specialists in this search area"
         />
+        <ExploreMapVeil show={showVeil} />
         <ExploreMapBottomCard
           visibleSlides={cardSlides}
           selectedTrainerId={selectedTrainerId}
@@ -777,8 +848,8 @@ export function ExploreMapLeaflet({
           }}
           onClose={clearSelection}
         />
-        {searchLoading ? <ExploreMapSearchRing /> : null}
-        {showChrome ? (
+        {searchLoading && revealed ? <ExploreMapSearchRing /> : null}
+        {showChrome && revealed ? (
           <FastActivateButton
             className={cn(
               "smoac-control explore-map__recenter",

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ExploreRouteLoading } from "@/components/explore/ExploreRouteLoading";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { HomeBoostRibbon } from "@/components/home/HomeBoostRibbon";
 import { useExploreTrainers } from "@/hooks/useExploreTrainers";
@@ -145,9 +144,8 @@ export function ExplorePageClient({
     clearFilters();
   }, [clearSearch, clearFilters]);
 
-  if (!catalogHydrated && !(initialCatalog && initialCatalog.length > 0)) {
-    return <ExploreRouteLoading mapShell={isMobile} />;
-  }
+  const catalogPending =
+    !catalogHydrated && !(initialCatalog && initialCatalog.length > 0);
 
   const placeSearch = Boolean(
     filters.city.trim() || filters.neighborhood.trim()
@@ -254,6 +252,7 @@ export function ExplorePageClient({
               variant="hero"
               showNotes={false}
               resultFrameKey={resultFrameKey}
+              specialistsPending={catalogPending}
             />
             <div className="explore-map-hero__controls">
               {searchToolbar}
@@ -270,6 +269,7 @@ export function ExplorePageClient({
             <ExploreResultsSheet
               resultCount={filtered.length}
               searchLoading={mapSearchLoading}
+              catalogPending={catalogPending}
             >
               {resultsMain}
             </ExploreResultsSheet>
@@ -292,6 +292,7 @@ export function ExplorePageClient({
                   variant="column"
                   showNotes={false}
                   resultFrameKey={resultFrameKey}
+                  specialistsPending={catalogPending}
                 />
                 <div className="explore-page__map-rail-controls">
                   {searchToolbar}

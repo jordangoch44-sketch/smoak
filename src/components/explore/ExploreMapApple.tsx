@@ -55,6 +55,11 @@ import { cn } from "@/lib/utils";
 import { ExploreMapBottomCard } from "./ExploreMapBottomCard";
 import { ExploreMapFacilityCard } from "./ExploreMapFacilityCard";
 import { ExploreMapSearchRing } from "./ExploreMapSearchRing";
+import { ExploreMapVeil } from "./ExploreMapVeil";
+import {
+  useExploreMapOnline,
+  whenMapPinsPainted,
+} from "./useExploreMapOnline";
 import type { ExploreMapArea, ExploreMapProps } from "./ExploreMapLeaflet";
 
 type MapKitAnnotation = InstanceType<AppleMapKit["Annotation"]>;
@@ -210,6 +215,7 @@ export function ExploreMapApple({
   searchLoading = false,
   onRecenterSearch,
   pinFaceSeed = 0,
+  specialistsPending = false,
   locked = true,
   variant = "panel",
   showNotes = true,
@@ -309,6 +315,39 @@ export function ExploreMapApple({
   }, [trainers, pinFaceSeed]);
   const clustersRef = useRef(clusters);
   clustersRef.current = clusters;
+  const pinSignature = useMemo(() => {
+    const meKey = userLocationDot
+      ? `me:${userLocationDot.latitude.toFixed(4)},${userLocationDot.longitude.toFixed(4)}`
+      : "me:none";
+    return `${clustersPinSignature(clusters)}|${meKey}`;
+  }, [clusters, userLocationDot]);
+  const pinSignatureRef = useRef(pinSignature);
+  pinSignatureRef.current = pinSignature;
+  const frameToken = areaCenter
+    ? `${areaCenter.latitude.toFixed(4)},${areaCenter.longitude.toFixed(4)}`
+    : "open";
+  const {
+    showVeil,
+    revealed,
+    noteBasemapSettled,
+    markPinsPlaced,
+    markFailed,
+    reset,
+  } = useExploreMapOnline({
+    pinSignature,
+    frameToken,
+    hold: specialistsPending,
+  });
+  const revealedRef = useRef(revealed);
+  revealedRef.current = revealed;
+  const noteBasemapSettledRef = useRef(noteBasemapSettled);
+  noteBasemapSettledRef.current = noteBasemapSettled;
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+  const markPinsPlacedRef = useRef(markPinsPlaced);
+  markPinsPlacedRef.current = markPinsPlaced;
+  const markFailedRef = useRef(markFailed);
+  markFailedRef.current = markFailed;
 
   const readViewport = useCallback(() => {
     const map = mapRef.current;
@@ -839,6 +878,8 @@ export function ExploreMapApple({
   useEffect(() => {
     let cancelled = false;
     let map: MapKitMap | null = null;
+    let basemapCap = 0;
+    resetRef.current();
 
     async function mountMap() {
       const el = containerRef.current;
@@ -884,11 +925,10 @@ export function ExploreMapApple({
 
         mapRef.current = map;
         mapSizeKeyRef.current = "";
-        placeApplePinsRef.current();
-        suppressUntilRef.current = Date.now() + 400;
-        applyLiveCamera(true);
-        recaptureAppleMapSize(map, el, mapSizeKeyRef, suppressUntilRef);
-        setMapEpoch((value) => value + 1);
+        const onBootFrame = () => {
+          if (!revealedRef.current) noteBasemapSettledRef.current();
+        };
+        map.addEventListener("region-change-end", onBootFrame);
 
         const onRegionChangeStart = () => {
           const userGesture =
@@ -930,14 +970,23 @@ export function ExploreMapApple({
           emitPendingFromMap(mapRef.current);
           scheduleFacilityRefreshRef.current();
         };
+        placeApplePinsRef.current();
+        suppressUntilRef.current = Date.now() + 400;
+        applyLiveCamera(true);
+        recaptureAppleMapSize(map, el, mapSizeKeyRef, suppressUntilRef);
+        setMapEpoch((value) => value + 1);
         map.addEventListener("region-change-start", onRegionChangeStart);
         map.addEventListener("region-change-end", onRegionChangeEnd);
+        basemapCap = window.setTimeout(() => {
+          if (!cancelled && !revealedRef.current) noteBasemapSettledRef.current();
+        }, 1600);
         scheduleFacilityRefreshRef.current();
       } catch (error) {
         if (cancelled) return;
         const message =
           error instanceof Error ? error.message : "Could not load Apple Maps";
         setLoadError(message);
+        markFailedRef.current();
       }
     }
 
@@ -945,6 +994,7 @@ export function ExploreMapApple({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(basemapCap);
       framedOriginRef.current = "";
       facilityGenerationRef.current += 1;
       nativeFitnessHiddenRef.current = false;
@@ -972,6 +1022,14 @@ export function ExploreMapApple({
     locked,
     variant,
   ]);
+
+  useEffect(() => {
+    if (revealed || !mapRef.current) return;
+    const cap = window.setTimeout(() => {
+      if (!revealedRef.current) noteBasemapSettledRef.current();
+    }, 1100);
+    return () => window.clearTimeout(cap);
+  }, [frameToken, revealed, mapEpoch, noteBasemapSettled]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1062,7 +1120,17 @@ export function ExploreMapApple({
       ? `me:${meDot.latitude.toFixed(4)},${meDot.longitude.toFixed(4)}`
       : "me:none";
     const signature = `${clustersPinSignature(pinClusters)}|${meKey}`;
-    if (pinsSignatureRef.current === signature) return;
+    const settleReveal = () => {
+      const revealSignature = pinSignatureRef.current;
+      void whenMapPinsPainted(stageRef.current).then(() => {
+        if (pinSignatureRef.current !== revealSignature) return;
+        markPinsPlacedRef.current(revealSignature);
+      });
+    };
+    if (pinsSignatureRef.current === signature) {
+      settleReveal();
+      return;
+    }
     pinsSignatureRef.current = signature;
 
     if (pinAnnotationsRef.current.length > 0) {
@@ -1171,6 +1239,7 @@ export function ExploreMapApple({
       selectedClusterIdRef.current = selectedByTrainer.id;
       syncExploreMapPinSelection(stageRef.current, selectedByTrainer.id);
     }
+    settleReveal();
   };
 
   useEffect(() => {
@@ -1313,13 +1382,14 @@ export function ExploreMapApple({
 
   return (
     <div className={rootClass}>
-      <div ref={stageRef} className="explore-map__stage">
+      <div ref={stageRef} className="explore-map__stage" aria-busy={showVeil}>
         <div
           ref={containerRef}
           className="explore-map__canvas"
           role="img"
           aria-label="Map of specialists in this search area"
         />
+        <ExploreMapVeil show={showVeil} />
         <ExploreMapBottomCard
           visibleSlides={cardSlides}
           selectedTrainerId={selectedTrainerId}
@@ -1339,14 +1409,14 @@ export function ExploreMapApple({
             onClose={clearSelection}
           />
         ) : null}
-        {searchLoading ? <ExploreMapSearchRing /> : null}
+        {searchLoading && revealed ? <ExploreMapSearchRing /> : null}
         {loadError ? (
           <p className="explore-map__load-error" role="alert">
             Apple Maps failed to load. Check your Maps token and allowed
             domains.
           </p>
         ) : null}
-        {showChrome ? (
+        {showChrome && revealed ? (
           <FastActivateButton
             className={cn(
               "smoac-control explore-map__recenter",

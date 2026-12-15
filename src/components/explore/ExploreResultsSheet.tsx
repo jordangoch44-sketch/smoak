@@ -25,6 +25,8 @@ interface ExploreResultsSheetProps {
   resultCount: number;
   className?: string;
   searchLoading?: boolean;
+  /** Catalog has not arrived — keep the results bar, without a zero count. */
+  catalogPending?: boolean;
 }
 
 function seeResultsLabel(count: number): string {
@@ -43,6 +45,7 @@ export function ExploreResultsSheet({
   resultCount,
   className,
   searchLoading = false,
+  catalogPending = false,
 }: ExploreResultsSheetProps) {
   const [open, setOpen] = useState(false);
   const [dragOffset, setDragOffset] = useState(0);
@@ -151,7 +154,11 @@ export function ExploreResultsSheet({
             aria-busy={searchLoading}
           >
             <span className="explore-split__cta-label">
-              {searchLoading ? "Searching…" : seeResultsLabel(resultCount)}
+              {catalogPending
+                ? "See results"
+                : searchLoading
+                  ? "Searching…"
+                  : seeResultsLabel(resultCount)}
             </span>
             {searchLoading ? null : (
               <span className="explore-split__cta-chevron" aria-hidden>
