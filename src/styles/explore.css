@@ -650,58 +650,27 @@ body:has(.explore-page) .site-footer__glow {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
 }
 
-/* Map tab loader — wide Apple map, then the wave breaks it into squares. */
-.map-snap-loader {
+/* Black cover while the real map loads, then a short fade. */
+.explore-map-fade {
   position: absolute;
   inset: 0;
   z-index: 5;
-  overflow: hidden;
-  background: #1c1c1e;
+  background: #000;
   pointer-events: auto;
   opacity: 1;
-  transition: opacity 250ms ease;
+  transition: opacity 280ms ease;
 }
 
-.map-snap-loader__basemap,
-.map-snap-loader__canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.map-snap-loader__basemap {
-  z-index: 0;
-}
-
-.map-snap-loader__basemap--apple {
-  z-index: 1;
-}
-
-.map-snap-loader__basemap .mk-map-view {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.map-snap-loader__canvas {
-  z-index: 2;
-  display: block;
-  background: transparent;
-  pointer-events: none;
-}
-
-.explore-map--panel .map-snap-loader,
-.explore-map--column .map-snap-loader {
+.explore-map--panel .explore-map-fade,
+.explore-map--column .explore-map-fade {
   border-radius: 1.1rem;
 }
 
-.explore-map--split .map-snap-loader {
+.explore-map--split .explore-map-fade {
   border-radius: 1rem;
 }
 
-.map-snap-loader--dismissed {
+.explore-map-fade--gone {
   opacity: 0;
   pointer-events: none;
 }
