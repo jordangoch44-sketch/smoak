@@ -1047,8 +1047,6 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
 
 .home-marketplace-location__btn {
   position: relative;
-  isolation: isolate;
-  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1057,71 +1055,26 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   min-height: 2.55rem;
   margin: 0;
   padding: 0.42rem 1.1rem;
-  border: 1px solid rgba(var(--nebula-green-neon-rgb), 0.42);
+  border: 1.5px solid #6d28d9;
   border-radius: 9999px;
-  background: rgba(var(--nebula-green-mid-rgb), 0.22);
-  color: #e7ffef;
+  background: rgba(22, 22, 28, 0.92);
+  color: rgba(235, 235, 240, 0.96);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.25);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-.home-marketplace-location__btn--prompt {
-  border-color: rgba(var(--nebula-green-neon-rgb), 0.82);
-  background:
-    radial-gradient(
-      circle at 16% 0%,
-      rgba(var(--nebula-green-neon-rgb), 0.38) 0%,
-      transparent 58%
-    ),
-    linear-gradient(
-      165deg,
-      rgba(var(--nebula-green-mid-rgb), 0.82) 0%,
-      rgba(var(--nebula-green-deep-rgb), 0.96) 100%
-    );
-  color: #f3fff7;
-  box-shadow:
-    0 0 0 1px rgba(var(--nebula-green-neon-rgb), 0.22) inset,
-    0 0 16px rgba(var(--nebula-green-neon-rgb), 0.28);
-  animation: home-marketplace-location-glow 2.8s ease-in-out infinite;
-}
-
-.home-marketplace-location__btn--prompt::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    105deg,
-    transparent 34%,
-    rgba(255, 255, 255, 0.38) 50%,
-    transparent 66%
-  );
-  transform: translateX(-130%);
-  animation: home-marketplace-location-shimmer 2.7s ease-in-out infinite;
-  pointer-events: none;
-}
-
 .home-marketplace-location__btn:disabled {
   cursor: default;
   opacity: 0.78;
-  animation: none;
-}
-
-.home-marketplace-location__btn:disabled::after {
-  animation: none;
-  opacity: 0;
-}
-
-.home-marketplace-location__btn--set {
-  color: #e7ffef;
-  border-color: rgba(var(--nebula-green-neon-rgb), 0.38);
-  background: rgba(var(--nebula-green-mid-rgb), 0.2);
-  box-shadow: none;
 }
 
 .home-marketplace-location__btn--open {
-  border-color: rgba(var(--nebula-green-neon-rgb), 0.72);
-  background: rgba(var(--nebula-green-mid-rgb), 0.34);
+  border-color: #7c3aed;
+  background: rgba(26, 26, 32, 0.96);
 }
 
 .home-marketplace-location__icon,
@@ -1134,12 +1087,7 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   flex-shrink: 0;
   width: 1.05rem;
   height: 1.05rem;
-  color: rgba(var(--nebula-green-neon-rgb), 0.95);
-}
-
-.home-marketplace-location__btn--prompt .home-marketplace-location__icon {
-  color: #d8ffe8;
-  filter: drop-shadow(0 0 6px rgba(var(--nebula-green-neon-rgb), 0.65));
+  color: #c4b5fd;
 }
 
 .home-marketplace-location__label {
@@ -1163,55 +1111,15 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
 }
 
 .home-marketplace-location__btn:focus-visible {
-  animation: none;
   outline: none;
   box-shadow: var(--smoac-color-focus-ring);
-}
-
-@keyframes home-marketplace-location-shimmer {
-  0%,
-  42% {
-    transform: translateX(-130%);
-  }
-  78%,
-  100% {
-    transform: translateX(130%);
-  }
-}
-
-@keyframes home-marketplace-location-glow {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 1px rgba(var(--nebula-green-neon-rgb), 0.18) inset,
-      0 0 12px rgba(var(--nebula-green-neon-rgb), 0.22);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px rgba(var(--nebula-green-neon-rgb), 0.42) inset,
-      0 0 22px rgba(var(--nebula-green-neon-rgb), 0.5);
-  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .home-marketplace-location__btn:hover:not(:disabled) {
     color: #fff;
-    border-color: rgba(var(--nebula-green-neon-rgb), 0.92);
-  }
-
-  .home-marketplace-location__btn--prompt:hover:not(:disabled) {
-    filter: brightness(1.08);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-marketplace-location__btn--prompt,
-  .home-marketplace-location__btn--prompt::after {
-    animation: none;
-  }
-
-  .home-marketplace-location__btn--prompt::after {
-    opacity: 0;
+    border-color: #7c3aed;
+    background: rgba(26, 26, 32, 0.96);
   }
 }
 

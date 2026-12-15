@@ -81,8 +81,6 @@ export function HomeMarketplaceLocation() {
         ref={buttonRef}
         className={cn(
           "home-marketplace-location__btn",
-          !hasLocation && "home-marketplace-location__btn--prompt",
-          hasLocation && "home-marketplace-location__btn--set",
           isPanelOpen && "home-marketplace-location__btn--open"
         )}
         onActivate={activate}
