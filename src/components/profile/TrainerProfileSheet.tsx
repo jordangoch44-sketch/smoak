@@ -30,8 +30,9 @@ import {
 /**
  * Compositor slide. JS tweens dropped frames while the profile painted.
  * Durations match `.profile-sheet--to` / `.profile-sheet--dismiss`.
+ * Open is a long rise so the sheet is visibly traveling, not popping.
  */
-const OPEN_MS = 500;
+const OPEN_MS = 850;
 const DISMISS_MS = 360;
 type SheetMotion = "from" | "to" | "dismiss" | "rest";
 

@@ -52,6 +52,7 @@
   background: rgba(6, 6, 10, 0.72);
   cursor: pointer;
   touch-action: manipulation;
+  animation: profile-sheet-backdrop-in 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 .profile-intercept-dialog {
@@ -68,6 +69,16 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 28px 80px rgba(0, 0, 0, 0.55);
+  animation: profile-intercept-rise 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes profile-intercept-rise {
+  from {
+    transform: translate3d(0, calc(100dvh + 2rem), 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .profile-intercept-dialog__body {
@@ -158,7 +169,7 @@ html.profile-desktop-popup-open {
 }
 
 .profile-sheet__backdrop--fade-in {
-  animation: profile-sheet-backdrop-in 0.5s cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: profile-sheet-backdrop-in 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 @keyframes profile-sheet-backdrop-in {
@@ -188,7 +199,10 @@ html.profile-desktop-popup-open {
   z-index: 1;
   display: flex;
   width: 100%;
-  max-height: min(96dvh, 100%);
+  /* Locked height so translate % cannot jump while the profile paints. */
+  flex: 0 0 auto;
+  height: 96dvh;
+  max-height: 96dvh;
   flex-direction: column;
   overflow: hidden;
   border-radius: 1.5rem 1.5rem 0 0;
@@ -199,8 +213,8 @@ html.profile-desktop-popup-open {
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 -20px 64px rgba(0, 0, 0, 0.45);
   touch-action: pan-y;
-  /* Below the screen until --to. A missing class cannot flash the open sheet. */
-  transform: translate3d(0, 108%, 0);
+  /* Fully below the page until --to. A missing class cannot flash the open sheet. */
+  transform: translate3d(0, 110%, 0);
 }
 
 /*
@@ -219,13 +233,15 @@ html.profile-desktop-popup-open {
 }
 
 .profile-sheet--animating.profile-sheet--from {
-  transform: translate3d(0, 108%, 0);
+  transform: translate3d(0, 110%, 0);
   transition: none;
 }
 
+/* Even rise from the bottom, then a soft landing. The old 0.5s curve
+   covered most of the distance in the first 150ms and read as a jump. */
 .profile-sheet--animating.profile-sheet--to {
   transform: translate3d(0, 0, 0);
-  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.85s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .profile-sheet--animating.profile-sheet--dismiss {
@@ -243,7 +259,8 @@ html.profile-desktop-popup-open {
 /* Full-height sheet on phone — nearly edge-to-edge like Maps/Zillow */
 @media (max-width: 767px) {
   .profile-sheet {
-    max-height: 100dvh;
+    height: 100%;
+    max-height: 100%;
     border-radius: 1.25rem 1.25rem 0 0;
   }
 }
@@ -405,7 +422,9 @@ body.profile-sheet-dismissing {
 
 @media (prefers-reduced-motion: reduce) {
   .profile-sheet__backdrop--fade-in,
-  .profile-sheet-root--dismissing .profile-sheet__backdrop {
+  .profile-sheet-root--dismissing .profile-sheet__backdrop,
+  .profile-intercept-page__backdrop,
+  .profile-intercept-dialog {
     animation: none;
   }
 
