@@ -1012,6 +1012,67 @@ body.inquiry-sheet-open .profile-toolbar {
   max-height: min(var(--inquiry-keyboard-pane, 70dvh), 760px);
 }
 
+/* Last step: the page behind the sheet must not scroll. The sheet stays in a
+   fixed frame, Continue & Send stays at the bottom of that frame, and only
+   the form scrolls when a field is covered by the keyboard. */
+html.inquiry-account-hold,
+html.inquiry-account-hold body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html.inquiry-sheet-open .profile-sheet__body,
+html.inquiry-sheet-open .profile-intercept-dialog__body,
+html.inquiry-sheet-open .app-main,
+html.inquiry-account-hold .profile-sheet__body,
+html.inquiry-account-hold .profile-intercept-dialog__body,
+html.inquiry-account-hold .app-main {
+  overflow: hidden !important;
+}
+
+html.inquiry-sheet-open .inquiry-sheet,
+html.inquiry-sheet-open .inquiry-sheet__body,
+html.inquiry-sheet-open .inquiry-sheet__textarea,
+html.inquiry-sheet-open .inquiry-sheet__input {
+  overscroll-behavior: none;
+}
+
+@supports (-webkit-touch-callout: none) {
+  /* Beat the site-wide iOS rule that turns body overflow back on. That rule
+     lets Safari scroll the profile under this sheet when a field is focused. */
+  html.inquiry-account-hold body.inquiry-sheet-open {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: var(--inquiry-account-hold, 100%);
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
+.inquiry-sheet-root.inquiry-sheet-root--account-hold {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: var(--inquiry-account-hold, 100%);
+  transform: translateZ(0);
+}
+
+html.inquiry-account-hold .inquiry-sheet__body {
+  overscroll-behavior: none;
+}
+
+.inquiry-sheet-root.inquiry-sheet-root--account-hold .inquiry-sheet.inquiry-sheet--account-hold {
+  flex: 0 0 auto;
+  height: var(--inquiry-account-sheet, auto);
+  /* Until the resting height is measured, an unset variable is ignored and the
+     sheet keeps its normal cap. After that, the pixel height wins over dvh. */
+  max-height: var(--inquiry-account-sheet);
+}
+
 .inquiry-sheet__topics--stack {
   grid-template-columns: 1fr;
 }

@@ -28,6 +28,11 @@ import {
 } from "@/components/auth/QuickClientAccountAuthUI";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
+import {
+  useCoarsePointer,
+  useInquiryAccountKeyboard,
+  useInquirySheetScroll,
+} from "@/hooks/useInquiryAccountKeyboard";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import {
   quickClientSignupPasswordError,
@@ -104,7 +109,10 @@ export function ConsultationBookSheet({
   specialistImage = "",
 }: ConsultationBookSheetProps) {
   const titleId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
+  const coarsePointer = useCoarsePointer();
   const { session, isSignedIn, refreshSession } = useAuthSession();
   const [mounted, setMounted] = useState(false);
   const [step, setStep] = useState<Step>("type");
@@ -409,17 +417,23 @@ export function ConsultationBookSheet({
     setError(null);
   }
 
+  const showAccount = step === "signup" || step === "signin";
+  const accountHold = open && showAccount && coarsePointer;
+  useInquiryAccountKeyboard(accountHold, rootRef, sheetRef);
+  useInquirySheetScroll(open, rootRef);
+
   if (!mounted) return null;
 
-  const keyboardOpen = keyboardPane > 0;
-  const showAccount = step === "signup" || step === "signin";
+  const keyboardOpen = keyboardPane > 0 && !accountHold;
 
   return createPortal(
     <AnimatePresence>
       {open ? (
         <div
+          ref={rootRef}
           className={cn(
             "inquiry-sheet-root inquiry-sheet-root--center",
+            accountHold && "inquiry-sheet-root--account-hold",
             keyboardOpen && "inquiry-sheet-root--keyboard"
           )}
           style={
@@ -441,7 +455,12 @@ export function ConsultationBookSheet({
             onClick={backdropDismiss.onClick}
           />
           <motion.div
-            className={cn("inquiry-sheet", step === "confirm" && "inquiry-sheet--confirm")}
+            ref={sheetRef}
+            className={cn(
+              "inquiry-sheet",
+              step === "confirm" && "inquiry-sheet--confirm",
+              accountHold && "inquiry-sheet--account-hold"
+            )}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}

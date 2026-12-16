@@ -31,6 +31,11 @@ import {
 } from "@/components/auth/QuickClientAccountAuthUI";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
+import {
+  useCoarsePointer,
+  useInquiryAccountKeyboard,
+  useInquirySheetScroll,
+} from "@/hooks/useInquiryAccountKeyboard";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { buildLeaveReviewHref } from "@/lib/reviews/leave-review-href";
 import {
@@ -226,6 +231,8 @@ export function SpecialistInquirySheet({
   /** iOS is sliding the keyboard down. Leave layout alone until that finishes. */
   const keyboardDismissRef = useRef(false);
   const keyboardObstructionRef = useRef(0);
+  const authStepRef = useRef(false);
+  const coarsePointer = useCoarsePointer();
 
   const openKey = open
     ? `${specialistId}:${profilePath}:${preselectTopicId ?? ""}`
@@ -338,6 +345,11 @@ export function SpecialistInquirySheet({
     }
 
     function syncKeyboardViewport() {
+      /* Last step keeps Continue & Send planted. Don't lift the sheet. */
+      if (authStepRef.current) {
+        if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
+        return;
+      }
       const layout = window.innerHeight;
       if (restingLayoutRef.current === 0) restingLayoutRef.current = layout;
       const keys = keyboardObstruction();
@@ -376,13 +388,11 @@ export function SpecialistInquirySheet({
 
       if (frame.inset > 0) {
         setKeyboardViewport((current) => {
-          if (
-            current.inset === frame.inset &&
-            current.top === frame.top &&
-            current.height === frame.height
-          ) {
-            return current;
-          }
+          /* Tapping the next field pans offsetTop without resizing the keys.
+             Following that pan shifts the whole sheet, then it snaps back. */
+          const keyboardSettled = current.inset > KEYBOARD_INSET_PX;
+          const insetStable = Math.abs(current.inset - frame.inset) < 24;
+          if (keyboardSettled && insetStable) return current;
           return { ...frame, cover: current.cover };
         });
         return;
@@ -406,12 +416,23 @@ export function SpecialistInquirySheet({
         isEditableField(active)
       );
     }
+    function focusStaysInSheet(event: FocusEvent): boolean {
+      const next = event.relatedTarget;
+      return (
+        next instanceof HTMLElement &&
+        Boolean(rootRef.current?.contains(next)) &&
+        isEditableField(next)
+      );
+    }
     function onFocusIn(event: FocusEvent) {
       if (!isEditableField(event.target)) return;
       if (!rootRef.current?.contains(event.target)) return;
+      if (authStepRef.current) return;
       keyboardDismissRef.current = false;
       window.clearTimeout(keyboardPaintTimer);
       paintInquiryKeyboard();
+      /* Keyboard is already up — don't scroll the page again for the next field. */
+      if (keyboardObstructionRef.current > KEYBOARD_INSET_PX) return;
       const field = event.target;
       /* Move the field once, after the keys have finished rising. */
       keyboardPaintTimer = window.setTimeout(() => {
@@ -423,6 +444,8 @@ export function SpecialistInquirySheet({
     function onFocusOut(event: FocusEvent) {
       if (!isEditableField(event.target)) return;
       if (!rootRef.current?.contains(event.target)) return;
+      if (authStepRef.current) return;
+      if (focusStaysInSheet(event)) return;
       window.clearTimeout(keyboardPaintTimer);
       keyboardDismissRef.current = true;
       if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
@@ -657,6 +680,19 @@ export function SpecialistInquirySheet({
     trackInquiryEvent("inquiry_topic_selected", { topicId });
   };
 
+  const accountStep = view === "signup" || view === "signin";
+  authStepRef.current = accountStep;
+  const accountHold = open && accountStep && coarsePointer;
+  useInquiryAccountKeyboard(accountHold, rootRef, sheetRef, restingLayoutRef);
+  useInquirySheetScroll(open, rootRef);
+
+  useEffect(() => {
+    if (!accountHold) return;
+    setKeyboardViewport({ inset: 0, top: 0, height: 0, cover: 0 });
+    document.documentElement.classList.remove("inquiry-keyboard-open");
+    document.body.classList.remove("inquiry-keyboard-open");
+  }, [accountHold]);
+
   if (typeof document === "undefined") return null;
 
   const sheetTransition = reduceMotion
@@ -668,7 +704,7 @@ export function SpecialistInquirySheet({
     : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
 
   const messageLen = draft.message.length;
-  const keyboardOpen = keyboardViewport.inset > 0;
+  const keyboardOpen = keyboardViewport.inset > 0 && !accountHold;
 
   return createPortal(
     <>
@@ -679,6 +715,7 @@ export function SpecialistInquirySheet({
           ref={rootRef}
           className={cn(
             "inquiry-sheet-root",
+            accountHold && "inquiry-sheet-root--account-hold",
             keyboardOpen && "inquiry-sheet-root--keyboard"
           )}
           role="presentation"
@@ -717,6 +754,7 @@ export function SpecialistInquirySheet({
             ref={sheetRef}
             className={cn(
               "inquiry-sheet",
+              accountHold && "inquiry-sheet--account-hold",
               keyboardOpen && "inquiry-sheet--keyboard"
             )}
             role="dialog"
@@ -726,7 +764,7 @@ export function SpecialistInquirySheet({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={sheetTransition}
-            style={keyboardOpen ? undefined : { height: "auto" }}
+            style={keyboardOpen || accountHold ? undefined : { height: "auto" }}
             drag="y"
             dragControls={dragControls}
             dragListener={false}
