@@ -402,16 +402,22 @@ export async function ensureMarketplaceSignupProfile(
     }
 
     if (role === "client") {
-      const { sendClientWelcomeEmail } = await import(
-        "@/lib/email/confirmation-email-service"
+      const { peekSaveSignupWelcomePending } = await import(
+        "@/lib/email/send-save-signup-welcome-client"
       );
-      void sendClientWelcomeEmail({
-        to: email,
-        firstName:
-          pending?.firstName ??
-          String(user.user_metadata?.first_name ?? "").trim() ??
-          "",
-      });
+      /* Save-heart signup sends one welcome that also names the specialist. */
+      if (!peekSaveSignupWelcomePending(email)) {
+        const { sendClientWelcomeEmail } = await import(
+          "@/lib/email/confirmation-email-service"
+        );
+        void sendClientWelcomeEmail({
+          to: email,
+          firstName:
+            pending?.firstName ??
+            String(user.user_metadata?.first_name ?? "").trim() ??
+            "",
+        });
+      }
     }
   }
 

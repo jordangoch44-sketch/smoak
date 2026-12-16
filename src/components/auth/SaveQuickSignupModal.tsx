@@ -11,8 +11,14 @@ export interface SaveQuickSignupModalProps {
   specialistId: string;
   specialistName?: string;
   profilePath: string;
-  /** Called after the specialist is written to the saved list */
-  onSaved: (record: PendingSaveRecord) => void;
+  /**
+   * Called after the specialist is written to the saved list.
+   * `"hold"` keeps this sheet up so it can slide away first.
+   */
+  onSaved: (record: PendingSaveRecord) => void | "hold";
+  /** Play the downward exit before the saved card. */
+  exiting?: boolean;
+  onExitAnimationEnd?: () => void;
 }
 
 export function SaveQuickSignupModal({
@@ -22,26 +28,27 @@ export function SaveQuickSignupModal({
   specialistName,
   profilePath,
   onSaved,
+  exiting = false,
+  onExitAnimationEnd,
 }: SaveQuickSignupModalProps) {
   const { session } = useAuthSession();
   const isSpecialistSession = session?.role === "specialist";
 
-  async function handleAuthenticated() {
+  async function handleAuthenticated(info: { createdAccount: boolean }) {
     const applied = await applyPendingSaveAfterLogin("client");
-    if (applied.kind === "client-saved" && applied.record) {
-      onSaved(applied.record);
-      onClose();
-      return;
-    }
     if (applied.kind === "client-saved") {
-      onSaved({
+      const record = applied.record ?? {
         specialistId: applied.specialistId,
         specialistName,
         profilePath,
-        actionType: "save_specialist",
+        actionType: "save_specialist" as const,
         createdAt: new Date().toISOString(),
-      });
-      onClose();
+      };
+      const hold = info.createdAccount && onSaved(record) === "hold";
+      if (!hold) {
+        if (!info.createdAccount) onSaved(record);
+        onClose();
+      }
       return;
     }
     if (applied.kind === "specialist-blocked") {
@@ -88,6 +95,8 @@ export function SaveQuickSignupModal({
           ? "Log in as Client"
           : "Log in & Save"
       }
+      exiting={exiting}
+      onExitAnimationEnd={onExitAnimationEnd}
     />
   );
 }

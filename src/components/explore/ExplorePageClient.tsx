@@ -8,7 +8,11 @@ import { useExploreTrainers } from "@/hooks/useExploreTrainers";
 import { usePublicCatalog } from "@/hooks/usePublicCatalog";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { useTabletViewport } from "@/hooks/useTabletViewport";
-import { peekDesktopProfilePopup } from "@/lib/desktop-profile-popup";
+import {
+  clearDesktopProfilePopup,
+  peekDesktopProfilePopup,
+} from "@/lib/desktop-profile-popup";
+import { noteProfileSheetHistoryPush } from "@/lib/profile-sheet-return";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import type { ExploreSearchArea } from "@/lib/explore-map-area";
 import type { ExploreBrowseCategory } from "@/lib/explore-browse-categories";
@@ -86,6 +90,8 @@ export function ExplorePageClient({
   useLayoutEffect(() => {
     const href = peekDesktopProfilePopup();
     if (!href) return;
+    clearDesktopProfilePopup();
+    noteProfileSheetHistoryPush();
     router.push(href, { scroll: false });
   }, [router]);
 

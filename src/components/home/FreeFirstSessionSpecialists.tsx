@@ -8,7 +8,10 @@ import {
   useMarketplaceUserCoordinates,
   useMarketplaceUserCoordinatesKey,
 } from "@/hooks/useMarketplaceGeo";
-import { useFrozenTrainerList } from "@/hooks/useFrozenTrainerList";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import {
@@ -40,6 +43,8 @@ export function FreeFirstSessionSpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-free-first");
+
   const offerPool = useMemo(
     () =>
       listPublicFreeFirstSessionTrainers({
@@ -58,9 +63,11 @@ export function FreeFirstSessionSpecialists({
         limit: FREE_FIRST_SESSION_RAIL_LIMIT,
         shuffle: hydrated,
       }),
-    [offerPool, hydrated, personalizationCity, coordsKey, userCoords]
+    [offerPool, hydrated, personalizationCity, coordsKey, userCoords, refreshEpoch]
   );
-  const trainers = useFrozenTrainerList(rail.trainers);
+  const trainers = useFrozenTrainerList(rail.trainers, "home-free-first", {
+    commit: hydrated,
+  });
 
   useEffect(() => {
     if (!hydrated || trainers.length === 0) return;

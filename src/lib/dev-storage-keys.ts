@@ -30,6 +30,9 @@ export const CLIENT_WELCOME_EMAIL_SENT_PREFIX = "smoac_client_welcome_sent:";
 /** Inquiry signup created an account; welcome waits until that inquiry sends. */
 export const INQUIRY_SIGNUP_WELCOME_PENDING_KEY =
   "smoac_inquiry_signup_welcome_pending";
+/** Save-heart signup created an account; welcome includes that specialist once. */
+export const SAVE_SIGNUP_WELCOME_PENDING_KEY =
+  "smoac_save_signup_welcome_pending";
 /** Local fallback inbox when Supabase inquiry tables are unavailable */
 export const LOCAL_INQUIRIES_STORAGE_KEY = "smoac_local_inquiries";
 /** Specialist portal inquiry alerts (local + same-browser notify) */

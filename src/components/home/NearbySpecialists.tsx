@@ -8,6 +8,10 @@ import {
   useExplicitUserCoordinatesKey,
 } from "@/hooks/useActiveUserCoordinates";
 import { usePersonalizationCity } from "@/hooks/usePersonalizationCity";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import { listPublicMarketplaceTrainers } from "@/lib/marketplace-public-catalog";
@@ -38,6 +42,8 @@ export function NearbySpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-nearby");
+
   const closest = useMemo(() => {
     if (!hydrated || !userCoords) return [];
     return listClosestTrainers(
@@ -48,20 +54,23 @@ export function NearbySpecialists({
       }),
       userCoords
     );
-  }, [hydrated, coordsKey, userCoords, initialCatalog, catalogMode]);
+  }, [hydrated, coordsKey, userCoords, initialCatalog, catalogMode, refreshEpoch]);
+  const trainers = useFrozenTrainerList(closest, "home-nearby", {
+    commit: hydrated && closest.length > 0,
+  });
 
   useEffect(() => {
-    if (!hydrated || closest.length === 0) return;
-    for (const trainer of closest.slice(0, 4)) {
+    if (!hydrated || trainers.length === 0) return;
+    for (const trainer of trainers.slice(0, 4)) {
       try {
         router.prefetch(trainerProfilePath(trainer));
       } catch {
         /* prefetch is best-effort */
       }
     }
-  }, [hydrated, closest, router]);
+  }, [hydrated, trainers, router]);
 
-  if (!hydrated || !userCoords || closest.length === 0) return null;
+  if (!hydrated || !userCoords || trainers.length === 0) return null;
 
   const title = placeName ? `Near ${placeName}` : "Nearby";
 
@@ -82,7 +91,7 @@ export function NearbySpecialists({
           ariaLabel={title}
           desktopArrows
         >
-          {closest.map((trainer, index) => (
+          {trainers.map((trainer, index) => (
             <HomePortraitSpecialistCard
               key={trainer.id}
               trainer={trainer}

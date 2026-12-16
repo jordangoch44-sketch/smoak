@@ -25,7 +25,7 @@ const TRAILING_CLICK_GUARD_MS = 400;
  * finger — Sign out, when a sheet's close control sat on top of it.
  * Catch the click on document so it cannot land on the page underneath.
  */
-function swallowTrailingClick(onSwallow?: () => void) {
+export function swallowTrailingClick(onSwallow?: () => void) {
   const block = (event: Event) => {
     event.preventDefault();
     event.stopPropagation();

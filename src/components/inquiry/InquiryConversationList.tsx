@@ -2,6 +2,8 @@
 
 import { useCallback, useId, useRef, useState, type PointerEvent } from "react";
 import { CheckIcon } from "@/components/ui/icons";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { swallowTrailingClick } from "@/hooks/useFastActivate";
 import { InquiryAvatar } from "./InquiryAvatar";
 import { cn } from "@/lib/utils";
 
@@ -57,22 +59,22 @@ export function InquiryConversationList({
                 onDelete={() => onDelete?.(row.id)}
               />
             ) : (
-              <button
-                type="button"
+              <FastActivateButton
                 className={cn(
                   "smoac-control inquiry-inbox-row",
                   row.unread && "inquiry-inbox-row--unread",
                   selecting && selected && "inquiry-inbox-row--selected"
                 )}
                 aria-pressed={selecting ? selected : undefined}
-                onClick={() => onSelect(row.id)}
+                stopPropagation
+                onActivate={() => onSelect(row.id)}
               >
                 <InquiryRowContent
                   row={row}
                   selecting={selecting}
                   selected={selected}
                 />
-              </button>
+              </FastActivateButton>
             )}
           </li>
         );
@@ -212,11 +214,18 @@ function InquirySwipeRow({
       return;
     }
     setOffset(open ? -SWIPE_OPEN_PX : 0);
+    if (event.type === "pointercancel") return;
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+      suppressClick.current = true;
       if (open) {
-        suppressClick.current = true;
         onOpenChange(false);
+        return;
       }
+      // Open before the compatibility click. iOS retargets that click at
+      // whatever is under the finger once this row is covered — the Profile
+      // tab, which is the live view.
+      swallowTrailingClick();
+      onSelect();
     }
   }
 

@@ -13,7 +13,6 @@ import {
   exploreMapCarouselSlides,
   findExploreMapSlide,
 } from "@/lib/explore-map-visible";
-import { notifyExploreMapLayout } from "@/lib/explore-map-layout";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import { defaultMarketplaceCenter } from "@/lib/marketplace-city-centers";
 import {
@@ -312,6 +311,7 @@ export function ExploreMapApple({
   const layoutEpoch = useExploreMapLayoutEpoch();
   const wasPausedRef = useRef(false);
   const mapSizeKeyRef = useRef("");
+  const canvasHeightRef = useRef(0);
 
   const clusters = useMemo(() => {
     return clusterTrainersForMap(trainers, pinFaceSeed);
@@ -1043,14 +1043,17 @@ export function ExploreMapApple({
     map.isScrollEnabled = enable;
     map.isZoomEnabled = enable;
     if (wasPausedRef.current && !mapPaused) {
-      mapSizeKeyRef.current = "";
+      /*
+       * Sheet close used to wipe the size key, which reassigned the same
+       * region and reloaded every tile (the full-map flash). Recapture only
+       * when the box actually changed.
+       */
       recaptureAppleMapSize(
         map,
         containerRef.current,
         mapSizeKeyRef,
         suppressUntilRef
       );
-      notifyExploreMapLayout();
     }
     wasPausedRef.current = mapPaused;
   }, [locked, mapPaused, mapEpoch]);
@@ -1059,13 +1062,18 @@ export function ExploreMapApple({
     const el = containerRef.current;
     if (!el) return;
 
-    let lastHeight = 0;
     const observer = new ResizeObserver(() => {
       const map = mapRef.current;
       if (!map) return;
       const height = el.getBoundingClientRect().height;
-      const jumped = Math.abs(height - lastHeight) > 24;
-      lastHeight = height;
+      const previous = canvasHeightRef.current;
+      /*
+       * A new observer (profile sheet close notifies layout) must not treat
+       * the current height as a jump from 0 — that reframed the search and
+       * reloaded the basemap.
+       */
+      const jumped = previous > 0 && Math.abs(height - previous) > 24;
+      canvasHeightRef.current = height;
       recaptureAppleMapSize(map, el, mapSizeKeyRef, suppressUntilRef);
       if (!jumped || !resultFrameKeyRef.current || clustersRef.current.length === 0) {
         return;

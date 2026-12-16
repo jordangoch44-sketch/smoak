@@ -8,7 +8,10 @@ import {
   useMarketplaceUserCoordinates,
   useMarketplaceUserCoordinatesKey,
 } from "@/hooks/useMarketplaceGeo";
-import { useFrozenTrainerList } from "@/hooks/useFrozenTrainerList";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import { listPublicNewTrainers } from "@/lib/marketplace-public-catalog";
@@ -35,6 +38,8 @@ export function NewSpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-new");
+
   const newcomers = useMemo(() => {
     const coords = hydrated ? userCoords : null;
     return sortTrainersByPersonalizationCity(
@@ -53,8 +58,11 @@ export function NewSpecialists({
     userCoords,
     initialCatalog,
     catalogMode,
+    refreshEpoch,
   ]);
-  const trainers = useFrozenTrainerList(newcomers);
+  const trainers = useFrozenTrainerList(newcomers, "home-new", {
+    commit: hydrated && newcomers.length > 0,
+  });
 
   useEffect(() => {
     if (!hydrated || trainers.length === 0) return;

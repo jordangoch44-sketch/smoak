@@ -8,7 +8,10 @@ import {
   useMarketplaceUserCoordinates,
   useMarketplaceUserCoordinatesKey,
 } from "@/hooks/useMarketplaceGeo";
-import { useFrozenTrainerList } from "@/hooks/useFrozenTrainerList";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import {
@@ -38,6 +41,8 @@ export function FeaturedSpotlightSpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-featured");
+
   const featuredPool = useMemo(
     () =>
       listPublicFeaturedTrainers({
@@ -55,9 +60,11 @@ export function FeaturedSpotlightSpecialists({
         userCoords: hydrated ? userCoords : null,
         shuffle: hydrated,
       }),
-    [featuredPool, hydrated, personalizationCity, coordsKey, userCoords]
+    [featuredPool, hydrated, personalizationCity, coordsKey, userCoords, refreshEpoch]
   );
-  const trainers = useFrozenTrainerList(rail.trainers);
+  const trainers = useFrozenTrainerList(rail.trainers, "home-featured", {
+    commit: hydrated,
+  });
 
   useEffect(() => {
     if (!hydrated || trainers.length === 0) return;

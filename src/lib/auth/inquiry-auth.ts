@@ -20,6 +20,7 @@ import {
 import type { AuthSession } from "@/types/auth";
 import { getAuthCallbackUrl } from "@/lib/auth/site-origin";
 import { markInquirySignupWelcomePending } from "@/lib/email/send-inquiry-signup-welcome-client";
+import { markSaveSignupWelcomePending } from "@/lib/email/send-save-signup-welcome-client";
 
 export type QuickClientAuthResult =
   | { ok: true; session: AuthSession; mode: "session" }
@@ -273,11 +274,15 @@ export async function startSaveQuickAccount(params: {
   password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
-  return startQuickClientAccount({
+  const result = await startQuickClientAccount({
     ...params,
     accountSource: "saved_specialist",
     resumeQuery: "save",
   });
+  if (result.ok === true || result.ok === "email_sent") {
+    markSaveSignupWelcomePending(params.email);
+  }
+  return result;
 }
 
 export async function startMenuQuickAccount(params: {

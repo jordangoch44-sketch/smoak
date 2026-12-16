@@ -19,6 +19,7 @@ import { clearDesktopProfilePopup } from "@/lib/desktop-profile-popup";
 import { isTrainerProfilePath } from "@/lib/motion";
 import {
   navigateToProfileSheetReturn,
+  noteProfileSheetHistoryPop,
   reapplyProfileSheetListingScroll,
 } from "@/lib/profile-sheet-return";
 import { ProfileSheetDismissProvider } from "./ProfileSheetDismissContext";
@@ -374,6 +375,7 @@ export function TrainerProfileSheet({
     function onPopState() {
       if (programmaticNavRef.current) return;
       if (dismissingRef.current || exited) return;
+      noteProfileSheetHistoryPop();
       dismissingRef.current = true;
       runDismissAnimation({ navigate: false });
     }

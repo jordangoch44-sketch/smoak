@@ -3,7 +3,7 @@
 import { useId, useState, type InputHTMLAttributes } from "react";
 import "@/styles/password-input.css";
 
-type PasswordInputVariant = "login" | "internal" | "inquiry";
+type PasswordInputVariant = "login" | "internal" | "inquiry" | "gate";
 
 export interface PasswordInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
@@ -16,6 +16,7 @@ const VARIANT_INPUT_CLASS: Record<PasswordInputVariant, string> = {
   login: "login-field__input",
   internal: "internal-login__input",
   inquiry: "inquiry-sheet__input",
+  gate: "login-gate__input",
 };
 
 function EyeShowIcon() {

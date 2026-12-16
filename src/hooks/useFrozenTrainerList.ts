@@ -1,57 +1,75 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import type { Trainer } from "@/types/trainer";
 
 /**
- * Keep marketplace rail order after the first paint.
- * Catalog hydrate, geo, and shuffle otherwise remount cards under a finger.
- * A marketplace pull-to-refresh clears the freeze so new listings can appear.
+ * Marketplace rail order for this page load.
+ * A profile sheet remounts the rails; component state would shuffle again.
+ * Cleared only by a marketplace pull-to-refresh. A full reload starts empty.
  */
-export function useFrozenTrainerList(trainers: Trainer[]): Trainer[] {
-  const idsRef = useRef<string[] | null>(null);
-  const prevRef = useRef<Trainer[]>(trainers);
-  const [refreshToken, setRefreshToken] = useState(0);
+type FrozenRail = {
+  trainers: Trainer[];
+};
+
+const rails = new Map<string, FrozenRail>();
+
+function isMarketplaceRefresh(event: Event): boolean {
+  const surface = (event as CustomEvent<{ surface?: string }>).detail?.surface;
+  return surface === "marketplace";
+}
+
+/** Bumps when a marketplace pull-to-refresh should deal a new rail order. */
+export function useMarketplaceRailEpoch(railKey: string): number {
+  const [epoch, setEpoch] = useState(0);
 
   useEffect(() => {
     const onRefresh = (event: Event) => {
-      const surface = (event as CustomEvent<{ surface?: string }>).detail?.surface;
-      if (surface !== "marketplace") return;
-      idsRef.current = null;
-      setRefreshToken((token) => token + 1);
+      if (!isMarketplaceRefresh(event)) return;
+      rails.delete(railKey);
+      setEpoch((value) => value + 1);
     };
     window.addEventListener(PULL_REFRESH_EVENT, onRefresh);
     return () => window.removeEventListener(PULL_REFRESH_EVENT, onRefresh);
-  }, []);
+  }, [railKey]);
 
-  void refreshToken;
+  return epoch;
+}
 
-  if (trainers.length === 0) {
-    return trainers;
+/**
+ * Keep the first committed order for `railKey`.
+ * Later shuffles (catalog refresh, profile close) reuse it.
+ * Pass `commit` only for the order that should stick — after hydration,
+ * once a shuffle or distance sort is ready.
+ */
+export function useFrozenTrainerList(
+  trainers: Trainer[],
+  railKey: string,
+  options?: { commit?: boolean }
+): Trainer[] {
+  const commit = options?.commit === true;
+
+  if (typeof window === "undefined") return trainers;
+
+  const frozen = rails.get(railKey);
+  if (frozen) {
+    const byId = new Map(trainers.map((trainer) => [trainer.id, trainer]));
+    let changed = false;
+    const next = frozen.trainers.map((trainer) => {
+      const updated = byId.get(trainer.id);
+      if (!updated || updated === trainer) return trainer;
+      changed = true;
+      return updated;
+    });
+    if (!changed) return frozen.trainers;
+    const updated = { trainers: next };
+    rails.set(railKey, updated);
+    return next;
   }
 
-  if (!idsRef.current) {
-    idsRef.current = trainers.map((trainer) => trainer.id);
-    prevRef.current = trainers;
-    return trainers;
-  }
+  if (!commit || trainers.length === 0) return trainers;
 
-  const byId = new Map(trainers.map((trainer) => [trainer.id, trainer]));
-  const ids = idsRef.current;
-  const prev = prevRef.current;
-  const unchanged =
-    prev.length === ids.length &&
-    prev.every((trainer, index) => trainer === byId.get(ids[index] ?? ""));
-
-  if (unchanged) return prev;
-
-  const frozen: Trainer[] = [];
-  for (const id of ids) {
-    const next = byId.get(id);
-    if (next) frozen.push(next);
-  }
-  const result = frozen.length > 0 ? frozen : trainers;
-  prevRef.current = result;
-  return result;
+  rails.set(railKey, { trainers });
+  return trainers;
 }

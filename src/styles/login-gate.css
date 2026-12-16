@@ -224,6 +224,94 @@ body.login-gate-open .site-page-backdrop {
   }
 }
 
+/* Account-created save: the signup sheet leaves, then the saved card arrives. */
+.login-gate--exit {
+  pointer-events: none;
+}
+
+.login-gate--exit .login-gate__dialog {
+  animation: login-gate-slide-down 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes login-gate-slide-down {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(70vh);
+  }
+}
+
+.login-gate__dialog--saved-card {
+  width: min(100%, 17.5rem);
+  aspect-ratio: 1;
+  max-height: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: login-gate-square-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes login-gate-square-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.login-gate__content--saved-card {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  padding: 1.75rem 1.25rem;
+  text-align: center;
+}
+
+.login-gate__content--saved-card .login-gate__title {
+  text-align: center;
+  font-size: 1.35rem;
+}
+
+.login-gate__saved-photo {
+  width: 6.75rem;
+  height: 6.75rem;
+  border-radius: 999px;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1px rgba(var(--aurora-lavender-rgb), 0.35),
+    0 0 28px rgba(var(--aurora-lavender-rgb), 0.28);
+}
+
+.login-gate__saved-photo--fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--aurora-lavender-rgb), 0.18);
+  color: #fff;
+  font-size: 1.65rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.login-gate__saved-name {
+  margin: 0;
+  max-width: 14rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.92);
+}
+
 /* Quick-save signup / confirmation — Aurora purple primary CTA + form fields */
 .login-gate__dialog--save {
   max-height: min(92dvh, 40rem);
@@ -231,12 +319,12 @@ body.login-gate-open .site-page-backdrop {
 
 .login-gate__content--save {
   text-align: left;
-  padding: 1.85rem 1.375rem 1.35rem;
+  padding: 1.5rem 1.375rem 1.1rem;
 }
 
 .login-gate__hero {
   text-align: center;
-  margin-bottom: 1.15rem;
+  margin-bottom: 0.85rem;
 }
 
 .login-gate__hero-icon {
@@ -303,41 +391,56 @@ body.login-gate-open .site-page-backdrop {
   margin-top: 0;
 }
 
-.login-gate__slides {
-  position: relative;
-  overflow: hidden;
-}
-
-.login-gate__slide {
+.login-gate__password-fields {
   display: flex;
-  width: 100%;
   flex-direction: column;
   gap: 0.35rem;
-  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.login-gate__slide--email {
-  position: relative;
-  transform: translateX(0);
+.login-gate__password-fields--error .login-gate__label {
+  color: #f3a8b2;
 }
 
-.login-gate__slides--password .login-gate__slide--email {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform: translateX(-108%);
+.login-gate__password-fields--error .login-gate__field-icon {
+  color: #f3a8b2;
 }
 
-.login-gate__slide--password {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform: translateX(108%);
+.login-gate__password-fields--error .login-gate__input,
+.login-gate__password-fields--error .login-gate__input:focus {
+  border-color: #e45d6c;
+  background: rgba(92, 18, 28, 0.42);
+  color: #ffc4cb;
+  box-shadow: 0 0 0 3px rgba(228, 93, 108, 0.18);
 }
 
-.login-gate__slides--password .login-gate__slide--password {
-  position: relative;
-  transform: translateX(0);
+.login-gate__password-fields--error .login-gate__input::placeholder {
+  color: rgba(255, 176, 184, 0.55);
+}
+
+.login-gate__password-fields--shake {
+  animation: login-gate-password-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes login-gate-password-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  16% {
+    transform: translateX(-5px);
+  }
+  32% {
+    transform: translateX(5px);
+  }
+  48% {
+    transform: translateX(-3px);
+  }
+  64% {
+    transform: translateX(3px);
+  }
+  80% {
+    transform: translateX(-1px);
+  }
 }
 
 .login-gate__field {
@@ -348,6 +451,7 @@ body.login-gate-open .site-page-backdrop {
   position: absolute;
   left: 0.9rem;
   top: 50%;
+  z-index: 2;
   width: 1.05rem;
   height: 1.05rem;
   transform: translateY(-50%);
@@ -363,7 +467,7 @@ body.login-gate-open .site-page-backdrop {
   color: rgba(255, 255, 255, 0.62);
 }
 
-.login-gate__slide .login-gate__label:first-of-type {
+.login-gate__form > .login-gate__label:first-of-type {
   margin-top: 0;
 }
 
@@ -393,31 +497,6 @@ body.login-gate-open .site-page-backdrop {
   box-shadow: 0 0 0 3px rgba(var(--aurora-lavender-rgb), 0.18);
 }
 
-.login-gate__email-back {
-  display: inline-flex;
-  width: auto;
-  max-width: 100%;
-  min-height: 1.75rem;
-  align-items: center;
-  gap: 0.15rem;
-  margin: 0 0 0.2rem;
-  padding: 0;
-  overflow: hidden;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.52);
-  font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.login-gate__email-back-icon {
-  width: 0.9rem;
-  height: 0.9rem;
-  flex-shrink: 0;
-}
-
 .login-gate__helper {
   margin: 0.55rem 0 0;
   font-size: 0.75rem;
@@ -435,7 +514,7 @@ body.login-gate-open .site-page-backdrop {
 }
 
 .login-gate__form .login-gate__btn--aurora {
-  margin-top: 1.05rem;
+  margin-top: 0.75rem;
 }
 
 .login-gate__btn--aurora {
@@ -492,8 +571,7 @@ body.login-gate-open .site-page-backdrop {
     filter: brightness(1.05);
   }
 
-  .login-gate__footnote-link:hover,
-  .login-gate__email-back:hover {
+  .login-gate__footnote-link:hover {
     color: #e9d5ff;
   }
 }
@@ -527,7 +605,9 @@ body.login-gate-open .site-page-backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-gate__dialog {
+  .login-gate__dialog,
+  .login-gate--exit .login-gate__dialog,
+  .login-gate__dialog--saved-card {
     animation: none;
   }
 
@@ -535,8 +615,20 @@ body.login-gate-open .site-page-backdrop {
     transition: none;
   }
 
-  .login-gate__slides-track,
-  .login-gate__slide {
-    transition: none;
+  .login-gate__password-fields--shake {
+    animation: login-gate-password-shake-reduced 380ms ease both;
+  }
+
+  @keyframes login-gate-password-shake-reduced {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    40% {
+      transform: translateX(-2px);
+    }
+    70% {
+      transform: translateX(2px);
+    }
   }
 }

@@ -153,9 +153,24 @@ export function settleProfileSheetListingScroll(
   return false;
 }
 
+/**
+ * Profile opens that pushed a history entry. One push (picks replace in
+ * place) can close with back(), which keeps the listing mounted.
+ * A deeper trainer stack still jumps straight back to the listing.
+ */
+let sheetHistoryDepth = 0;
+
+export function noteProfileSheetHistoryPush(): void {
+  sheetHistoryDepth += 1;
+}
+
+export function noteProfileSheetHistoryPop(): void {
+  if (sheetHistoryDepth > 0) sheetHistoryDepth -= 1;
+}
+
 /** Close the sheet onto the page that opened it — never walk trainer history. */
 export function navigateToProfileSheetReturn(
-  router: Pick<AppRouterInstance, "replace">
+  router: Pick<AppRouterInstance, "replace" | "back">
 ): void {
   const href = getProfileSheetReturnPath();
   const { pathname, search } = splitHref(href);
@@ -164,6 +179,12 @@ export function navigateToProfileSheetReturn(
   } else {
     prepareNavScrollReset(pathname);
   }
+  if (sheetHistoryDepth === 1) {
+    sheetHistoryDepth = 0;
+    router.back();
+    return;
+  }
+  sheetHistoryDepth = 0;
   try {
     router.replace(href, { scroll: false });
   } catch {

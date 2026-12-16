@@ -29,6 +29,7 @@ import {
   isTrainerProfilePath,
   mobilePageTransition,
 } from "@/lib/motion";
+import { getProfileSheetReturnPath } from "@/lib/profile-sheet-return";
 
 interface PageTransitionProps {
   children: React.ReactNode;
@@ -154,7 +155,20 @@ export function PageTransition({ children }: PageTransitionProps) {
   const savedReveal = isSavedPath(pathname);
 
   const routeKey = `${pathname}?${searchParams.toString()}`;
-  const panelMotionKey = panel.active ? panel.motionKey : routeKey;
+  /* Soft-nav profile sheet keeps the listing mounted in this slot. Key the
+   * shell by that listing so open/close does not swap wrappers and remount
+   * the cards (that reshuffle reads as a reload). */
+  const profileOverlay = isTrainerProfilePath(pathname);
+  const listingHref = profileOverlay ? getProfileSheetReturnPath() : routeKey;
+  const listingPathname = profileOverlay
+    ? listingHref.split("?")[0] || pathname
+    : pathname;
+  const shellKey = profileOverlay
+    ? listingHref.includes("?")
+      ? listingHref
+      : `${listingHref}?`
+    : routeKey;
+  const panelMotionKey = panel.active ? panel.motionKey : shellKey;
 
   const variants = useMemo(
     () =>
@@ -189,18 +203,18 @@ export function PageTransition({ children }: PageTransitionProps) {
   }
 
   const toolbarTab =
-    isHomeNavPath(pathname) ||
-    isExploreNavPath(pathname) ||
-    isWorkoutsNavPath(pathname) ||
-    isSavedPath(pathname) ||
-    isProfileNavPath(pathname) ||
-    isSpecialistDashboardPath(pathname);
+    isHomeNavPath(listingPathname) ||
+    isExploreNavPath(listingPathname) ||
+    isWorkoutsNavPath(listingPathname) ||
+    isSavedPath(listingPathname) ||
+    isProfileNavPath(listingPathname) ||
+    isSpecialistDashboardPath(listingPathname);
 
   /* Phone/tablet toolbar taps: fade the new page in. No exiting layer. */
   if (isTabletViewport && toolbarTab) {
     return (
       <div className="page-transition">
-        <ToolbarPageFade routeKey={routeKey}>{children}</ToolbarPageFade>
+        <ToolbarPageFade routeKey={shellKey}>{children}</ToolbarPageFade>
       </div>
     );
   }
@@ -218,7 +232,7 @@ export function PageTransition({ children }: PageTransitionProps) {
     <div className="page-transition">
       <AnimatePresence initial={false}>
         <motion.div
-          key={pathname}
+          key={listingPathname}
           className="page-transition__layer"
           variants={variants}
           initial="initial"

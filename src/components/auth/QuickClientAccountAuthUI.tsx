@@ -283,24 +283,13 @@ export function QuickClientAccountSigninFields({
       <label className={classes.label} htmlFor={`${idPrefix}-signin-password`}>
         Password
       </label>
-      {variant === "inquiry-sheet" ? (
-        <PasswordInput
-          id={`${idPrefix}-signin-password`}
-          variant="inquiry"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => onPasswordChange(event.target.value)}
-        />
-      ) : (
-        <input
-          id={`${idPrefix}-signin-password`}
-          type="password"
-          className={classes.input}
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => onPasswordChange(event.target.value)}
-        />
-      )}
+      <PasswordInput
+        id={`${idPrefix}-signin-password`}
+        variant={variant === "inquiry-sheet" ? "inquiry" : "gate"}
+        autoComplete="current-password"
+        value={password}
+        onChange={(event) => onPasswordChange(event.target.value)}
+      />
     </>
   );
 

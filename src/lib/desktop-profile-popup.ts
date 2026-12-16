@@ -2,6 +2,7 @@ import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.
 import { isTrainerProfilePath } from "@/lib/motion";
 import { SITE_ROUTES } from "@/lib/navigation";
 import {
+  noteProfileSheetHistoryPush,
   rememberProfileSheetListingScroll,
   trackProfileSheetReturnPath,
 } from "@/lib/profile-sheet-return";
@@ -63,5 +64,6 @@ export function openMarketplaceProfileSheet(
     router.replace(href, { scroll: false });
     return;
   }
+  noteProfileSheetHistoryPush();
   router.push(href, { scroll: false });
 }

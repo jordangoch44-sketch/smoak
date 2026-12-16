@@ -713,6 +713,7 @@ export function SpecialistDashboardProfilePreview({
   const [planOpen, setPlanOpen] = useState(false);
   // Opens the thread on the next paint before the URL catches up.
   const [pendingThreadId, setPendingThreadId] = useState<string | null>(null);
+  const threadRestoreRef = useRef<string | null>(null);
   const urlConversationId = searchParams.get("c")?.trim() || "";
   const conversationParam = pendingThreadId || urlConversationId;
   const viewParam = pendingThreadId
@@ -720,9 +721,12 @@ export function SpecialistDashboardProfilePreview({
     : searchParams.get("tab") === "clients"
       ? "inquiries"
       : searchParams.get("view")?.trim() || "";
-  const [previewMode, setPreviewMode] = useState<ProfilePreviewMode>(() =>
-    previewModeFromSearch(viewParam, conversationParam)
+  const urlMode = previewModeFromSearch(viewParam, conversationParam);
+  // Button taps (Edit, Live, Inquiries) paint before the address updates.
+  const [modeOverride, setModeOverride] = useState<ProfilePreviewMode | null>(
+    null
   );
+  const previewMode = modeOverride ?? urlMode;
   const [portalReady, setPortalReady] = useState(false);
   const canEdit = editable && Boolean(formDefaults && trainerId);
   const canEditLiveListing = Boolean(
@@ -737,13 +741,42 @@ export function SpecialistDashboardProfilePreview({
   }, []);
 
   useEffect(() => {
-    setPreviewMode(previewModeFromSearch(viewParam, conversationParam));
-  }, [conversationParam, viewParam]);
+    if (modeOverride != null && modeOverride === urlMode) {
+      setModeOverride(null);
+    }
+  }, [modeOverride, urlMode]);
 
   useEffect(() => {
     if (!pendingThreadId) return;
-    if (urlConversationId === pendingThreadId) setPendingThreadId(null);
-  }, [pendingThreadId, urlConversationId]);
+    const onInquiries =
+      searchParams.get("view") === "inquiries" ||
+      searchParams.get("tab") === "clients";
+    if (urlConversationId === pendingThreadId && onInquiries) {
+      // Keep the thread claimed briefly so a late replace back to the live
+      // profile is put back. A settled address is a finished open.
+      const timer = window.setTimeout(() => {
+        threadRestoreRef.current = null;
+        setPendingThreadId(null);
+      }, 800);
+      return () => window.clearTimeout(timer);
+    }
+    // The tap landed. The address has not picked up the thread yet.
+    if (onInquiries && !urlConversationId) return;
+    if (threadRestoreRef.current === pendingThreadId) {
+      setPendingThreadId(null);
+      return;
+    }
+    // Another update replaced the thread address with the live profile.
+    // Put the thread back once. A second leave (Profile tab) is intentional.
+    threadRestoreRef.current = pendingThreadId;
+    const next = new URLSearchParams(searchParams.toString());
+    next.set("tab", "profile");
+    next.set("view", "inquiries");
+    next.set("c", pendingThreadId);
+    router.replace(`${SPECIALIST_DASHBOARD_PATH}?${next.toString()}`, {
+      scroll: false,
+    });
+  }, [pendingThreadId, urlConversationId, searchParams, router]);
 
   useEffect(() => {
     if (previewMode !== "edit") {
@@ -774,7 +807,9 @@ export function SpecialistDashboardProfilePreview({
 
   function replacePreviewMode(next: ProfilePreviewMode) {
     if (isPendingListing && next !== "live" && next !== "edit") return;
-    setPreviewMode(next);
+    threadRestoreRef.current = null;
+    setPendingThreadId(null);
+    setModeOverride(next);
     if (next === "inquiries") {
       router.push(SPECIALIST_DASHBOARD_INQUIRIES_HREF, { scroll: false });
       return;
@@ -791,6 +826,10 @@ export function SpecialistDashboardProfilePreview({
       focusSection || searchParams.get("focus") || searchParams.get("section");
     const mapped = mapTargetSectionToSectionId(target);
     if (!mapped) return;
+    if (viewParam === "inquiries" || conversationParam) {
+      if (focusSection) onClearFocus?.();
+      return;
+    }
 
     setHighlightedRow(mapped);
 
@@ -822,7 +861,14 @@ export function SpecialistDashboardProfilePreview({
       window.clearTimeout(scrollTimer);
       window.clearTimeout(clearTimer);
     };
-  }, [focusSection, searchParams, onClearFocus, viewParam, router]);
+  }, [
+    focusSection,
+    searchParams,
+    onClearFocus,
+    viewParam,
+    conversationParam,
+    router,
+  ]);
 
   function openEditSection(id: IgEditRowId) {
     if (id === "plan" || id === "billing") {
@@ -1595,26 +1641,35 @@ export function SpecialistDashboardProfilePreview({
     );
   }
 
-  if (canEdit && previewMode === "inquiries" && inquirySenderUserId) {
+  if (previewMode === "inquiries") {
     return (
       <div
         id={LIVE_PROFILE_ANCHOR_ID}
         className="specialist-profile-mode specialist-profile-mode--inquiries"
       >
-        <SpecialistInquiriesInbox
-          leads={inquiryLeads}
-          loading={inquiriesLoading}
-          senderUserId={inquirySenderUserId}
-          onOpenLead={onOpenInquiryLead}
-          initialConversationId={conversationParam || initialConversationId}
-          onCloseThread={() => {
-            setPendingThreadId(null);
-            onCloseInquiryThread?.();
-          }}
-          onHideLead={onHideInquiryLead}
-          onMarkRead={onMarkInquiryLeadsRead}
-          onMarkUnread={onMarkInquiryLeadsUnread}
-        />
+        {inquirySenderUserId ? (
+          <SpecialistInquiriesInbox
+            leads={inquiryLeads}
+            loading={inquiriesLoading}
+            senderUserId={inquirySenderUserId}
+            onOpenLead={(lead) => {
+              threadRestoreRef.current = null;
+              setPendingThreadId(lead.id);
+              onOpenInquiryLead?.(lead);
+            }}
+            initialConversationId={conversationParam || initialConversationId}
+            onCloseThread={() => {
+              threadRestoreRef.current = null;
+              setPendingThreadId(null);
+              onCloseInquiryThread?.();
+            }}
+            onHideLead={onHideInquiryLead}
+            onMarkRead={onMarkInquiryLeadsRead}
+            onMarkUnread={onMarkInquiryLeadsUnread}
+          />
+        ) : (
+          <p className="inquiry-inbox__status">Opening inquiries</p>
+        )}
       </div>
     );
   }

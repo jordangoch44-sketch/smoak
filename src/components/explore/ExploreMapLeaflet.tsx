@@ -15,7 +15,6 @@ import {
   exploreMapCarouselSlides,
   findExploreMapSlide,
 } from "@/lib/explore-map-visible";
-import { notifyExploreMapLayout } from "@/lib/explore-map-layout";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import { defaultMarketplaceCenter } from "@/lib/marketplace-city-centers";
 import {
@@ -129,16 +128,25 @@ function clustersFrameKey(clusters: ExploreMapCluster[]): string {
   return `clusters:${clusters.length}:${first.latitude.toFixed(3)},${first.longitude.toFixed(3)}:${last.latitude.toFixed(3)},${last.longitude.toFixed(3)}`;
 }
 
-function safeInvalidateMapSize(map: import("leaflet").Map | null | undefined): boolean {
+function safeInvalidateMapSize(
+  map: import("leaflet").Map | null | undefined,
+  lastSizeKey?: { current: string }
+): boolean {
   if (!map) return false;
   const container = map.getContainer?.();
   if (!container?.isConnected) return false;
   const { width, height } = container.getBoundingClientRect();
   if (width <= 0 || height <= 0) return false;
+  const key = `${Math.round(width)}x${Math.round(height)}`;
+  if (lastSizeKey) {
+    if (key === lastSizeKey.current) return false;
+    lastSizeKey.current = key;
+  }
   try {
     map.invalidateSize({ animate: false });
     return true;
   } catch {
+    if (lastSizeKey) lastSizeKey.current = "";
     return false;
   }
 }
@@ -226,6 +234,8 @@ export function ExploreMapLeaflet({
   const mapPaused = profileSheetOpen || locationGateOpen;
   const layoutEpoch = useExploreMapLayoutEpoch();
   const wasPausedRef = useRef(false);
+  const mapSizeKeyRef = useRef("");
+  const canvasHeightRef = useRef(0);
 
   const clearSelection = useCallback(() => {
     selectedClusterIdRef.current = null;
@@ -636,8 +646,7 @@ export function ExploreMapLeaflet({
       map.keyboard.enable();
     }
     if (wasPausedRef.current && !mapPaused) {
-      safeInvalidateMapSize(map);
-      notifyExploreMapLayout();
+      safeInvalidateMapSize(map, mapSizeKeyRef);
     }
     wasPausedRef.current = mapPaused;
   }, [locked, mapPaused, mapEpoch]);
@@ -646,16 +655,17 @@ export function ExploreMapLeaflet({
     const el = containerRef.current;
     if (!el) return;
 
-    let lastHeight = 0;
     const observer = new ResizeObserver(() => {
       const map = mapRef.current;
       const L = leafletRef.current;
       const el = containerRef.current;
       if (!map || !L || !el) return;
       const height = el.getBoundingClientRect().height;
-      const jumped = Math.abs(height - lastHeight) > 24;
-      lastHeight = height;
-      if (!safeInvalidateMapSize(map)) return;
+      const previous = canvasHeightRef.current;
+      const jumped = previous > 0 && Math.abs(height - previous) > 24;
+      canvasHeightRef.current = height;
+      const resized = safeInvalidateMapSize(map, mapSizeKeyRef);
+      if (!resized && !jumped) return;
       if (!jumped || !resultFrameKeyRef.current || clustersRef.current.length === 0) {
         return;
       }
@@ -815,7 +825,7 @@ export function ExploreMapLeaflet({
   }, [clusters, userLocationDot, mapEpoch, selectCluster]);
 
   useEffect(() => {
-    safeInvalidateMapSize(mapRef.current);
+    safeInvalidateMapSize(mapRef.current, mapSizeKeyRef);
   }, [layoutEpoch]);
 
   useEffect(() => {

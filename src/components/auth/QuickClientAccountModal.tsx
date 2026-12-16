@@ -8,7 +8,6 @@ import {
   LegalAgreementNotice,
 } from "@/components/legal/LegalAgreementNotice";
 import {
-  ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
   HeartIcon,
@@ -16,6 +15,7 @@ import {
   MailIcon,
   UserPlusIcon,
 } from "@/components/ui/icons";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import {
   QuickClientAccountAuthActions,
@@ -25,6 +25,7 @@ import {
 import {
   ensureInquiryClientProfileAfterAuth,
   QUICK_CLIENT_EMAIL_PATTERN,
+  QUICK_CLIENT_PASSWORD_MIN_LENGTH,
   quickClientSignupPasswordError,
   signInClientForAccount,
   signInClientForSave,
@@ -37,7 +38,6 @@ import { useAuthSession } from "@/hooks/useAuthSession";
 import { cn } from "@/lib/utils";
 
 type View = "signup" | "signin" | "awaiting_email";
-type SignupStep = "email" | "password";
 
 export type QuickClientAccountPurpose = "save" | "account";
 
@@ -49,7 +49,10 @@ export interface QuickClientAccountModalProps {
   /** Used when purpose is save — specialist display name for copy */
   specialistName?: string;
   /** After session exists (and profile ensured). Caller may apply pending save. */
-  onAuthenticated: () => void | Promise<void>;
+  onAuthenticated: (info: { createdAccount: boolean }) => void | Promise<void>;
+  /** Save signup is leaving downward before the saved card. */
+  exiting?: boolean;
+  onExitAnimationEnd?: () => void;
   signupTitle?: string;
   signupSupport?: string;
   signupCta?: string;
@@ -73,6 +76,8 @@ export function QuickClientAccountModal({
   signInSupport,
   signInCta,
   awaitingSupport,
+  exiting = false,
+  onExitAnimationEnd,
 }: QuickClientAccountModalProps) {
   const titleId = useId();
   const descId = useId();
@@ -83,16 +88,20 @@ export function QuickClientAccountModal({
   const { session, refreshSession } = useAuthSession();
   const isSpecialistSession = session?.role === "specialist";
   const [view, setView] = useState<View>("signup");
-  const [signupStep, setSignupStep] = useState<SignupStep>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
+  const [passwordShake, setPasswordShake] = useState(false);
+  const [passwordMismatchAttempt, setPasswordMismatchAttempt] = useState(0);
   const [ofAge, setOfAge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [syncedKey, setSyncedKey] = useState("");
-  const emailInputRef = useRef<HTMLInputElement>(null);
-  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef(password);
+  const confirmPasswordRef = useRef(confirmPassword);
+  passwordRef.current = password;
+  confirmPasswordRef.current = confirmPassword;
   /** React-owned hide — imperative-only styles get wiped if OverlayHost re-renders. */
   const [dismissed, setDismissed] = useState(false);
   const backdropDismiss = useOwnPointerDismiss(() => requestClose("backdrop"));
@@ -102,11 +111,13 @@ export function QuickClientAccountModal({
   if (open && syncedKey !== openKey) {
     setSyncedKey(openKey);
     setView("signup");
-    setSignupStep("email");
     setError(null);
     setSending(false);
     setPassword("");
     setConfirmPassword("");
+    setPasswordMismatch(false);
+    setPasswordShake(false);
+    setPasswordMismatchAttempt(0);
     closingRef.current = false;
     setDismissed(false);
   } else if (!open && syncedKey) {
@@ -114,12 +125,25 @@ export function QuickClientAccountModal({
   }
 
   useEffect(() => {
-    if (!open || view !== "signup" || signupStep !== "password") return;
-    const frame = window.requestAnimationFrame(() => {
-      passwordInputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [open, view, signupStep]);
+    if (password !== confirmPassword) return;
+    setPasswordMismatch(false);
+    setError((current) =>
+      current === "Passwords don’t match." ? null : current
+    );
+  }, [password, confirmPassword]);
+
+  useEffect(() => {
+    if (!passwordMismatchAttempt) return;
+    const mismatch = passwordRef.current !== confirmPasswordRef.current;
+    if (!mismatch) {
+      setPasswordMismatch(false);
+      return;
+    }
+    setPasswordMismatch(true);
+    setPasswordShake(false);
+    const frame = requestAnimationFrame(() => setPasswordShake(true));
+    return () => cancelAnimationFrame(frame);
+  }, [passwordMismatchAttempt]);
 
   useEffect(() => {
     return () => {
@@ -228,6 +252,7 @@ export function QuickClientAccountModal({
     _source: "x" | "backdrop" | "link",
     event?: React.SyntheticEvent
   ) {
+    if (exiting) return;
     event?.preventDefault();
     event?.stopPropagation();
     dismissGateNow(event?.currentTarget ?? null);
@@ -260,9 +285,10 @@ export function QuickClientAccountModal({
       setError(result.message);
       if (result.code === "existing_account") {
         setView("signin");
-        setSignupStep("email");
         setPassword("");
         setConfirmPassword("");
+        setPasswordMismatch(false);
+        setPasswordShake(false);
       }
       return;
     }
@@ -277,7 +303,7 @@ export function QuickClientAccountModal({
     }
     setAuthSession(ensured.session);
     await refreshSession();
-    await onAuthenticated();
+    await onAuthenticated({ createdAccount: true });
     setSending(false);
     submittingRef.current = false;
   }
@@ -286,20 +312,22 @@ export function QuickClientAccountModal({
     if (sending) return;
     setError(null);
 
-    if (signupStep === "email") {
-      const nextEmail = email.trim().toLowerCase();
-      if (!QUICK_CLIENT_EMAIL_PATTERN.test(nextEmail)) {
-        setError("Enter a valid email address.");
-        return;
-      }
-      setEmail(nextEmail);
-      setSignupStep("password");
+    const nextEmail = email.trim().toLowerCase();
+    if (!QUICK_CLIENT_EMAIL_PATTERN.test(nextEmail)) {
+      setError("Enter a valid email address.");
       return;
     }
+    setEmail(nextEmail);
 
     const passwordError = quickClientSignupPasswordError(password, confirmPassword);
     if (passwordError) {
       setError(passwordError);
+      if (
+        password.trim().length >= QUICK_CLIENT_PASSWORD_MIN_LENGTH &&
+        password !== confirmPassword
+      ) {
+        setPasswordMismatchAttempt((attempt) => attempt + 1);
+      }
       return;
     }
     if (!ofAge) {
@@ -308,12 +336,6 @@ export function QuickClientAccountModal({
     }
 
     void handleQuickSignup();
-  }
-
-  function handleBackToEmail() {
-    setSignupStep("email");
-    setError(null);
-    window.requestAnimationFrame(() => emailInputRef.current?.focus());
   }
 
   async function handleSignIn() {
@@ -346,7 +368,7 @@ export function QuickClientAccountModal({
     }
     setAuthSession(ensured.session);
     await refreshSession();
-    await onAuthenticated();
+    await onAuthenticated({ createdAccount: false });
     setSending(false);
     submittingRef.current = false;
   }
@@ -395,16 +417,19 @@ export function QuickClientAccountModal({
           ? (signupSupport ??
             "You are signed in to a specialist profile. To save favorites, create or log in to a client account.")
           : resolvedSignupSupport;
-  const signupButtonLabel =
-    sending && signupStep === "password"
-      ? purpose === "save"
-        ? "Saving…"
-        : "Creating…"
-      : resolvedSignupCta;
+  const signupButtonLabel = sending
+    ? purpose === "save"
+      ? "Saving…"
+      : "Creating…"
+    : resolvedSignupCta;
 
   return createPortal(
     <div
-      className={cn("login-gate", dismissed && "login-gate--dismissed")}
+      className={cn(
+        "login-gate",
+        dismissed && "login-gate--dismissed",
+        exiting && "login-gate--exit"
+      )}
       role="presentation"
       onPointerDown={(event) => {
         if (dismissed) {
@@ -440,6 +465,11 @@ export function QuickClientAccountModal({
         onPointerDown={(e) => e.stopPropagation()}
         onPointerUp={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
+        onAnimationEnd={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.animationName !== "login-gate-slide-down") return;
+          onExitAnimationEnd?.();
+        }}
       >
         <div className="login-gate__glow" aria-hidden />
 
@@ -477,88 +507,78 @@ export function QuickClientAccountModal({
                 handleSignupPrimary();
               }}
             >
+              <label className="login-gate__label" htmlFor={`${formId}-email`}>
+                Email address
+              </label>
+              <div className="login-gate__field">
+                <MailIcon className="login-gate__field-icon" />
+                <input
+                  id={`${formId}-email`}
+                  type="email"
+                  className="login-gate__input login-gate__input--icon"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="you@email.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </div>
+
               <div
                 className={cn(
-                  "login-gate__slides",
-                  signupStep === "password" && "login-gate__slides--password"
+                  "login-gate__password-fields",
+                  passwordMismatch && "login-gate__password-fields--error",
+                  passwordShake && "login-gate__password-fields--shake"
                 )}
+                onAnimationEnd={(event) => {
+                  if (
+                    event.animationName !== "login-gate-password-shake" &&
+                    event.animationName !== "login-gate-password-shake-reduced"
+                  ) {
+                    return;
+                  }
+                  setPasswordShake(false);
+                }}
               >
-                <div
-                  className="login-gate__slide login-gate__slide--email"
-                  {...(signupStep !== "email" ? { inert: true } : {})}
+                <label
+                  className="login-gate__label"
+                  htmlFor={`${formId}-password`}
                 >
-                  <label
-                    className="login-gate__label"
-                    htmlFor={`${formId}-email`}
-                  >
-                    Email address
-                  </label>
-                  <div className="login-gate__field">
-                    <MailIcon className="login-gate__field-icon" />
-                    <input
-                      ref={emailInputRef}
-                      id={`${formId}-email`}
-                      type="email"
-                      className="login-gate__input login-gate__input--icon"
-                      autoComplete="email"
-                      inputMode="email"
-                      placeholder="you@email.com"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                    />
-                  </div>
+                  Create a password
+                </label>
+                <div className="login-gate__field">
+                  <LockIcon className="login-gate__field-icon" />
+                  <PasswordInput
+                    id={`${formId}-password`}
+                    variant="gate"
+                    className="login-gate__input--icon"
+                    autoComplete="new-password"
+                    placeholder="Create a password"
+                    value={password}
+                    aria-invalid={passwordMismatch}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
                 </div>
-
-                <div
-                  className="login-gate__slide login-gate__slide--password"
-                  {...(signupStep !== "password" ? { inert: true } : {})}
+                <label
+                  className="login-gate__label"
+                  htmlFor={`${formId}-confirm-password`}
                 >
-                  <FastActivateButton
-                    className="smoac-control login-gate__email-back"
-                    onActivate={handleBackToEmail}
-                  >
-                    <ChevronLeftIcon className="login-gate__email-back-icon" />
-                    <span>{email || "Use a different email"}</span>
-                  </FastActivateButton>
-                  <label
-                    className="login-gate__label"
-                    htmlFor={`${formId}-password`}
-                  >
-                    Password
-                  </label>
-                  <div className="login-gate__field">
-                    <LockIcon className="login-gate__field-icon" />
-                    <input
-                      ref={passwordInputRef}
-                      id={`${formId}-password`}
-                      type="password"
-                      className="login-gate__input login-gate__input--icon"
-                      autoComplete="new-password"
-                      placeholder="Create a password"
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                    />
-                  </div>
-                  <label
-                    className="login-gate__label"
-                    htmlFor={`${formId}-confirm-password`}
-                  >
-                    Confirm password
-                  </label>
-                  <div className="login-gate__field">
-                    <LockIcon className="login-gate__field-icon" />
-                    <input
-                      id={`${formId}-confirm-password`}
-                      type="password"
-                      className="login-gate__input login-gate__input--icon"
-                      autoComplete="new-password"
-                      placeholder="Re-enter your password"
-                      value={confirmPassword}
-                      onChange={(event) =>
-                        setConfirmPassword(event.target.value)
-                      }
-                    />
-                  </div>
+                  Confirm password
+                </label>
+                <div className="login-gate__field">
+                  <LockIcon className="login-gate__field-icon" />
+                  <PasswordInput
+                    id={`${formId}-confirm-password`}
+                    variant="gate"
+                    className="login-gate__input--icon"
+                    autoComplete="new-password"
+                    placeholder="Re-enter your password"
+                    value={confirmPassword}
+                    aria-invalid={passwordMismatch}
+                    onChange={(event) =>
+                      setConfirmPassword(event.target.value)
+                    }
+                  />
                 </div>
               </div>
 
@@ -569,7 +589,7 @@ export function QuickClientAccountModal({
 
               <FastActivateButton
                 className="smoac-control login-gate__btn login-gate__btn--aurora"
-                disabled={sending || (signupStep === "password" && !ofAge)}
+                disabled={sending || !ofAge}
                 onActivate={handleSignupPrimary}
               >
                 <span className="login-gate__cta-label">
@@ -588,9 +608,10 @@ export function QuickClientAccountModal({
                   className="smoac-control login-gate__footnote-link"
                   onActivate={() => {
                     setView("signin");
-                    setSignupStep("email");
                     setPassword("");
                     setConfirmPassword("");
+                    setPasswordMismatch(false);
+                    setPasswordShake(false);
                     setError(null);
                   }}
                 >
@@ -628,9 +649,10 @@ export function QuickClientAccountModal({
                 }}
                 onSwitchToSignup={() => {
                   setView("signup");
-                  setSignupStep("email");
                   setPassword("");
                   setConfirmPassword("");
+                  setPasswordMismatch(false);
+                  setPasswordShake(false);
                   setError(null);
                 }}
                 onOpenFullLogin={(event) => {

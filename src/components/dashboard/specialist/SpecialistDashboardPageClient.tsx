@@ -348,6 +348,13 @@ export function SpecialistDashboardPageClient() {
 
   useEffect(() => {
     if (!tourOpen) return;
+    if (
+      searchParams.get("view") === "inquiries" ||
+      searchParams.get("tab") === "clients" ||
+      searchParams.get("c")?.trim()
+    ) {
+      return;
+    }
     const step = SPECIALIST_TOUR_STEPS[tourStep];
     if (!step) return;
     const params = new URLSearchParams();
@@ -375,6 +382,13 @@ export function SpecialistDashboardPageClient() {
 
   useEffect(() => {
     if (!welcomeOpen) return;
+    if (
+      searchParams.get("view") === "inquiries" ||
+      searchParams.get("tab") === "clients" ||
+      searchParams.get("c")?.trim()
+    ) {
+      return;
+    }
     const onProfileTab =
       (showsPremiumDashboard(dashboardMode) && premiumTab === "profile") ||
       (dashboardMode === "approved-free" && freeTab === "profile");
@@ -391,6 +405,7 @@ export function SpecialistDashboardPageClient() {
     premiumTab,
     freeTab,
     welcomeParam,
+    searchParams,
     router,
   ]);
 

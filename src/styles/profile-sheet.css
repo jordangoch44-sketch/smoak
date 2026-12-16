@@ -413,11 +413,9 @@ body.profile-sheet-dismissing {
     pointer-events: none;
   }
 
-  /* Search stays mounted under the sheet — hide it so pinch-zoom does not
-     re-rasterize the map + atmosphere and crash Safari. */
-  body.profile-sheet-open.profile-sheet-covered .app-main {
-    visibility: hidden;
-  }
+  /* Do not hide .app-main here. visibility:hidden unloaded the marketplace
+     cards, and they flashed back in when the sheet closed. The search map is
+     hidden on its own so pinch-zoom cannot re-rasterize it. */
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -169,6 +169,10 @@ export function InquiryInboxPanel({
   const previewRequestId = useRef(0);
   /** Conversation id last seen in the list. A deep link stays open until it was listed and then removed. */
   const listedOpenIdRef = useRef<string | null>(null);
+  /** True once the address has shown this open thread. Until then a refresh must not close it. */
+  const urlAdoptedOpenIdRef = useRef(false);
+  const onCloseThreadRef = useRef(onCloseThread);
+  onCloseThreadRef.current = onCloseThread;
 
   const swipeActions =
     viewer === "specialist" && Boolean(onHideConversation) && !selecting;
@@ -182,10 +186,10 @@ export function InquiryInboxPanel({
   );
 
   const openConversation = useCallback(
-    async (id: string) => {
+    async (id: string, options?: { notify?: boolean }) => {
       setOpenId(id);
       setError(null);
-      onOpenConversation?.(id);
+      if (options?.notify !== false) onOpenConversation?.(id);
 
       const demo = demoLeads.find((lead) => lead.id === id);
       if (demo || isDemoInquiryConversationId(id)) {
@@ -322,7 +326,9 @@ export function InquiryInboxPanel({
   useEffect(() => {
     const id = initialConversationId?.trim() || "";
     if (!id) return;
-    void openConversationRef.current(id);
+    // The address already has this thread. Opening it again would replace
+    // the route and can lose to a navigation back to the live profile.
+    void openConversationRef.current(id, { notify: false });
   }, [initialConversationId]);
 
   useEffect(() => {
@@ -378,24 +384,32 @@ export function InquiryInboxPanel({
   }
 
   useEffect(() => {
-    if (!openId) {
+    const id = openId?.trim() || "";
+    if (!id) {
       listedOpenIdRef.current = null;
+      urlAdoptedOpenIdRef.current = false;
       return;
     }
-    if (rows.some((row) => row.id === openId)) {
-      listedOpenIdRef.current = openId;
+    if (initialConversationId?.trim() === id) {
+      urlAdoptedOpenIdRef.current = true;
+    }
+    if (isDemoInquiryConversationId(id)) return;
+    if (rows.some((row) => row.id === id)) {
+      listedOpenIdRef.current = id;
       return;
     }
-    // A roster deep link is not in the inbox yet. A lead refresh must not
-    // dismiss it before the new or unhidden thread shows up.
-    if (initialConversationId?.trim() === openId) return;
-    if (listedOpenIdRef.current !== openId) return;
+    // Deep link, or a tap whose address has not caught up. Closing here
+    // replaces the route and can land on the live profile instead.
+    if (initialConversationId?.trim() === id) return;
+    if (!urlAdoptedOpenIdRef.current) return;
+    if (listedOpenIdRef.current !== id) return;
     listedOpenIdRef.current = null;
+    urlAdoptedOpenIdRef.current = false;
     setOpenId(null);
     setThread(null);
     setError(null);
-    onCloseThread?.();
-  }, [initialConversationId, openId, onCloseThread, rows]);
+    onCloseThreadRef.current?.();
+  }, [initialConversationId, openId, rows]);
 
   useEffect(() => {
     const ids = new Set(rows.map((row) => row.id));
