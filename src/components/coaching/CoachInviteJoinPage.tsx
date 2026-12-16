@@ -55,7 +55,6 @@ export function CoachInviteJoinPage({ token }: { token: string }) {
     void fetchCoachingInvitePreview(supabase, token).then((result) => {
       if (cancelled) return;
       setPreview(result ?? "missing");
-      if (result?.clientFirstName) setFirstName((current) => current || result.clientFirstName);
     });
     return () => {
       cancelled = true;
@@ -99,6 +98,10 @@ export function CoachInviteJoinPage({ token }: { token: string }) {
     if (mode === "signup") {
       if (!ofAge) {
         setError(AGE_CONFIRMATION_ERROR);
+        return;
+      }
+      if (!firstName.trim()) {
+        setError("Enter your first name.");
         return;
       }
       const passwordError = quickClientSignupPasswordError(password, confirmPassword);

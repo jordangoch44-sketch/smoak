@@ -2,14 +2,16 @@
 
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { CloseIcon } from "@/components/ui/icons";
 import { getTrainerWithOverrides } from "@/lib/specialist-profile-store";
 
 export interface SaveCreatedModalProps {
   open: boolean;
   specialistId: string;
   specialistName?: string;
-  /** Opens the specialist profile. */
-  onContinue: () => void;
+  /** Close the card. The profile underneath stays put. */
+  onDismiss: () => void;
 }
 
 function initialsFrom(name: string): string {
@@ -23,7 +25,7 @@ export function SaveCreatedModal({
   open,
   specialistId,
   specialistName,
-  onContinue,
+  onDismiss,
 }: SaveCreatedModalProps) {
   const trainer = open ? getTrainerWithOverrides(specialistId) : undefined;
   const name = specialistName?.trim() || trainer?.name?.trim() || "Specialist";
@@ -36,7 +38,7 @@ export function SaveCreatedModal({
     document.documentElement.classList.add("login-gate-open");
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onContinue();
+      if (event.key === "Escape") onDismiss();
     }
 
     window.addEventListener("keydown", onKeyDown);
@@ -45,21 +47,29 @@ export function SaveCreatedModal({
       document.body.classList.remove("login-gate-open");
       document.documentElement.classList.remove("login-gate-open");
     };
-  }, [open, onContinue]);
+  }, [open, onDismiss]);
 
   if (!open || typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="login-gate" role="presentation" onClick={onContinue}>
+    <div className="login-gate" role="presentation">
       <div
         className="login-gate__dialog login-gate__dialog--saved-card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="save-created-title"
         aria-describedby="save-created-name"
-        onClick={onContinue}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="login-gate__glow" aria-hidden />
+        <FastActivateButton
+          className="smoac-control login-gate__close"
+          aria-label="Close"
+          onActivate={onDismiss}
+        >
+          <CloseIcon className="h-4 w-4" />
+        </FastActivateButton>
         <div className="login-gate__content login-gate__content--saved-card">
           <h2 id="save-created-title" className="login-gate__title">
             Specialist saved

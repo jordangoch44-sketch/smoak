@@ -1,6 +1,7 @@
 "use client";
 
 import { QuickClientAccountModal } from "@/components/auth/QuickClientAccountModal";
+import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { applyPendingSaveAfterLogin } from "@/lib/specialist-saves";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import type { PendingSaveRecord } from "@/lib/dev-storage-keys";
@@ -62,7 +63,7 @@ export function SaveQuickSignupModal({
       open={open}
       onClose={onClose}
       purpose="save"
-      returnPath={profilePath || `/trainers/${specialistId}`}
+      returnPath={CLIENT_DASHBOARD_PATH}
       specialistName={specialistName}
       onAuthenticated={handleAuthenticated}
       signupTitle={

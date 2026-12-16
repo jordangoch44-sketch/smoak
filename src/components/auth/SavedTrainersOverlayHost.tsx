@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { SaveCreatedModal } from "@/components/auth/SaveCreatedModal";
 import { SaveQuickSignupModal } from "@/components/auth/SaveQuickSignupModal";
 import { SaveSuccessModal } from "@/components/auth/SaveSuccessModal";
+import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { isPendingSaveLocked, peekPendingSaveResume } from "@/lib/auth/pending-save-resume";
 import { applyPendingSaveAfterLogin } from "@/lib/specialist-saves";
 import { subscribeSaveApplied } from "@/lib/save-applied-events";
@@ -12,8 +13,7 @@ import {
   sendSaveSignupWelcome,
   takeSaveSignupWelcomePending,
 } from "@/lib/email/send-save-signup-welcome-client";
-import { getTrainerWithOverrides } from "@/lib/specialist-profile-store";
-import { trainerProfilePath } from "@/lib/trainer-profile-path";
+import { armNewProfileChip } from "@/lib/new-profile-chip";
 import type { PendingSaveRecord } from "@/lib/dev-storage-keys";
 import {
   closeSaveSignupModal,
@@ -40,11 +40,8 @@ import {
  * Portaled save-auth overlays. Isolated from SavedTrainersProvider children so
  * open/close does not rebuild the homepage tree on the critical close path.
  */
-const SAVED_CARD_HOLD_MS = 1650;
-
 export function SavedTrainersOverlayHost() {
   const router = useRouter();
-  const pathname = usePathname();
   const signup = useSyncExternalStore(
     subscribeSaveSignupModal,
     getSaveSignupModalSnapshot,
@@ -57,7 +54,6 @@ export function SavedTrainersOverlayHost() {
   const lastConfirmRef = useRef<{ id: string; at: number } | null>(null);
   const celebrateRecordRef = useRef<PendingSaveRecord | null>(null);
   const exitFinishedRef = useRef(false);
-  const redirectTimerRef = useRef<number | null>(null);
 
   const isClientWithSaves = useSyncExternalStore(
     subscribeAuthSession,
@@ -82,33 +78,10 @@ export function SavedTrainersOverlayHost() {
   const isSavesReady =
     !isClientWithSaves || !isSavesLoading || savesError !== null;
 
-  const profilePathFor = useCallback((record: PendingSaveRecord) => {
-    const trainer = getTrainerWithOverrides(record.specialistId);
-    if (trainer) return trainerProfilePath(trainer);
-    return `/trainers/${encodeURIComponent(record.specialistId)}`;
-  }, []);
-
-  const goToSavedProfile = useCallback(
-    (record: PendingSaveRecord) => {
-      if (redirectTimerRef.current) {
-        window.clearTimeout(redirectTimerRef.current);
-        redirectTimerRef.current = null;
-      }
-      setCelebrate(null);
-      celebrateRecordRef.current = null;
-      const path = profilePathFor(record);
-      if (pathname === path) {
-        router.refresh();
-        return;
-      }
-      router.push(path);
-    },
-    [pathname, profilePathFor, router]
-  );
-
   const openCelebration = useCallback(
     (record: PendingSaveRecord) => {
       setCelebrate(record);
+      armNewProfileChip();
       const session = getAuthSessionSnapshot();
       void sendSaveSignupWelcome({
         email: session?.email ?? "",
@@ -116,20 +89,17 @@ export function SavedTrainersOverlayHost() {
         specialistName: record.specialistName ?? "",
         specialistId: record.specialistId,
       });
-      if (redirectTimerRef.current) {
-        window.clearTimeout(redirectTimerRef.current);
+      if (window.location.pathname !== CLIENT_DASHBOARD_PATH) {
+        router.push(CLIENT_DASHBOARD_PATH);
       }
-      redirectTimerRef.current = window.setTimeout(() => {
-        goToSavedProfile(record);
-      }, SAVED_CARD_HOLD_MS);
     },
-    [goToSavedProfile]
+    [router]
   );
 
-  const continueCelebration = useCallback(() => {
-    const record = celebrateRecordRef.current;
-    if (record) goToSavedProfile(record);
-  }, [goToSavedProfile]);
+  const dismissCelebration = useCallback(() => {
+    setCelebrate(null);
+    celebrateRecordRef.current = null;
+  }, []);
 
   const finishSignupExit = useCallback(() => {
     if (exitFinishedRef.current) return;
@@ -155,6 +125,10 @@ export function SavedTrainersOverlayHost() {
       const email = getAuthSessionSnapshot()?.email ?? "";
       if (takeSaveSignupWelcomePending(email)) {
         celebrateRecordRef.current = record;
+        armNewProfileChip();
+        if (window.location.pathname !== CLIENT_DASHBOARD_PATH) {
+          router.push(CLIENT_DASHBOARD_PATH);
+        }
         if (getSaveSignupModalSnapshot().open) {
           exitFinishedRef.current = false;
           setSignupExiting(true);
@@ -169,7 +143,7 @@ export function SavedTrainersOverlayHost() {
       setSuccessName(record.specialistName);
       setSuccessOpen(true);
     },
-    [openCelebration]
+    [openCelebration, router]
   );
 
   useEffect(() => {
@@ -179,14 +153,6 @@ export function SavedTrainersOverlayHost() {
     const timer = window.setTimeout(finishSignupExit, reduce ? 0 : 560);
     return () => window.clearTimeout(timer);
   }, [signupExiting, finishSignupExit]);
-
-  useEffect(() => {
-    return () => {
-      if (redirectTimerRef.current) {
-        window.clearTimeout(redirectTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     return subscribeSaveApplied(showSavedConfirmation);
@@ -233,7 +199,7 @@ export function SavedTrainersOverlayHost() {
         open={celebrate !== null}
         specialistId={celebrate?.specialistId ?? ""}
         specialistName={celebrate?.specialistName}
-        onContinue={continueCelebration}
+        onDismiss={dismissCelebration}
       />
       <SaveSuccessModal
         open={successOpen}

@@ -24,14 +24,11 @@ import type { ProfileRow } from "@/types/database";
 function displayNameFromParts(
   displayName: string,
   firstName: string,
-  lastName: string,
-  email: string
+  lastName: string
 ): string {
   const explicit = displayName.trim();
   if (explicit) return explicit;
-  const combined = `${firstName.trim()} ${lastName.trim()}`.trim();
-  if (combined) return combined;
-  return email.split("@")[0]?.trim() || email;
+  return `${firstName.trim()} ${lastName.trim()}`.trim();
 }
 
 /** Patch shared auth session so dashboard + bottom nav update without refresh. */
@@ -60,8 +57,7 @@ export function patchAuthSessionFromClientProfile(input: {
     displayName: displayNameFromParts(
       input.displayName,
       input.firstName,
-      input.lastName,
-      email
+      input.lastName
     ),
   });
 }

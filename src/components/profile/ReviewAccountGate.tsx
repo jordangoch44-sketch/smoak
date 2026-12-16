@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
-import { CloseIcon, LockIcon, MailIcon } from "@/components/ui/icons";
+import { CloseIcon, LockIcon, MailIcon, UserIcon } from "@/components/ui/icons";
 import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { setAuthSession } from "@/lib/auth-session-store";
@@ -42,6 +42,7 @@ export function ReviewAccountGate({
   const submittingRef = useRef(false);
   const { refreshSession } = useAuthSession();
   const [view, setView] = useState<GateView>(initialMode);
+  const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -84,6 +85,11 @@ export function ReviewAccountGate({
     if (submittingRef.current || view !== "signup") return;
     setError(null);
 
+    const nextFirst = firstName.trim();
+    if (!nextFirst) {
+      setError("Enter your first name.");
+      return;
+    }
     const nextEmail = email.trim().toLowerCase();
     if (!QUICK_CLIENT_EMAIL_PATTERN.test(nextEmail)) {
       setError("Enter a valid email address.");
@@ -105,6 +111,7 @@ export function ReviewAccountGate({
 
     const returnPath = `${window.location.pathname}${window.location.search}`;
     const result = await startMenuQuickAccount({
+      firstName: nextFirst,
       email: nextEmail,
       password,
       returnPath,
@@ -272,6 +279,26 @@ export function ReviewAccountGate({
             <p className="review-account-gate__support">
               Email sign-up or sign-in to leave a review.
             </p>
+
+            {view === "signup" ? (
+              <>
+                <label className="review-modal__label" htmlFor={`${formId}-first-name`}>
+                  First name
+                </label>
+                <div className="review-account-gate__field">
+                  <UserIcon className="review-account-gate__field-icon" />
+                  <input
+                    id={`${formId}-first-name`}
+                    className="review-account-gate__input"
+                    autoComplete="given-name"
+                    placeholder="First name"
+                    value={firstName}
+                    disabled={sending}
+                    onChange={(event) => setFirstName(event.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
 
             <label className="review-modal__label" htmlFor={`${formId}-email`}>
               Email

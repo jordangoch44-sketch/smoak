@@ -57,7 +57,7 @@ function createAccountInterviewCopy(step: WizardStep): {
       introTitle: "Quick sign up",
       introSub: "Browse and compare specialists near you instantly.",
       cardTitle: "Create your client account",
-      cardSubtitle: "Email and that’s it!",
+      cardSubtitle: "First name and email.",
     };
   }
   return {
@@ -313,7 +313,12 @@ export function CreateAccountWizardClient({
     }
 
     const trimmedEmail = state.email.trim();
+    const derivedFirst = state.firstName.trim();
 
+    if (!derivedFirst) {
+      setError("Enter your first name.");
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError("Enter a valid email address.");
       return;
@@ -334,31 +339,19 @@ export function CreateAccountWizardClient({
     setSubmitting(true);
     setError(null);
 
-    const derivedFirst =
-      state.firstName.trim() ||
-      trimmedEmail.split("@")[0]?.trim() ||
-      "Client";
-
     try {
       const profile: CreateAccountProfile = {
         accountType: "client",
         firstName: derivedFirst,
-        lastName: state.lastName.trim(),
+        lastName: "",
         email: trimmedEmail,
         createdAt: new Date().toISOString(),
-        clientGoals: state.clientGoals,
-        clientCity: state.clientCity.trim(),
-        clientNeighborhood: state.clientNeighborhood.trim(),
-        clientZipCode: state.clientZipCode.trim(),
-        clientBudget: state.clientBudget,
-        clientTrainingStyle: state.clientTrainingStyle,
       };
 
       persistCreateAccountProfile(profile);
 
       const signUpResult = await signUp("client", trimmedEmail, state.password, {
         firstName: derivedFirst,
-        lastName: state.lastName.trim(),
         clientProfile: profile,
       });
 
@@ -382,7 +375,7 @@ export function CreateAccountWizardClient({
         await hydrateClientLocationFromSession(signUpResult.session);
         void sendClientWelcomeEmail({
           to: signUpResult.session.email,
-          firstName: signUpResult.session.firstName ?? derivedFirst,
+          firstName: signUpResult.session.firstName,
         });
       }
 
@@ -440,6 +433,18 @@ export function CreateAccountWizardClient({
     return (
       <WizardStepPanel key="step-2">
         <div className="login-fields">
+          <label className="login-field">
+            <span className="login-field__label">First name</span>
+            <input
+              type="text"
+              name="given-name"
+              autoComplete="given-name"
+              value={state.firstName}
+              onChange={(e) => patchState({ firstName: e.target.value })}
+              placeholder="First name"
+              className="login-field__input"
+            />
+          </label>
           <label className="login-field">
             <span className="login-field__label">Email</span>
             <input

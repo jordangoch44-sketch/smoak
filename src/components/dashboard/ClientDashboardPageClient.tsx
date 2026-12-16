@@ -22,6 +22,7 @@ import {
   unflagInquiryUnread,
   unflagInquiryUnreadIds,
 } from "@/lib/inquiry/inquiry-unread-flag-store";
+import { clientProfileHeadingName } from "@/lib/profiles/client-profile-form";
 import { loadClientProfileFormState } from "@/lib/profiles/client-profile-service";
 import type { ClientProfileFormState } from "@/types/client-profile";
 import {
@@ -37,6 +38,11 @@ import { ClientProfileHome } from "@/components/dashboard/client/ClientProfileHo
 import { ClientCoachingInvites } from "@/components/dashboard/client/coaching/ClientCoachingInvites";
 import { ClientDashboardOverlay } from "@/components/dashboard/client/ClientDashboardOverlay";
 import { PageWaitState } from "@/components/brand/PageWaitState";
+import {
+  clearNewProfileChip,
+  peekNewProfileChip,
+  subscribeNewProfileChip,
+} from "@/lib/new-profile-chip";
 import { getInitials } from "@/lib/utils";
 import "@/styles/client-profile-sheet.css";
 
@@ -66,6 +72,56 @@ export function ClientDashboardPageClient() {
     null
   );
   const [loadTimedOut, setLoadTimedOut] = useState(false);
+  const [showNewProfileChip, setShowNewProfileChip] = useState(false);
+
+  useEffect(() => {
+    function sync() {
+      setShowNewProfileChip(peekNewProfileChip());
+    }
+    sync();
+    return subscribeNewProfileChip(sync);
+  }, []);
+
+  useEffect(() => {
+    if (!showNewProfileChip) return;
+    let committed = false;
+    let unloading = false;
+    let hideTimer = 0;
+    const frame = window.requestAnimationFrame(() => {
+      committed = true;
+    });
+
+    function consume() {
+      clearNewProfileChip();
+      setShowNewProfileChip(false);
+    }
+
+    function onVisibility() {
+      window.clearTimeout(hideTimer);
+      if (document.visibilityState !== "hidden") return;
+      /* A refresh also hides the page, then unloads. Wait so a reload keeps the chip. */
+      hideTimer = window.setTimeout(() => {
+        if (!unloading) consume();
+      }, 400);
+    }
+
+    function onPageHide() {
+      unloading = true;
+      window.clearTimeout(hideTimer);
+    }
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(hideTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      /* In-app navigation. A refresh unloads the document and keeps sessionStorage. */
+      if (!committed || unloading) return;
+      consume();
+    };
+  }, [showNewProfileChip]);
 
   useEffect(() => {
     const userId = session?.userId;
@@ -150,18 +206,14 @@ export function ClientDashboardPageClient() {
   }
 
   const form = profileForm;
-  const displayName =
-    form?.displayName.trim() ||
-    [form?.firstName, form?.lastName].filter(Boolean).join(" ").trim() ||
-    session.displayName?.trim() ||
-    session.firstName?.trim() ||
-    "";
+  const displayName = clientProfileHeadingName({
+    firstName: form?.firstName || session.firstName,
+    displayName: form?.displayName || session.displayName,
+    email: form?.email || session.email,
+  });
 
   const avatarUrl = form?.avatarUrl || session.avatarUrl || "";
-  const initials =
-    getInitials(displayName) ||
-    getInitials(session.email.split("@")[0] || "U") ||
-    "U";
+  const initials = getInitials(displayName);
 
   async function handleSignOut() {
     await signOut();
@@ -250,6 +302,7 @@ export function ClientDashboardPageClient() {
           sessionFormat={form?.preferredSessionFormat ?? ""}
           unreadCount={unreadCount}
           savedCount={savedCount}
+          showNewProfileChip={showNewProfileChip}
           notices={<ClientCoachingInvites userId={session.userId} />}
           onEditProfile={(focus) => openProfileEditor(focus ?? null)}
           onOpenMessages={() => openOverlay("messages")}

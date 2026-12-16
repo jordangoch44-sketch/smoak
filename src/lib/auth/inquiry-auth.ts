@@ -54,11 +54,6 @@ function existingAccountMessage(source: QuickAccountSource): string {
   return "This email already has an account. Sign in to send your message.";
 }
 
-function firstNameFromEmail(email: string): string {
-  const local = email.split("@")[0]?.trim() ?? "";
-  return local.replace(/[._+-]+/g, " ").slice(0, 40) || "there";
-}
-
 function mapPasswordSignupResult(
   result: AuthResult & { userId?: string },
   email: string,
@@ -221,8 +216,11 @@ export async function startQuickClientAccount(params: {
 }): Promise<QuickClientAuthResult> {
   const email = params.email.trim().toLowerCase();
   const password = params.password.trim();
-  const firstName = params.firstName?.trim() || firstNameFromEmail(email);
+  const firstName = params.firstName?.trim() ?? "";
 
+  if (!firstName) {
+    return { ok: false, message: "Enter your first name." };
+  }
   if (!QUICK_CLIENT_EMAIL_PATTERN.test(email)) {
     return { ok: false, message: "Enter a valid email address." };
   }

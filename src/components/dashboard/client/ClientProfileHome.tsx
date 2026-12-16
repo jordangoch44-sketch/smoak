@@ -18,6 +18,10 @@ import {
 import { AuroraPageHeader } from "@/components/ui/AuroraPageHeader";
 import { CLIENT_SESSION_FORMAT_OPTIONS } from "@/constants/client-profile-options";
 import { useClientWorkouts } from "@/hooks/useClientWorkouts";
+import {
+  DEFAULT_CARDIO_GOAL_DAYS_PER_WEEK,
+  DEFAULT_GOAL_DAYS_PER_WEEK,
+} from "@/lib/workouts/client-workout";
 import type { ClientProfileEditorFocus } from "./ClientProfileEditModal";
 import { ClientWeekOverview } from "./workouts/ClientWeekOverview";
 
@@ -33,6 +37,8 @@ interface ClientProfileHomeProps {
   sessionFormat: string;
   unreadCount: number;
   savedCount: number;
+  /** One-time chip on the avatar letter after the first save creates an account. */
+  showNewProfileChip?: boolean;
   notices?: ReactNode;
   onEditProfile: (focus?: ClientProfileEditorFocus | null) => void;
   onOpenMessages: () => void;
@@ -63,6 +69,7 @@ export function ClientProfileHome({
   sessionFormat,
   unreadCount,
   savedCount,
+  showNewProfileChip = false,
   notices,
   onEditProfile,
   onOpenMessages,
@@ -73,33 +80,49 @@ export function ClientProfileHome({
   const style = specialties[0]?.trim() ?? "";
   const format = sessionFormatLabel(sessionFormat);
   const place = postalCode.trim() || city.trim();
-  const frequency = `${log.goalDaysPerWeek}× per week`;
-  const goalLine = cadence(log.goalDaysPerWeek, log.cardioGoalDaysPerWeek);
+  const workoutGoalChosen =
+    log.goalDaysPerWeek !== DEFAULT_GOAL_DAYS_PER_WEEK ||
+    log.cardioGoalDaysPerWeek !== DEFAULT_CARDIO_GOAL_DAYS_PER_WEEK;
+  const frequency = workoutGoalChosen ? `${log.goalDaysPerWeek}× per week` : "";
+  const goalLine = workoutGoalChosen
+    ? cadence(log.goalDaysPerWeek, log.cardioGoalDaysPerWeek)
+    : "";
   const name = displayName.trim();
 
   return (
     <div className="client-profile-home">
       <AuroraPageHeader className="aurora-page-header--profile">
-        <div className="client-profile-home__hero">
-        <FastActivateButton
-          className="client-profile-home__avatar"
-          aria-label={avatarUrl ? `${name || "Profile"}. Edit photo` : "Add a profile photo"}
-          onActivate={() => onEditProfile("photo")}
+        <div
+          className={
+            showNewProfileChip
+              ? "client-profile-home__hero client-profile-home__hero--new"
+              : "client-profile-home__hero"
+          }
         >
-          <span className="client-profile-home__avatar-face">
-            {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- auth avatar URLs
-              <img src={avatarUrl} alt="" />
-            ) : (
-              <span aria-hidden>{initials}</span>
-            )}
-          </span>
-          {avatarUrl ? null : (
-            <span className="client-profile-home__avatar-plus" aria-hidden>
-              <PlusIcon className="h-3 w-3" />
+        <div className="client-profile-home__avatar-wrap">
+          <FastActivateButton
+            className="client-profile-home__avatar"
+            aria-label={avatarUrl ? `${name || "Profile"}. Edit photo` : "Add a profile photo"}
+            onActivate={() => onEditProfile("photo")}
+          >
+            <span className="client-profile-home__avatar-face">
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- auth avatar URLs
+                <img src={avatarUrl} alt="" />
+              ) : (
+                <span aria-hidden>{initials}</span>
+              )}
             </span>
-          )}
-        </FastActivateButton>
+            {avatarUrl ? null : (
+              <span className="client-profile-home__avatar-plus" aria-hidden>
+                <PlusIcon className="h-3 w-3" />
+              </span>
+            )}
+          </FastActivateButton>
+          {showNewProfileChip ? (
+            <span className="client-profile-home__new-chip">Your New Profile</span>
+          ) : null}
+        </div>
 
         <div className="client-profile-home__identity">
           <div className="client-profile-home__name-row">
@@ -182,7 +205,9 @@ export function ClientProfileHome({
             {goals.length > 1 ? (
               <p className="client-profile-home__goal-more">{goals.slice(1).join(" · ")}</p>
             ) : null}
-            <p className="client-profile-home__goal-meta">{goalLine}</p>
+            {goalLine ? (
+              <p className="client-profile-home__goal-meta">{goalLine}</p>
+            ) : null}
           </div>
         </div>
       </section>

@@ -136,6 +136,10 @@ export function SharedWorkoutReceiveSheet({
         setAuthError(AGE_CONFIRMATION_ERROR);
         return;
       }
+      if (!firstName.trim()) {
+        setAuthError("Enter your first name.");
+        return;
+      }
       const passwordError = quickClientSignupPasswordError(password, confirmPassword);
       if (passwordError) {
         setAuthError(passwordError);
@@ -284,6 +288,7 @@ export function SharedWorkoutReceiveSheet({
                 <input
                   value={firstName}
                   autoComplete="given-name"
+                  required
                   onChange={(event) => setFirstName(event.target.value)}
                 />
               </label>

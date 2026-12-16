@@ -149,7 +149,6 @@ export function ConsultationBookSheet({
     setDateIso("");
     setTime("");
     setComment("");
-    setFirstName("");
     setEmail("");
     setPassword("");
     setConfirmPassword("");
@@ -275,7 +274,7 @@ export function ConsultationBookSheet({
       const result = await submitSpecialistInquiry(
         draftToSubmitInput(draft, {
           userId: session.userId,
-          firstName: session.firstName?.trim() || firstName || "Client",
+          firstName: session.firstName?.trim() || "Client",
           email: session.email,
           avatarUrl: session.avatarUrl,
         })
@@ -289,7 +288,7 @@ export function ConsultationBookSheet({
       clearPendingInquiryDraft();
       setStep("success");
     },
-    [firstName, session]
+    [session]
   );
 
   async function handleSendClick() {
@@ -316,6 +315,10 @@ export function ConsultationBookSheet({
       setError(AGE_CONFIRMATION_ERROR);
       return;
     }
+    if (!firstName.trim()) {
+      setError("Enter your first name.");
+      return;
+    }
     const passwordError = quickClientSignupPasswordError(password, confirmPassword);
     if (passwordError) {
       setError(passwordError);
@@ -338,7 +341,7 @@ export function ConsultationBookSheet({
     setError(null);
     writePendingInquiryDraft(draft);
     const result = await startInquiryQuickAccount({
-      firstName,
+      firstName: firstName.trim(),
       email,
       password,
       returnPath: draft.profilePath,
@@ -360,7 +363,7 @@ export function ConsultationBookSheet({
     const sendResult = await submitSpecialistInquiry(
       draftToSubmitInput(draft, {
         userId: result.session.userId,
-        firstName: firstName.trim() || result.session.firstName || "Client",
+        firstName: firstName.trim() || result.session.firstName?.trim() || "Client",
         email: result.session.email,
         avatarUrl: result.session.avatarUrl,
       })
@@ -704,7 +707,7 @@ export function ConsultationBookSheet({
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
                   passwordMismatchAttempt={passwordMismatchAttempt}
-                  supportText={`Enter your name, email, and a password so we can send it to ${specialistName}.`}
+                  supportText={`Enter your email and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}
 
@@ -806,7 +809,7 @@ export function ConsultationBookSheet({
                     </p>
                     {!isSignedIn ? (
                       <p className="inquiry-sheet__helper">
-                        Next you’ll add your name, email, and a password — then we send it.
+                        Next you’ll add your email and a password — then we send it.
                       </p>
                     ) : null}
                   </>

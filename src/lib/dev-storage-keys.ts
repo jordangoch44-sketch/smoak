@@ -33,6 +33,11 @@ export const INQUIRY_SIGNUP_WELCOME_PENDING_KEY =
 /** Save-heart signup created an account; welcome includes that specialist once. */
 export const SAVE_SIGNUP_WELCOME_PENDING_KEY =
   "smoac_save_signup_welcome_pending";
+/**
+ * sessionStorage. “Your New Profile” chip after the first save that creates
+ * an account. Cleared when they leave the profile tab, so it does not return.
+ */
+export const NEW_PROFILE_CHIP_SESSION_KEY = "smoac_new_profile_chip";
 /** Local fallback inbox when Supabase inquiry tables are unavailable */
 export const LOCAL_INQUIRIES_STORAGE_KEY = "smoac_local_inquiries";
 /** Specialist portal inquiry alerts (local + same-browser notify) */

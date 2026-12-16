@@ -13,6 +13,7 @@ import {
   HeartIcon,
   LockIcon,
   MailIcon,
+  UserIcon,
   UserPlusIcon,
 } from "@/components/ui/icons";
 import { PasswordInput } from "@/components/ui/PasswordInput";
@@ -88,6 +89,7 @@ export function QuickClientAccountModal({
   const { session, refreshSession } = useAuthSession();
   const isSpecialistSession = session?.role === "specialist";
   const [view, setView] = useState<View>("signup");
+  const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -267,6 +269,7 @@ export function QuickClientAccountModal({
     const start =
       purpose === "save" ? startSaveQuickAccount : startMenuQuickAccount;
     const result = await start({
+      firstName: firstName.trim(),
       email,
       password,
       returnPath,
@@ -311,6 +314,12 @@ export function QuickClientAccountModal({
   function handleSignupPrimary() {
     if (sending) return;
     setError(null);
+
+    const nextFirst = firstName.trim();
+    if (!nextFirst) {
+      setError("Enter your first name.");
+      return;
+    }
 
     const nextEmail = email.trim().toLowerCase();
     if (!QUICK_CLIENT_EMAIL_PATTERN.test(nextEmail)) {
@@ -507,6 +516,21 @@ export function QuickClientAccountModal({
                 handleSignupPrimary();
               }}
             >
+              <label className="login-gate__label" htmlFor={`${formId}-first-name`}>
+                First name
+              </label>
+              <div className="login-gate__field">
+                <UserIcon className="login-gate__field-icon" />
+                <input
+                  id={`${formId}-first-name`}
+                  className="login-gate__input login-gate__input--icon"
+                  autoComplete="given-name"
+                  placeholder="First name"
+                  value={firstName}
+                  onChange={(event) => setFirstName(event.target.value)}
+                />
+              </div>
+
               <label className="login-gate__label" htmlFor={`${formId}-email`}>
                 Email address
               </label>

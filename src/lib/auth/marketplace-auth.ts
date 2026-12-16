@@ -80,13 +80,12 @@ export function getMarketplaceAuthClient(): SupabaseClient | null {
 function displayNameFromProfile(
   firstName: string,
   lastName: string,
-  email: string,
+  _email: string,
   displayName?: string
 ): string {
   const explicit = displayName?.trim() ?? "";
   if (explicit) return explicit;
-  const full = [firstName, lastName].map((s) => s.trim()).filter(Boolean).join(" ");
-  return full || email.split("@")[0] || email;
+  return [firstName, lastName].map((s) => s.trim()).filter(Boolean).join(" ");
 }
 
 function greetingFirstName(firstName: string, email: string): string {
@@ -713,7 +712,7 @@ export async function signUpWithPassword(
         role,
         email: trimmedEmail,
         signedInAt: new Date().toISOString(),
-        firstName: greetingFirstName(options?.firstName ?? "", trimmedEmail),
+        firstName: options?.firstName?.trim() ?? "",
         ...devFields,
       },
       userId: `dev-${trimmedEmail}`,

@@ -5,6 +5,36 @@ import {
   type ClientPricePresetId,
 } from "@/constants/client-profile-options";
 
+/**
+ * Signup used to copy the mailbox into the profile name.
+ * A short name can match the mailbox ("Jordan" / jordan@), so only an
+ * address, or a mailbox handle that contains a digit, is treated as the email.
+ */
+export function isMailboxHandleName(name: string, email: string): boolean {
+  const value = name.trim().toLowerCase();
+  if (!value) return false;
+  if (value.includes("@")) return true;
+  const normalized = email.trim().toLowerCase();
+  if (normalized && value === normalized) return true;
+  const local = normalized.split("@")[0]?.trim() ?? "";
+  if (!local || value !== local) return false;
+  return /\d/.test(value);
+}
+
+/** Name shown on the client profile. First name, never the login email. */
+export function clientProfileHeadingName(input: {
+  firstName?: string | null;
+  displayName?: string | null;
+  email?: string | null;
+}): string {
+  const email = input.email?.trim() ?? "";
+  const first = input.firstName?.trim() ?? "";
+  if (first && !isMailboxHandleName(first, email)) return first;
+  const display = input.displayName?.trim() ?? "";
+  if (!display || isMailboxHandleName(display, email)) return "";
+  return display.split(/\s+/)[0] ?? "";
+}
+
 /** Minimum fields for dashboard “Complete” → “Edit” wording. */
 export function isClientProfileMinimumComplete(input: {
   firstName: string;

@@ -147,7 +147,7 @@ export function previewFromLead(lead: SpecialistLead): InquiryClientPreview {
     name: lead.name.trim() || "Client",
     avatarUrl: lead.avatarUrl.trim(),
     location: "",
-    goals: lead.intent.trim() ? [lead.intent.trim()] : [],
+    goals: [],
     professions: [],
     specialties: [],
     budgetLabel: "",

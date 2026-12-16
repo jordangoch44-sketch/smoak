@@ -198,6 +198,10 @@ export function WriteSpecialistReviewForm({
       setAccountError(AGE_CONFIRMATION_ERROR);
       return;
     }
+    if (!firstName.trim()) {
+      setAccountError("Enter your first name.");
+      return;
+    }
     const passwordError = quickClientSignupPasswordError(password, confirmPassword);
     if (passwordError) {
       setAccountError(passwordError);
@@ -208,7 +212,7 @@ export function WriteSpecialistReviewForm({
     setAccountError(null);
 
     const result = await startQuickClientAccount({
-      firstName,
+      firstName: firstName.trim(),
       email,
       password,
       returnPath: `${window.location.pathname}${window.location.search}`,
@@ -330,7 +334,7 @@ export function WriteSpecialistReviewForm({
                 onEmailChange={setEmail}
                 onPasswordChange={setPassword}
                 onConfirmPasswordChange={setConfirmPassword}
-                supportText="Your review is ready. Add your name, email, and a password to post it."
+                supportText="Your review is ready. Add your email and a password to post it."
                 privacyText="You can finish your profile later."
                 ofAge={ofAge}
                 onOfAgeChange={setOfAge}

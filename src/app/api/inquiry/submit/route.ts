@@ -147,8 +147,7 @@ export async function POST(request: Request) {
     typeof profile?.first_name === "string" ? profile.first_name.trim() : "";
   const bodyFirst =
     typeof body.clientFirstName === "string" ? body.clientFirstName.trim() : "";
-  const clientFirstName =
-    profileFirst || bodyFirst || user.email?.split("@")[0] || "Client";
+  const clientFirstName = profileFirst || bodyFirst || "Client";
 
   const profileEmail =
     typeof profile?.email === "string" ? profile.email.trim().toLowerCase() : "";

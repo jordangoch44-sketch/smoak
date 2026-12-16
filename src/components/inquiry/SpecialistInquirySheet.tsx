@@ -537,7 +537,7 @@ export function SpecialistInquirySheet({
     const result = await submitSpecialistInquiry(
       draftToSubmitInput(draft, {
         userId: session.userId,
-        firstName: session.firstName?.trim() || firstName || "Client",
+        firstName: session.firstName?.trim() || "Client",
         email: session.email,
         avatarUrl: session.avatarUrl,
       })
@@ -553,7 +553,7 @@ export function SpecialistInquirySheet({
 
     clearPendingInquiryDraft();
     setView("success");
-  }, [draft, session, specialistId, firstName]);
+  }, [draft, session, specialistId]);
 
   const handleSendClick = () => {
     void sendInquiry();
@@ -563,6 +563,10 @@ export function SpecialistInquirySheet({
     if (submittingRef.current) return;
     if (!ofAge) {
       setError(AGE_CONFIRMATION_ERROR);
+      return;
+    }
+    if (!firstName.trim()) {
+      setError("Enter your first name.");
       return;
     }
     const passwordError = quickClientSignupPasswordError(password, confirmPassword);
@@ -589,7 +593,7 @@ export function SpecialistInquirySheet({
     writePendingInquiryDraft(draft);
 
     const result = await startInquiryQuickAccount({
-      firstName,
+      firstName: firstName.trim(),
       email,
       password,
       returnPath: profilePath,
@@ -618,7 +622,7 @@ export function SpecialistInquirySheet({
     const sendResult = await submitSpecialistInquiry(
       draftToSubmitInput(draft, {
         userId: result.session.userId,
-        firstName: firstName.trim() || result.session.firstName || "Client",
+        firstName: firstName.trim() || result.session.firstName?.trim() || "Client",
         email: result.session.email,
         avatarUrl: result.session.avatarUrl,
       })
@@ -939,7 +943,7 @@ export function SpecialistInquirySheet({
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
                   passwordMismatchAttempt={passwordMismatchAttempt}
-                  supportText={`Enter your name, email, and a password so we can send it to ${specialistName}.`}
+                  supportText={`Enter your email and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}
 
@@ -1012,7 +1016,6 @@ export function SpecialistInquirySheet({
                   <InquirySentMoment
                     clientName={
                       session?.firstName?.trim() ||
-                      firstName.trim() ||
                       session?.displayName?.trim() ||
                       "You"
                     }
@@ -1080,7 +1083,7 @@ export function SpecialistInquirySheet({
                     </p>
                     {!isSignedIn ? (
                       <p className="inquiry-sheet__helper">
-                        Next you’ll add your name, email, and a password — then we send it.
+                        Next you’ll add your email and a password — then we send it.
                       </p>
                     ) : null}
                   </>
