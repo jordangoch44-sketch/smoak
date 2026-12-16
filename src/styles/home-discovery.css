@@ -2462,9 +2462,18 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
 
 /* Article children ignore hits so the card link receives taps. The strip
    opts back in so a sideways drag scrolls photos instead of the rail. */
+.home-portrait-card__photo-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .home-portrait-card__article .home-portrait-card__photo-strip {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: flex;
   overflow: hidden;
   pointer-events: auto;
@@ -2475,10 +2484,11 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
 .home-portrait-card__article .home-portrait-card__photo-strip--scroll {
   overflow-x: auto;
   /* Trackpad fallback. A finger is driven in JS so a short flick can land
-     with a small bounce, and so this strip wins over the card rail. */
+     with a small bounce, and so this strip wins over the card rail.
+     The bounce transform lives on the frame. Transforming this scroller
+     paints the photos over the dots and flickers them for the swipe. */
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
   /* The card row also scrolls sideways. A finger on the photo must not pan
      that row; the strip moves the pictures itself. Vertical still scrolls. */
   touch-action: pan-y;
@@ -2502,19 +2512,22 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
 
 .home-portrait-card__photo-dots {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 0.55rem;
   z-index: 5;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 0.32rem;
-  margin: 0;
+  width: max-content;
+  margin: 0 auto;
   padding: 0.28rem 0.42rem;
   border-radius: 999px;
   background: rgba(8, 6, 14, 0.62);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  transform: translate3d(-50%, 0, 0);
+  /* Centered without a transform. A translated layer above this photo
+     scroller disappears, then blinks, for the whole swipe on iOS. */
   pointer-events: none;
 }
 

@@ -41,7 +41,7 @@ describe("profiles without inline photos", () => {
 });
 
 describe("map pins", () => {
-  it("shows initials even when the photo is still a separate request", () => {
+  it("hides initials until a pin photo fails, and starts that photo immediately", () => {
     const html = buildTrainerAvatarHtml(
       {
         id: "ada",
@@ -51,8 +51,11 @@ describe("map pins", () => {
       "explore-map-pin__avatar-img"
     );
     assert.match(html, /AL/);
-    assert.match(html, /fetchpriority="low"/);
+    assert.match(html, /is-photo-pending/);
+    assert.match(html, /loading="eager"/);
+    assert.match(html, /fetchpriority="high"/);
     assert.match(html, /\/_next\/image\?/);
-    assert.doesNotMatch(html, /loading="eager"/);
+    assert.doesNotMatch(html, /loading="lazy"/);
+    assert.doesNotMatch(html, /fetchpriority="low"/);
   });
 });

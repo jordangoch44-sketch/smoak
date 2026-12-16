@@ -43,6 +43,7 @@ import {
 import {
   clusterTrainersForMap,
   clustersPinSignature,
+  exploreMapPinKey,
   gymClusterAddressLabel,
   bindExploreMapPinSelect,
   buildExploreMapPinHtml,
@@ -64,6 +65,7 @@ import type { ExploreMapArea, ExploreMapProps } from "./ExploreMapLeaflet";
 
 type MapKitAnnotation = InstanceType<AppleMapKit["Annotation"]>;
 type MapKitMap = InstanceType<AppleMapKit["Map"]>;
+type PlacedApplePin = { key: string; annotation: MapKitAnnotation };
 
 const FALLBACK_CENTER: ExploreMapArea = defaultMarketplaceCenter();
 
@@ -228,7 +230,8 @@ export function ExploreMapApple({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapKitMap | null>(null);
   const mapkitRef = useRef<AppleMapKit | null>(null);
-  const pinAnnotationsRef = useRef<MapKitAnnotation[]>([]);
+  const placedPinsRef = useRef<PlacedApplePin[]>([]);
+  const placedMeKeyRef = useRef("");
   const facilityAnnotationsRef = useRef<MapKitAnnotation[]>([]);
   const meAnnotationRef = useRef<MapKitAnnotation | null>(null);
   const framedOriginRef = useRef<string>("");
@@ -855,7 +858,7 @@ export function ExploreMapApple({
       origin,
       currentClusters,
       radius,
-      pinAnnotationsRef.current,
+      placedPinsRef.current.map((pin) => pin.annotation),
       fitResults,
       immediate
     );
@@ -895,7 +898,8 @@ export function ExploreMapApple({
           mapRef.current.destroy();
           mapRef.current = null;
         }
-        pinAnnotationsRef.current = [];
+        placedPinsRef.current = [];
+        placedMeKeyRef.current = "";
         meAnnotationRef.current = null;
         framedOriginRef.current = "";
         pinsSignatureRef.current = "";
@@ -1001,7 +1005,8 @@ export function ExploreMapApple({
       originalPoiFilterRef.current = undefined;
       window.clearTimeout(facilityTimerRef.current);
       window.clearTimeout(rosterSettleTimerRef.current);
-      pinAnnotationsRef.current = [];
+      placedPinsRef.current = [];
+      placedMeKeyRef.current = "";
       facilityAnnotationsRef.current = [];
       meAnnotationRef.current = null;
       mapkitRef.current = null;
@@ -1119,7 +1124,6 @@ export function ExploreMapApple({
     const meKey = meDot
       ? `me:${meDot.latitude.toFixed(4)},${meDot.longitude.toFixed(4)}`
       : "me:none";
-    const signature = `${clustersPinSignature(pinClusters)}|${meKey}`;
     const settleReveal = () => {
       const revealSignature = pinSignatureRef.current;
       void whenMapPinsPainted(stageRef.current).then(() => {
@@ -1127,50 +1131,71 @@ export function ExploreMapApple({
         markPinsPlacedRef.current(revealSignature);
       });
     };
+
+    if (placedMeKeyRef.current !== meKey) {
+      placedMeKeyRef.current = meKey;
+      if (meAnnotationRef.current) {
+        map.removeAnnotation(meAnnotationRef.current);
+        meAnnotationRef.current = null;
+      }
+      if (meDot) {
+        const me = new mapkit.Annotation(
+          new mapkit.Coordinate(meDot.latitude, meDot.longitude),
+          () => {
+            const el = document.createElement("div");
+            el.className = "explore-map-me";
+            el.innerHTML =
+              '<span class="explore-map-me__dot" aria-hidden="true">ME</span>';
+            return el;
+          },
+          {
+            title: "You",
+            calloutEnabled: false,
+            animates: false,
+            size: { width: 32, height: 32 },
+            anchorOffset: new DOMPoint(0, 0),
+          }
+        );
+        map.addAnnotation(me);
+        meAnnotationRef.current = me;
+      }
+    }
+
+    const signature = clustersPinSignature(pinClusters);
     if (pinsSignatureRef.current === signature) {
       settleReveal();
       return;
     }
     pinsSignatureRef.current = signature;
 
-    if (pinAnnotationsRef.current.length > 0) {
-      map.removeAnnotations(pinAnnotationsRef.current);
-      pinAnnotationsRef.current = [];
-    }
-    if (meAnnotationRef.current) {
-      map.removeAnnotation(meAnnotationRef.current);
-      meAnnotationRef.current = null;
-    }
-
-    if (meDot) {
-      const me = new mapkit.Annotation(
-        new mapkit.Coordinate(meDot.latitude, meDot.longitude),
-        () => {
-          const el = document.createElement("div");
-          el.className = "explore-map-me";
-          el.innerHTML =
-            '<span class="explore-map-me__dot" aria-hidden="true">ME</span>';
-          return el;
-        },
-        {
-          title: "You",
-          calloutEnabled: false,
-          animates: false,
-          size: { width: 32, height: 32 },
-          anchorOffset: new DOMPoint(0, 0),
-        }
-      );
-      map.addAnnotation(me);
-      meAnnotationRef.current = me;
-    }
-
-    const nextPins: MapKitAnnotation[] = [];
+    const desired = new Map<string, ExploreMapCluster>();
     for (const cluster of pinClusters) {
+      desired.set(exploreMapPinKey(cluster), cluster);
+    }
+
+    const kept: PlacedApplePin[] = [];
+    const removed: MapKitAnnotation[] = [];
+    for (const placed of placedPinsRef.current) {
+      if (desired.has(placed.key)) {
+        desired.delete(placed.key);
+        kept.push(placed);
+      } else {
+        removed.push(placed.annotation);
+      }
+    }
+    if (removed.length > 0) {
+      map.removeAnnotations(removed);
+    }
+
+    const added: MapKitAnnotation[] = [];
+    for (const [key, cluster] of desired) {
       const presentation = exploreMapPinPresentation(cluster);
+      let pinElement: HTMLDivElement | null = null;
 
       const annotation = new mapkit.Annotation(
         new mapkit.Coordinate(cluster.latitude, cluster.longitude),
         () => {
+          if (pinElement) return pinElement;
           const selected = selectedClusterIdRef.current === cluster.id;
           const el = document.createElement("div");
           el.className = `explore-map-annotation-wrapper ${presentation.wide ? "explore-map-annotation-wrapper--cluster" : "explore-map-annotation-wrapper--single"}${selected ? " explore-map-pin-frame--selected" : ""}`;
@@ -1185,6 +1210,7 @@ export function ExploreMapApple({
             }
           );
 
+          pinElement = el;
           return el;
         },
         {
@@ -1210,13 +1236,14 @@ export function ExploreMapApple({
         selectClusterRef.current(cluster);
       });
 
-      nextPins.push(annotation);
+      added.push(annotation);
+      kept.push({ key, annotation });
     }
 
-    if (nextPins.length > 0) {
-      map.addAnnotations(nextPins);
+    if (added.length > 0) {
+      map.addAnnotations(added);
     }
-    pinAnnotationsRef.current = nextPins;
+    placedPinsRef.current = kept;
     syncExploreMapPinSelection(
       stageRef.current,
       selectedFacilityIdRef.current ?? selectedClusterIdRef.current

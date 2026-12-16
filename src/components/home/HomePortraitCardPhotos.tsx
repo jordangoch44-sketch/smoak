@@ -74,6 +74,7 @@ function PhotoStrip({
   const [photoIndex, setPhotoIndex] = useState(0);
   const [failed, setFailed] = useState<Record<number, true>>({});
   const pressRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const photoKey = photos.join("\0");
   const visible = photos
@@ -86,7 +87,7 @@ function PhotoStrip({
     setPhotoIndex(0);
   }, [photoKey]);
 
-  useListingPhotoSwipe(stripRef, scrollable, photoKey);
+  useListingPhotoSwipe(stripRef, scrollable, photoKey, frameRef);
 
   if (visible.length === 0) {
     return (
@@ -105,69 +106,71 @@ function PhotoStrip({
 
   return (
     <>
-      <div
-        ref={stripRef}
-        className={cn(
-          "home-portrait-card__photo-strip",
-          scrollable && "home-portrait-card__photo-strip--scroll"
-        )}
-        onPointerDown={(event) => {
-          pressRef.current = {
-            x: event.clientX,
-            y: event.clientY,
-            moved: false,
-          };
-        }}
-        onPointerMove={(event) => {
-          const press = pressRef.current;
-          if (!press || press.moved) return;
-          if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > PHOTO_SWIPE_PX) {
-            press.moved = true;
+      <div className="home-portrait-card__photo-frame" ref={frameRef}>
+        <div
+          ref={stripRef}
+          className={cn(
+            "home-portrait-card__photo-strip",
+            scrollable && "home-portrait-card__photo-strip--scroll"
+          )}
+          onPointerDown={(event) => {
+            pressRef.current = {
+              x: event.clientX,
+              y: event.clientY,
+              moved: false,
+            };
+          }}
+          onPointerMove={(event) => {
+            const press = pressRef.current;
+            if (!press || press.moved) return;
+            if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > PHOTO_SWIPE_PX) {
+              press.moved = true;
+            }
+          }}
+          onPointerUp={(event) => {
+            if (!pressRef.current?.moved) return;
+            event.stopPropagation();
+          }}
+          onClickCapture={(event) => {
+            if (!pressRef.current?.moved) return;
+            pressRef.current = null;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onScroll={
+            scrollable
+              ? (event) => {
+                  const width = event.currentTarget.clientWidth;
+                  if (width <= 0) return;
+                  const next = Math.round(event.currentTarget.scrollLeft / width);
+                  setPhotoIndex((current) => (current === next ? current : next));
+                }
+              : undefined
           }
-        }}
-        onPointerUp={(event) => {
-          if (!pressRef.current?.moved) return;
-          event.stopPropagation();
-        }}
-        onClickCapture={(event) => {
-          if (!pressRef.current?.moved) return;
-          pressRef.current = null;
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-        onScroll={
-          scrollable
-            ? (event) => {
-                const width = event.currentTarget.clientWidth;
-                if (width <= 0) return;
-                const next = Math.round(event.currentTarget.scrollLeft / width);
-                setPhotoIndex((current) => (current === next ? current : next));
-              }
-            : undefined
-        }
-      >
-        {visible.map(({ src, index }, visibleIndex) => {
-          const sized = listingImageUrl(src, 640) ?? src;
-          return (
-            <ListingStripPhoto
-              key={`${trainerId}-${index}`}
-              src={sized}
-              alt={visibleIndex === 0 ? name : ""}
-              width={240}
-              height={300}
-              className="home-portrait-card__photo"
-              decoding="async"
-              loading={priority && visibleIndex === 0 ? "eager" : "lazy"}
-              fetchPriority={priority && visibleIndex === 0 ? "high" : "low"}
-              draggable={false}
-              onError={() =>
-                setFailed((current) =>
-                  current[index] ? current : { ...current, [index]: true }
-                )
-              }
-            />
-          );
-        })}
+        >
+          {visible.map(({ src, index }, visibleIndex) => {
+            const sized = listingImageUrl(src, 640) ?? src;
+            return (
+              <ListingStripPhoto
+                key={`${trainerId}-${index}`}
+                src={sized}
+                alt={visibleIndex === 0 ? name : ""}
+                width={240}
+                height={300}
+                className="home-portrait-card__photo"
+                decoding="async"
+                loading={priority && visibleIndex === 0 ? "eager" : "lazy"}
+                fetchPriority={priority && visibleIndex === 0 ? "high" : "low"}
+                draggable={false}
+                onError={() =>
+                  setFailed((current) =>
+                    current[index] ? current : { ...current, [index]: true }
+                  )
+                }
+              />
+            );
+          })}
+        </div>
       </div>
       <div className="home-portrait-card__scrim" aria-hidden />
       {scrollable ? (

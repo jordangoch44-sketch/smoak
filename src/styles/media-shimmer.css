@@ -32,6 +32,12 @@
   background: #000;
 }
 
+/* The photo class is also on this image for cropping. Snap belongs on the
+   slide only — a second snap target inside it makes the pager dots flicker. */
+.listing-strip-photo > img {
+  scroll-snap-align: none;
+}
+
 @keyframes profile-media-shimmer {
   0% {
     background-position: 100% 0;

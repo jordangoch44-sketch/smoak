@@ -1565,6 +1565,15 @@ body.profile-sheet-open.profile-sheet-covered .explore-page--map-shell .leaflet-
   letter-spacing: -0.01em;
 }
 
+/* Letters stay in the DOM for a failed photo, but must not flash before it paints. */
+.explore-map-pin__avatar-img.is-photo-pending {
+  visibility: hidden;
+}
+
+.explore-map-pin__avatar-stack:has(.is-photo-pending) {
+  background: #161222;
+}
+
 /* Shared gym: white dumbbell in the same ring as a headshot. */
 .explore-map-pin__gym-mark {
   display: flex;

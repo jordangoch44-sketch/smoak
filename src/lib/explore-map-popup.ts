@@ -34,9 +34,14 @@ export function safeExploreMapImageSrc(
   return null;
 }
 
+/** Drop the pending flag, then the broken image, so initials can take the pin. */
+const PIN_PHOTO_ERROR =
+  "var p=this.parentElement;if(p){var s=p.querySelector('.is-photo-pending');if(s)s.classList.remove('is-photo-pending');}this.remove()";
+
 /**
- * Initials stay in the layout. The photo is a small, low-priority overlay
- * and removes itself if the radio never finishes it.
+ * Initials stay in the layout under a low-priority photo.
+ * Map pins conceal those letters and start the photo immediately, so a
+ * refresh does not flash initials while the same headshot loads again.
  */
 export function buildStackedPhotoHtml(input: {
   src: string | null;
@@ -46,11 +51,13 @@ export function buildStackedPhotoHtml(input: {
   photoClass: string;
   width: ListingImageWidth;
   alt?: string;
+  concealInitials?: boolean;
 }): string {
-  const initialsHtml = `<span class="${input.emptyClass}" aria-hidden="true">${escapeExploreMapHtml(input.initials)}</span>`;
   const sized = input.src ? listingImageUrl(input.src, input.width) : null;
+  const conceal = Boolean(input.concealInitials && sized);
+  const initialsHtml = `<span class="${input.emptyClass}${conceal ? " is-photo-pending" : ""}" aria-hidden="true">${escapeExploreMapHtml(input.initials)}</span>`;
   const photoHtml = sized
-    ? `<img class="${input.photoClass}" src="${escapeExploreMapHtml(sized)}" alt="${escapeExploreMapHtml(input.alt ?? "")}" loading="lazy" fetchpriority="low" decoding="async" onerror="this.remove()" />`
+    ? `<img class="${input.photoClass}" src="${escapeExploreMapHtml(sized)}" alt="${escapeExploreMapHtml(input.alt ?? "")}" loading="${conceal ? "eager" : "lazy"}" fetchpriority="${conceal ? "high" : "low"}" decoding="${conceal ? "sync" : "async"}" onerror="${conceal ? PIN_PHOTO_ERROR : "this.remove()"}" />`
     : "";
   const inner = `${initialsHtml}${photoHtml}`;
   if (!input.frameClass) return inner;

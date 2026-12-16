@@ -7,11 +7,13 @@ import { attachListingPhotoSwipe } from "@/lib/listing-photo-swipe";
 export function useListingPhotoSwipe(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
-  resetKey: string
+  resetKey: string,
+  /** Bounce target. Pass the frame around the strip, not the strip itself. */
+  motionRef?: RefObject<HTMLElement | null>
 ) {
   useEffect(() => {
     const el = ref.current;
     if (!el || !active) return;
-    return attachListingPhotoSwipe(el);
-  }, [ref, active, resetKey]);
+    return attachListingPhotoSwipe(el, motionRef?.current);
+  }, [ref, active, resetKey, motionRef]);
 }

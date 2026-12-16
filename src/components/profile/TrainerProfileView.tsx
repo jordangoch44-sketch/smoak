@@ -193,7 +193,7 @@ export function TrainerProfileView({
             }
           />
 
-          <ProfileDiscoveryRails trainer={trainer} />
+          {isSpecialistLive ? null : <ProfileDiscoveryRails trainer={trainer} />}
         </div>
       </div>
     </div>

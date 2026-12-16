@@ -465,7 +465,7 @@ export function clusterTrainersForMap(
     }
   }
 
-  return drafts.map((c, index) => {
+  return drafts.map((c) => {
     const ordered = orderClusterTrainers(c.trainers, faceSeed);
     const primaryTrainer = ordered[0];
     const secondaryTrainer = ordered.length > 1 ? ordered[1] : undefined;
@@ -474,7 +474,7 @@ export function clusterTrainersForMap(
       c.id ??
       (c.kind === "gym" && c.gymLocationId
         ? `gym:${c.gymLocationId}`
-        : `cluster-${index}-${c.latitude.toFixed(4)}-${c.longitude.toFixed(4)}`);
+        : headshotPinId(c.trainers));
 
     return {
       id,
@@ -510,6 +510,15 @@ function orderClusterTrainers(trainers: Trainer[], faceSeed: number): Trainer[] 
   return front ? [front, ...rest] : trainers;
 }
 
+/** Stable across search refreshes. Index-based ids renamed every pin on a pan. */
+function headshotPinId(trainers: Trainer[]): string {
+  const members = trainers
+    .map((trainer) => trainer.id)
+    .sort()
+    .join("+");
+  return `pin:${members}`;
+}
+
 function hashToIndex(seed: number, ids: string[]): number {
   const key = `${seed.toString(36)}:${ids.join("|")}`;
   let hash = 2166136261;
@@ -534,6 +543,7 @@ export function buildTrainerAvatarHtml(
     emptyClass: `${sizeClass} ${sizeClass}--fallback`,
     photoClass: `${sizeClass} ${sizeClass}--photo`,
     width: 96,
+    concealInitials: true,
   });
 }
 
@@ -545,15 +555,22 @@ export const EXPLORE_MAP_CLUSTER_PIN_SIZE = { width: 50, height: 48 } as const;
 /** Finger taps wander. Treat anything inside this radius as a pin tap. */
 export const PIN_TAP_SLOP_PX = 36;
 
+/** Identity of one pin's DOM. Same key means the headshot element can stay. */
+export function exploreMapPinKey(cluster: ExploreMapCluster): string {
+  return [
+    cluster.kind,
+    cluster.id,
+    cluster.primaryTrainer.id,
+    cluster.count,
+    cluster.latitude.toFixed(5),
+    cluster.longitude.toFixed(5),
+  ].join(":");
+}
+
 /** Stable key so pin layers skip a full rebuild when membership/coords are unchanged. */
 export function clustersPinSignature(clusters: ExploreMapCluster[]): string {
   if (clusters.length === 0) return "pins:empty";
-  return clusters
-    .map(
-      (cluster) =>
-        `${cluster.kind}:${cluster.id}:${cluster.primaryTrainer.id}:${cluster.count}:${cluster.latitude.toFixed(5)}:${cluster.longitude.toFixed(5)}`
-    )
-    .join("|");
+  return clusters.map(exploreMapPinKey).sort().join("|");
 }
 
 export interface ExploreMapPinPresentation {

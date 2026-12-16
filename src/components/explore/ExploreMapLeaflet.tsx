@@ -32,6 +32,7 @@ import { getExploreMapBasemap } from "@/lib/explore-map-tiles";
 import {
   clusterTrainersForMap,
   clustersPinSignature,
+  exploreMapPinKey,
   gymClusterAddressLabel,
   bindExploreMapPinSelect,
   buildExploreMapPinHtml,
@@ -216,6 +217,10 @@ export function ExploreMapLeaflet({
   const rosterSettleTimerRef = useRef(0);
   const rosterSettleUserRef = useRef(false);
   const pinsSignatureRef = useRef("");
+  const pinMarkersRef = useRef<
+    Array<{ key: string; marker: import("leaflet").Marker }>
+  >([]);
+  const meMarkerKeyRef = useRef("");
   const profileSheetOpen = useProfileSheetOpen();
   const locationGateOpen = useSiteLocationGateOpen();
   const mapPaused = profileSheetOpen || locationGateOpen;
@@ -466,6 +471,9 @@ export function ExploreMapLeaflet({
       }
       markersLayerRef.current = null;
       areaDotRef.current = null;
+      pinMarkersRef.current = [];
+      pinsSignatureRef.current = "";
+      meMarkerKeyRef.current = "";
       framedOriginRef.current = "";
 
       const origin = areaCenterRef.current;
@@ -509,6 +517,9 @@ export function ExploreMapLeaflet({
       invalidateTimeouts.push(window.setTimeout(noteTiles, 1600));
 
       markersLayerRef.current = L.layerGroup().addTo(map);
+      pinMarkersRef.current = [];
+      pinsSignatureRef.current = "";
+      meMarkerKeyRef.current = "";
       mapRef.current = map;
 
       suppressUntilRef.current = Date.now() + 400;
@@ -583,6 +594,9 @@ export function ExploreMapLeaflet({
       framedOriginRef.current = "";
       markersLayerRef.current = null;
       areaDotRef.current = null;
+      pinMarkersRef.current = [];
+      pinsSignatureRef.current = "";
+      meMarkerKeyRef.current = "";
       leafletRef.current = null;
       window.clearTimeout(rosterSettleTimerRef.current);
       if (mapRef.current) {
@@ -689,7 +703,6 @@ export function ExploreMapLeaflet({
     const meKey = userLocationDot
       ? `me:${userLocationDot.latitude.toFixed(4)},${userLocationDot.longitude.toFixed(4)}`
       : "me:none";
-    const signature = `${mapEpoch}|${clustersPinSignature(clusters)}|${meKey}`;
     const revealSignature = pinSignatureRef.current;
     const settleReveal = () => {
       void whenMapPinsPainted(containerRef.current).then(() => {
@@ -697,37 +710,55 @@ export function ExploreMapLeaflet({
         markPinsPlacedRef.current(revealSignature);
       });
     };
+
+    if (meMarkerKeyRef.current !== meKey) {
+      meMarkerKeyRef.current = meKey;
+      if (areaDotRef.current) {
+        areaDotRef.current.remove();
+        areaDotRef.current = null;
+      }
+      if (userLocationDot) {
+        const meIcon = L.divIcon({
+          className: "explore-map-me",
+          html: '<span class="explore-map-me__dot" aria-hidden="true">ME</span>',
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        });
+        areaDotRef.current = L.marker(
+          [userLocationDot.latitude, userLocationDot.longitude],
+          {
+            icon: meIcon,
+            interactive: false,
+            keyboard: false,
+            zIndexOffset: 600,
+          }
+        ).addTo(map);
+      }
+    }
+
+    const signature = clustersPinSignature(clusters);
     if (pinsSignatureRef.current === signature) {
       settleReveal();
       return;
     }
     pinsSignatureRef.current = signature;
 
-    layer.clearLayers();
-    if (areaDotRef.current) {
-      areaDotRef.current.remove();
-      areaDotRef.current = null;
-    }
-
-    if (userLocationDot) {
-      const meIcon = L.divIcon({
-        className: "explore-map-me",
-        html: '<span class="explore-map-me__dot" aria-hidden="true">ME</span>',
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-      });
-      areaDotRef.current = L.marker(
-        [userLocationDot.latitude, userLocationDot.longitude],
-        {
-          icon: meIcon,
-          interactive: false,
-          keyboard: false,
-          zIndexOffset: 600,
-        }
-      ).addTo(map);
-    }
-
+    const desired = new Map<string, ExploreMapCluster>();
     for (const cluster of clusters) {
+      desired.set(exploreMapPinKey(cluster), cluster);
+    }
+
+    const kept: Array<{ key: string; marker: import("leaflet").Marker }> = [];
+    for (const placed of pinMarkersRef.current) {
+      if (desired.has(placed.key)) {
+        desired.delete(placed.key);
+        kept.push(placed);
+      } else {
+        placed.marker.remove();
+      }
+    }
+
+    for (const [key, cluster] of desired) {
       const presentation = exploreMapPinPresentation(cluster);
       const pinHtml = buildExploreMapPinHtml(
         cluster,
@@ -744,11 +775,9 @@ export function ExploreMapLeaflet({
         iconAnchor,
       });
 
-      const title = presentation.title;
-
       const marker = L.marker([cluster.latitude, cluster.longitude], {
         icon: pinIcon,
-        title,
+        title: presentation.title,
       });
 
       const handlePinSelect = (e?: unknown) => {
@@ -775,7 +804,9 @@ export function ExploreMapLeaflet({
       });
 
       layer.addLayer(marker);
+      kept.push({ key, marker });
     }
+    pinMarkersRef.current = kept;
     syncExploreMapPinSelection(
       containerRef.current,
       selectedClusterIdRef.current

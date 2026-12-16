@@ -4,6 +4,7 @@ import type { Trainer } from "@/types";
 import {
   buildExploreMapPinHtml,
   clusterTrainersForMap,
+  clustersPinSignature,
   formatGymAddressChip,
   gymClusterAddressLabel,
   type ExploreMapCluster,
@@ -328,6 +329,47 @@ describe("shared gym pins", () => {
     assert.match(html, />\+1</);
     assert.match(html, /<img/);
     assert.doesNotMatch(html, /explore-map-pin--gym/);
+  });
+
+  it("keeps pin identity when a search returns the same specialists in a new order", () => {
+    const ada = trainer({
+      id: "ada",
+      name: "Ada Lovelace",
+      latitude: 32.77,
+      longitude: -117.15,
+    });
+    const beau = trainer({
+      id: "beau",
+      name: "Beau Miles",
+      latitude: 32.8,
+      longitude: -117.2,
+    });
+    const forward = clusterTrainersForMap([ada, beau]);
+    const backward = clusterTrainersForMap([beau, ada]);
+    assert.deepEqual(
+      forward.map((pin) => pin.id).sort(),
+      backward.map((pin) => pin.id).sort()
+    );
+    assert.equal(clustersPinSignature(forward), clustersPinSignature(backward));
+
+    const withExtra = clusterTrainersForMap([
+      trainer({
+        id: "cy",
+        name: "Cy Grant",
+        latitude: 32.75,
+        longitude: -117.1,
+      }),
+      beau,
+      ada,
+    ]);
+    const kept = withExtra
+      .filter((pin) => pin.primaryTrainer.id !== "cy")
+      .map((pin) => pin.id)
+      .sort();
+    assert.deepEqual(
+      kept,
+      forward.map((pin) => pin.id).sort()
+    );
   });
 });
 

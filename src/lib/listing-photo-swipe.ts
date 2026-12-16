@@ -115,8 +115,16 @@ function fingerVelocity(points: Sample[], dx: number, startT: number): number {
  * Touch (and mouse) driver for a photo strip. The strip stays a horizontal
  * scroller so a trackpad still snaps; a finger or mouse drag is moved here
  * and released with a spring.
+ *
+ * `motionEl` receives the end-of-strip bounce. It must not be the scroller:
+ * a transform on the overflow element paints over the page dots and makes
+ * them flicker for the whole swipe.
  */
-export function attachListingPhotoSwipe(el: HTMLElement): () => void {
+export function attachListingPhotoSwipe(
+  el: HTMLElement,
+  motionEl?: HTMLElement | null
+): () => void {
+  const motion = motionEl && motionEl !== el ? motionEl : el;
   let visual = el.scrollLeft;
   let drag: Drag | null = null;
   let spring: ListingPhotoSpring | null = null;
@@ -136,14 +144,14 @@ export function attachListingPhotoSwipe(el: HTMLElement): () => void {
     const clamped = Math.max(0, Math.min(max, x));
     el.scrollLeft = clamped;
     const over = x - clamped;
-    el.style.transform =
+    motion.style.transform =
       Math.abs(over) < 0.4 ? "" : `translate3d(${-over}px, 0, 0)`;
   };
 
   const finishMotion = () => {
     el.style.scrollSnapType = "";
-    el.style.transform = "";
-    el.style.willChange = "";
+    motion.style.transform = "";
+    motion.style.willChange = "";
     lastFrame = 0;
   };
 
@@ -177,7 +185,7 @@ export function attachListingPhotoSwipe(el: HTMLElement): () => void {
 
   const startSpring = (target: number, speed: number) => {
     el.style.scrollSnapType = "none";
-    el.style.willChange = "transform";
+    motion.style.willChange = "transform";
     if (prefersReducedMotion() || Math.abs(visual - target) < 0.5) {
       apply(target);
       finishMotion();
@@ -191,7 +199,7 @@ export function attachListingPhotoSwipe(el: HTMLElement): () => void {
 
   const begin = (x: number, y: number, pointerId: number | null) => {
     stopSpring();
-    if (!el.style.transform) visual = el.scrollLeft;
+    if (!motion.style.transform) visual = el.scrollLeft;
     const { width, count } = metrics();
     const startIndex = Math.max(
       0,
@@ -221,7 +229,7 @@ export function attachListingPhotoSwipe(el: HTMLElement): () => void {
       current.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
       if (current.axis === "x") {
         el.style.scrollSnapType = "none";
-        el.style.willChange = "transform";
+        motion.style.willChange = "transform";
       }
     }
     if (current.axis !== "x") return false;
