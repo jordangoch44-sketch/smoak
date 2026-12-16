@@ -24,6 +24,20 @@ function keyboardOverlap(): number {
   return Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
 }
 
+/** Safari's toolbar covers less than this. A keyboard covers more. */
+const TOOLBAR_GAP_PX = 140;
+
+/** The on-screen frame. innerHeight continues under the browser toolbar. */
+function visibleFrameHeight(restingHeight: number): number {
+  const layout = Math.max(window.innerHeight, restingHeight);
+  const viewport = window.visualViewport;
+  if (!viewport) return layout;
+  const visible = Math.round(viewport.offsetTop + viewport.height);
+  const covered = Math.max(0, layout - visible);
+  if (covered > TOOLBAR_GAP_PX) return layout;
+  return Math.max(200, Math.min(layout, visible));
+}
+
 /** Let the keyboard cover the sheet instead of resizing the page under it. */
 function holdKeyboardOverlay(): () => void {
   const meta = document.querySelector('meta[name="viewport"]');
@@ -59,6 +73,8 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
 }
 
 function canScroll(node: HTMLElement, delta: number): boolean {
+  const overflowY = getComputedStyle(node).overflowY;
+  if (overflowY !== "auto" && overflowY !== "scroll" && overflowY !== "overlay") return false;
   if (node.scrollHeight <= node.clientHeight + 1) return false;
   if (delta > 0) return node.scrollTop + node.clientHeight < node.scrollHeight - 1;
   return node.scrollTop > 0;
@@ -145,8 +161,11 @@ export function useInquirySheetScroll(
           field.scrollTop += delta;
         } else {
           const body = target.closest(".inquiry-sheet__body");
+          const sheet = target.closest(".inquiry-sheet");
           if (body instanceof HTMLElement && canScroll(body, delta)) {
             body.scrollTop += delta;
+          } else if (sheet instanceof HTMLElement && canScroll(sheet, delta)) {
+            sheet.scrollTop += delta;
           }
         }
         event.preventDefault();
@@ -209,14 +228,10 @@ export function useInquiryAccountKeyboard(
     let pinning = false;
     const frozen: { node: HTMLElement; top: number }[] = [];
 
-    const viewportNow = window.visualViewport;
-    const screenHeight = Math.max(
-      window.innerHeight,
-      restingHeightRef?.current ?? 0,
-      viewportNow ? viewportNow.height + viewportNow.offsetTop : 0
-    );
-    if (screenHeight >= 200) {
-      html.style.setProperty("--inquiry-account-hold", `${Math.round(screenHeight)}px`);
+    const resting = restingHeightRef?.current ?? 0;
+    let frameHeight = visibleFrameHeight(resting);
+    if (frameHeight >= 200) {
+      html.style.setProperty("--inquiry-account-hold", `${Math.round(frameHeight)}px`);
     }
     html.classList.add("inquiry-account-hold");
 
@@ -265,27 +280,41 @@ export function useInquiryAccountKeyboard(
 
     function lockSizes(): boolean {
       if (locked) return true;
-      const rootHeight = Math.max(
-        window.innerHeight,
-        restingHeightRef?.current ?? 0,
-        screenHeight
-      );
+      const covered = keyboardOverlap();
+      /* A keyboard still closing would measure the sheet too short. The
+         toolbar gap is smaller than that and has to shrink the frame, or the
+         sign-in line stays under Safari's bar. */
+      if (covered > TOOLBAR_GAP_PX) return false;
+      const rootHeight = visibleFrameHeight(restingHeightRef?.current ?? 0);
       if (rootHeight >= 200) {
+        frameHeight = rootHeight;
         html.style.setProperty("--inquiry-account-hold", `${Math.round(rootHeight)}px`);
       }
-      /* A keyboard still closing from the previous step would measure the
-         sheet too short and pin Continue & Send in the raised spot. */
-      if (keyboardOverlap() > 40) return false;
-      const sheetHeight = sheetNode.getBoundingClientRect().height;
-      if (rootHeight < 200 || sheetHeight < 80) return false;
+      const rootStyle = getComputedStyle(rootNode);
+      const frame =
+        rootNode.clientHeight -
+        (Number.parseFloat(rootStyle.paddingTop) || 0) -
+        (Number.parseFloat(rootStyle.paddingBottom) || 0);
+      const measured = sheetNode.getBoundingClientRect().height;
+      /* A form taller than the phone used to lock that full height and clip
+         the header. Keep the sheet inside the frame so only the form scrolls. */
+      const sheetHeight = frame >= 80 ? Math.min(measured, frame) : measured;
+      if (frameHeight < 200 || sheetHeight < 80) return false;
       html.style.setProperty("--inquiry-account-sheet", `${Math.round(sheetHeight)}px`);
       locked = true;
       return true;
     }
 
     function scrollerOf(field: HTMLElement): HTMLElement | null {
-      const scroller = field.closest(".inquiry-sheet__body");
-      return scroller instanceof HTMLElement ? scroller : null;
+      const body = field.closest(".inquiry-sheet__body");
+      if (body instanceof HTMLElement) {
+        const overflowY = getComputedStyle(body).overflowY;
+        if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+          return body;
+        }
+      }
+      const sheet = field.closest(".inquiry-sheet");
+      return sheet instanceof HTMLElement ? sheet : null;
     }
 
     function rememberPadding(scroller: HTMLElement) {

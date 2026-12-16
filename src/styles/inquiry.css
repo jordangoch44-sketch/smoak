@@ -1118,8 +1118,17 @@ html.inquiry-sheet-open .inquiry-sheet__input {
   right: 0;
   bottom: auto;
   left: 0;
-  height: var(--inquiry-account-hold, 100%);
+  box-sizing: border-box;
+  /* svh stops where Safari's toolbar starts. innerHeight runs underneath it. */
+  height: min(var(--inquiry-account-hold, 100svh), 100svh);
+  max-height: 100svh;
   transform: translateZ(0);
+}
+
+/* Keep the drag handle and title below the status bar. The sheet sits in the
+   space under this inset, so a tall account form cannot shove the header off. */
+.inquiry-sheet-root.inquiry-sheet-root--account-hold:not(.inquiry-sheet-root--center) {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
 }
 
 html.inquiry-account-hold .inquiry-sheet__body {
@@ -1127,11 +1136,29 @@ html.inquiry-account-hold .inquiry-sheet__body {
 }
 
 .inquiry-sheet-root.inquiry-sheet-root--account-hold .inquiry-sheet.inquiry-sheet--account-hold {
+  flex: 0 1 auto;
+  min-height: 0;
+  height: auto;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.inquiry-sheet-root--account-hold .inquiry-sheet--account-hold .inquiry-sheet__chrome {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  align-self: flex-start;
+  width: 100%;
   flex: 0 0 auto;
-  height: var(--inquiry-account-sheet, auto);
-  /* Until the resting height is measured, an unset variable is ignored and the
-     sheet keeps its normal cap. After that, the pixel height wins over dvh. */
-  max-height: var(--inquiry-account-sheet);
+  background: #14151c;
+}
+
+.inquiry-sheet-root--account-hold .inquiry-sheet--account-hold .inquiry-sheet__body,
+.inquiry-sheet-root--account-hold .inquiry-sheet--account-hold .inquiry-sheet__footer {
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .inquiry-sheet__topics--stack {
