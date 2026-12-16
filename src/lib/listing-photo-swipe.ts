@@ -112,34 +112,58 @@ function fingerVelocity(points: Sample[], dx: number, startT: number): number {
 }
 
 /**
- * Touch (and mouse) driver for a photo strip. The strip stays a horizontal
- * scroller so a trackpad still snaps; a finger or mouse drag is moved here
- * and released with a spring.
+ * Touch (and mouse) driver for a photo strip.
  *
- * `motionEl` receives the end-of-strip bounce. It must not be the scroller:
- * a transform on the overflow element paints over the page dots and makes
- * them flicker for the whole swipe.
+ * Map cards keep a horizontal scroller so a trackpad still snaps. Portrait
+ * cards pass `onIndex` and use the frame only as a clip: the photos move by
+ * transform. A scrollport under the dots, or a transform / will-change on
+ * that scroller or its frame, paints the photos over the dots and flashes
+ * them for the whole swipe.
  */
 export function attachListingPhotoSwipe(
   el: HTMLElement,
-  motionEl?: HTMLElement | null
+  motionEl?: HTMLElement | null,
+  onIndex?: (index: number) => void
 ): () => void {
-  const motion = motionEl && motionEl !== el ? motionEl : el;
-  let visual = el.scrollLeft;
+  const trackMode = Boolean(onIndex && motionEl && motionEl !== el);
+  const motion = !trackMode && motionEl && motionEl !== el ? motionEl : el;
+  const viewport = trackMode ? motionEl! : el;
+  const listenEl = trackMode ? viewport : el;
+  let visual = trackMode ? 0 : el.scrollLeft;
   let drag: Drag | null = null;
   let spring: ListingPhotoSpring | null = null;
   let raf = 0;
   let lastFrame = 0;
+  let published = 0;
+  let wheelDelta = 0;
+  let wheelTimer = 0;
 
   const metrics = () => {
-    const width = el.clientWidth || 1;
+    const width = (trackMode ? viewport.clientWidth : el.clientWidth) || 1;
     const count = el.children.length;
     const max = Math.max(0, (count - 1) * width);
     return { width, count, max };
   };
 
+  const publish = (x: number) => {
+    if (!onIndex) return;
+    const { width, count, max } = metrics();
+    const index = Math.max(
+      0,
+      Math.min(count - 1, Math.round(Math.max(0, Math.min(max, x)) / width))
+    );
+    if (index === published) return;
+    published = index;
+    onIndex(index);
+  };
+
   const apply = (x: number) => {
     visual = x;
+    if (trackMode) {
+      el.style.transform = Math.abs(x) < 0.4 ? "" : `translate3d(${-x}px, 0, 0)`;
+      publish(x);
+      return;
+    }
     const { max } = metrics();
     const clamped = Math.max(0, Math.min(max, x));
     el.scrollLeft = clamped;
@@ -149,9 +173,11 @@ export function attachListingPhotoSwipe(
   };
 
   const finishMotion = () => {
-    el.style.scrollSnapType = "";
-    motion.style.transform = "";
-    motion.style.willChange = "";
+    if (!trackMode) {
+      el.style.scrollSnapType = "";
+      motion.style.transform = "";
+      motion.style.willChange = "";
+    }
     lastFrame = 0;
   };
 
@@ -184,9 +210,14 @@ export function attachListingPhotoSwipe(
   };
 
   const startSpring = (target: number, speed: number) => {
-    el.style.scrollSnapType = "none";
-    motion.style.willChange = "transform";
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    if (!trackMode) {
+      el.style.scrollSnapType = "none";
+      motion.style.willChange = "transform";
+    }
     if (prefersReducedMotion() || Math.abs(visual - target) < 0.5) {
+      spring = null;
       apply(target);
       finishMotion();
       return;
@@ -199,7 +230,7 @@ export function attachListingPhotoSwipe(
 
   const begin = (x: number, y: number, pointerId: number | null) => {
     stopSpring();
-    if (!motion.style.transform) visual = el.scrollLeft;
+    if (!trackMode && !motion.style.transform) visual = el.scrollLeft;
     const { width, count } = metrics();
     const startIndex = Math.max(
       0,
@@ -227,7 +258,7 @@ export function attachListingPhotoSwipe(
     if (!current.axis) {
       if (Math.hypot(dx, dy) < AXIS_LOCK_PX) return false;
       current.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-      if (current.axis === "x") {
+      if (current.axis === "x" && !trackMode) {
         el.style.scrollSnapType = "none";
         motion.style.willChange = "transform";
       }
@@ -280,11 +311,32 @@ export function attachListingPhotoSwipe(
     end(touch.clientX);
   };
 
+  const onWheel = (event: WheelEvent) => {
+    if (!trackMode || event.ctrlKey) return;
+    if (Math.abs(event.deltaX) < Math.abs(event.deltaY) || Math.abs(event.deltaX) < 0.5) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    wheelDelta += event.deltaX;
+    window.clearTimeout(wheelTimer);
+    wheelTimer = window.setTimeout(() => {
+      const delta = wheelDelta;
+      wheelDelta = 0;
+      if (drag || Math.abs(delta) < 16) return;
+      const { width, count } = metrics();
+      const start = Math.max(0, Math.min(count - 1, Math.round(visual / width)));
+      const next = Math.max(0, Math.min(count - 1, start + (delta > 0 ? 1 : -1)));
+      if (next === start) return;
+      startSpring(next * width, delta > 0 ? 680 : -680);
+    }, 40);
+  };
+
   const onPointerDown = (event: PointerEvent) => {
     if (event.pointerType !== "mouse" || event.button !== 0 || drag) return;
     begin(event.clientX, event.clientY, event.pointerId);
     try {
-      el.setPointerCapture(event.pointerId);
+      listenEl.setPointerCapture(event.pointerId);
     } catch {
       /* pointer already gone */
     }
@@ -299,32 +351,38 @@ export function attachListingPhotoSwipe(
     if (!drag || drag.pointerId !== event.pointerId) return;
     end(event.clientX);
     try {
-      el.releasePointerCapture(event.pointerId);
+      listenEl.releasePointerCapture(event.pointerId);
     } catch {
       /* already released */
     }
   };
 
-  el.addEventListener("touchstart", onTouchStart, { passive: true });
-  el.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
-  el.addEventListener("touchend", onTouchEnd);
-  el.addEventListener("touchcancel", onTouchEnd);
-  el.addEventListener("pointerdown", onPointerDown);
-  el.addEventListener("pointermove", onPointerMove);
-  el.addEventListener("pointerup", onPointerUp);
-  el.addEventListener("pointercancel", onPointerUp);
+  listenEl.addEventListener("touchstart", onTouchStart, { passive: true });
+  listenEl.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+  listenEl.addEventListener("touchend", onTouchEnd);
+  listenEl.addEventListener("touchcancel", onTouchEnd);
+  listenEl.addEventListener("pointerdown", onPointerDown);
+  listenEl.addEventListener("pointermove", onPointerMove);
+  listenEl.addEventListener("pointerup", onPointerUp);
+  listenEl.addEventListener("pointercancel", onPointerUp);
+  if (trackMode) {
+    listenEl.addEventListener("wheel", onWheel, { passive: false });
+  }
 
   return () => {
     stopSpring();
     drag = null;
-    finishMotion();
-    el.removeEventListener("touchstart", onTouchStart);
-    el.removeEventListener("touchmove", onTouchMove, { capture: true });
-    el.removeEventListener("touchend", onTouchEnd);
-    el.removeEventListener("touchcancel", onTouchEnd);
-    el.removeEventListener("pointerdown", onPointerDown);
-    el.removeEventListener("pointermove", onPointerMove);
-    el.removeEventListener("pointerup", onPointerUp);
-    el.removeEventListener("pointercancel", onPointerUp);
+    window.clearTimeout(wheelTimer);
+    if (trackMode) el.style.transform = "";
+    else finishMotion();
+    listenEl.removeEventListener("touchstart", onTouchStart);
+    listenEl.removeEventListener("touchmove", onTouchMove, { capture: true });
+    listenEl.removeEventListener("touchend", onTouchEnd);
+    listenEl.removeEventListener("touchcancel", onTouchEnd);
+    listenEl.removeEventListener("pointerdown", onPointerDown);
+    listenEl.removeEventListener("pointermove", onPointerMove);
+    listenEl.removeEventListener("pointerup", onPointerUp);
+    listenEl.removeEventListener("pointercancel", onPointerUp);
+    if (trackMode) listenEl.removeEventListener("wheel", onWheel);
   };
 }

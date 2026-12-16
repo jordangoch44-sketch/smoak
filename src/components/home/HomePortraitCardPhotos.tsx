@@ -75,7 +75,7 @@ function PhotoStrip({
   const [failed, setFailed] = useState<Record<number, true>>({});
   const pressRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const stripRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const photoKey = photos.join("\0");
   const visible = photos
     .map((src, index) => ({ src, index }))
@@ -87,7 +87,7 @@ function PhotoStrip({
     setPhotoIndex(0);
   }, [photoKey]);
 
-  useListingPhotoSwipe(stripRef, scrollable, photoKey, frameRef);
+  useListingPhotoSwipe(trackRef, scrollable, photoKey, frameRef, setPhotoIndex);
 
   if (visible.length === 0) {
     return (
@@ -106,48 +106,35 @@ function PhotoStrip({
 
   return (
     <>
-      <div className="home-portrait-card__photo-frame" ref={frameRef}>
-        <div
-          ref={stripRef}
-          className={cn(
-            "home-portrait-card__photo-strip",
-            scrollable && "home-portrait-card__photo-strip--scroll"
-          )}
-          onPointerDown={(event) => {
-            pressRef.current = {
-              x: event.clientX,
-              y: event.clientY,
-              moved: false,
-            };
-          }}
-          onPointerMove={(event) => {
-            const press = pressRef.current;
-            if (!press || press.moved) return;
-            if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > PHOTO_SWIPE_PX) {
-              press.moved = true;
-            }
-          }}
-          onPointerUp={(event) => {
-            if (!pressRef.current?.moved) return;
-            event.stopPropagation();
-          }}
-          onClickCapture={(event) => {
-            if (!pressRef.current?.moved) return;
-            pressRef.current = null;
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          onScroll={
-            scrollable
-              ? (event) => {
-                  const width = event.currentTarget.clientWidth;
-                  if (width <= 0) return;
-                  const next = Math.round(event.currentTarget.scrollLeft / width);
-                  setPhotoIndex((current) => (current === next ? current : next));
-                }
-              : undefined
+      <div
+        className="home-portrait-card__photo-frame"
+        ref={frameRef}
+        onPointerDown={(event) => {
+          pressRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+            moved: false,
+          };
+        }}
+        onPointerMove={(event) => {
+          const press = pressRef.current;
+          if (!press || press.moved) return;
+          if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > PHOTO_SWIPE_PX) {
+            press.moved = true;
           }
-        >
+        }}
+        onPointerUp={(event) => {
+          if (!pressRef.current?.moved) return;
+          event.stopPropagation();
+        }}
+        onClickCapture={(event) => {
+          if (!pressRef.current?.moved) return;
+          pressRef.current = null;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        <div ref={trackRef} className="home-portrait-card__photo-track">
           {visible.map(({ src, index }, visibleIndex) => {
             const sized = listingImageUrl(src, 640) ?? src;
             return (

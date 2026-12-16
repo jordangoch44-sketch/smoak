@@ -2460,42 +2460,36 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   border-radius: 0 !important;
 }
 
-/* Article children ignore hits so the card link receives taps. The strip
-   opts back in so a sideways drag scrolls photos instead of the rail. */
+/* Article children ignore hits so the card link receives taps. The frame
+   opts back in so a sideways drag changes photos instead of the rail.
+   The track moves by transform and the frame only clips it. These photos
+   are not a scrollport: a scroller under the dots flashes them on iOS. */
 .home-portrait-card__photo-frame {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-}
-
-.home-portrait-card__article .home-portrait-card__photo-strip {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: flex;
-  overflow: hidden;
-  pointer-events: auto;
-  scrollbar-width: none;
-  touch-action: pan-x pan-y;
-}
-
-.home-portrait-card__article .home-portrait-card__photo-strip--scroll {
-  overflow-x: auto;
-  /* Trackpad fallback. A finger is driven in JS so a short flick can land
-     with a small bounce, and so this strip wins over the card rail.
-     The bounce transform lives on the frame. Transforming this scroller
-     paints the photos over the dots and flickers them for the swipe. */
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  /* The card row also scrolls sideways. A finger on the photo must not pan
-     that row; the strip moves the pictures itself. Vertical still scrolls. */
+  container-type: inline-size;
   touch-action: pan-y;
 }
 
-.home-portrait-card__photo-strip::-webkit-scrollbar {
-  display: none;
+.home-portrait-card__article .home-portrait-card__photo-frame {
+  pointer-events: auto;
+}
+
+.home-portrait-card__photo-track {
+  display: flex;
+  height: 100%;
+  width: max-content;
+  pointer-events: none;
+}
+
+.home-portrait-card__photo-track > .home-portrait-card__photo {
+  flex: 0 0 100cqw;
+  width: 100cqw;
+  max-width: 100cqw;
+  height: 100%;
 }
 
 .home-portrait-card__photo {
@@ -2505,7 +2499,6 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   max-width: 100%;
   object-fit: cover;
   object-position: 50% 18%;
-  scroll-snap-align: start;
   -webkit-user-drag: none;
   pointer-events: none;
 }
@@ -2526,8 +2519,8 @@ html.native-app .home-page--discovery > .home-hero.home-hero--discovery {
   border-radius: 999px;
   background: rgba(8, 6, 14, 0.62);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  /* Centered without a transform. A translated layer above this photo
-     scroller disappears, then blinks, for the whole swipe on iOS. */
+  /* Centered without a transform. Translating this pill makes it blink
+     for the whole swipe on iOS. */
   pointer-events: none;
 }
 

@@ -141,6 +141,38 @@ function countWord(count: number, singular: string): string {
   return `${count.toLocaleString()} ${singular}${count === 1 ? "" : "s"}`;
 }
 
+function AdminStatShimmer({
+  size = "box",
+}: {
+  size?: "hero" | "box" | "sub" | "day";
+}) {
+  return (
+    <span
+      className={`admin-stat-shimmer admin-stat-shimmer--${size}`}
+      aria-hidden
+    />
+  );
+}
+
+function DayCount({
+  value,
+  pending,
+  className,
+}: {
+  value: number | null;
+  pending: boolean;
+  className: string;
+}) {
+  if (pending || value == null) {
+    return (
+      <span className={className}>
+        <AdminStatShimmer size="day" />
+      </span>
+    );
+  }
+  return <span className={className}>{value.toLocaleString()}</span>;
+}
+
 function ActivityDayStrip({
   days,
   onSelect,
@@ -230,12 +262,16 @@ function ActivityDayStrip({
                   }
                 />
               </span>
-              <span className="admin-day__views">
-                {pending ? "—" : views.toLocaleString()}
-              </span>
-              <span className="admin-day__clicks">
-                {pending ? "—" : clicks.toLocaleString()}
-              </span>
+              <DayCount
+                className="admin-day__views"
+                value={views}
+                pending={pending}
+              />
+              <DayCount
+                className="admin-day__clicks"
+                value={clicks}
+                pending={pending}
+              />
               </button>
             </li>
           );
@@ -346,12 +382,16 @@ function ActivityMonthCalendar({
                   }
                 />
               </span>
-              <span className="admin-day__views">
-                {pending ? "—" : views.toLocaleString()}
-              </span>
-              <span className="admin-day__clicks">
-                {pending ? "—" : clicks.toLocaleString()}
-              </span>
+              <DayCount
+                className="admin-day__views"
+                value={views}
+                pending={pending}
+              />
+              <DayCount
+                className="admin-day__clicks"
+                value={clicks}
+                pending={pending}
+              />
             </button>
           );
         })}
@@ -485,16 +525,24 @@ function TrafficDeepPanel({
           </div>
         </header>
 
-        {!traffic ? (
-          <p className="admin-empty">
-            {error
-              ? "Couldn’t load this range."
-              : loading
-                ? "Counting this range…"
-                : "No traffic for this range yet."}
-          </p>
+        {!traffic && error ? (
+          <p className="admin-empty">Couldn’t load this range.</p>
+        ) : !traffic && loading ? (
+          <div className="admin-traffic-deep__stats" aria-busy="true">
+            {["Views", "Unique", "New visitors", "Contact", "Booking"].map(
+              (label) => (
+                <div key={label} className="admin-traffic-deep__stat">
+                  <span className="admin-traffic-deep__stat-label">{label}</span>
+                  <AdminStatShimmer size="box" />
+                  <AdminStatShimmer size="sub" />
+                </div>
+              )
+            )}
+          </div>
+        ) : !traffic ? (
+          <p className="admin-empty">No traffic for this range yet.</p>
         ) : (
-        <div className={cn(loading && "admin-traffic-deep--pending")}>
+        <div>
         <div className="admin-traffic-deep__stats">
           <div className="admin-traffic-deep__stat">
             <span className="admin-traffic-deep__stat-label">Views</span>
@@ -819,15 +867,20 @@ export function AdminExecutiveRevenueSnapshot({
 
   const pendingCount = live ? live.pendingApplications : 1;
 
+  const calendarLoading =
+    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+      ? !monthError && monthActivity == null
+      : activity == null && traffic == null;
   const viewsCount =
     calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
       ? (monthActivity?.views ?? null)
-      : (activity?.views ?? (traffic && traffic.views > 0 ? traffic.views : null));
+      : (activity?.views ?? (traffic ? traffic.views : null));
+  const clicksCount = shownActivity?.clicks ?? null;
   const uniqueCount =
     calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
       ? (monthActivity?.uniqueVisitors ?? null)
       : (activity?.uniqueVisitors ??
-        (traffic && traffic.uniqueVisitors > 0 ? traffic.uniqueVisitors : null));
+        (traffic ? traffic.uniqueVisitors : null));
   const viewsDeltaLabel =
     calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
       ? monthActivity
@@ -950,15 +1003,23 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">SPECIALISTS</span>
           </div>
           <div className="admin-exec-card__body">
-            <span
-              className={cn(
-                "admin-exec-card__stat",
-                specialistBump && "admin-exec-card__stat--bump"
-              )}
-            >
-              {specialistCount}
-            </span>
-            <span className="admin-exec-card__subtext">{specialistSub}</span>
+            {live ? (
+              <span
+                className={cn(
+                  "admin-exec-card__stat",
+                  specialistBump && "admin-exec-card__stat--bump"
+                )}
+              >
+                {specialistCount}
+              </span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext">{specialistSub}</span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </button>
 
@@ -987,10 +1048,18 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">CLIENTS</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{clientCount}</span>
-            <span className="admin-exec-card__subtext admin-exec-card__subtext--emerald">
-              {clientSub}
-            </span>
+            {live ? (
+              <span className="admin-exec-card__stat">{clientCount}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext admin-exec-card__subtext--emerald">
+                {clientSub}
+              </span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </button>
 
@@ -1022,10 +1091,18 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">PENDING</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{pendingCount}</span>
-            <span className="admin-exec-card__subtext admin-exec-card__subtext--amber">
-              Needs review
-            </span>
+            {live ? (
+              <span className="admin-exec-card__stat">{pendingCount}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext admin-exec-card__subtext--amber">
+                Needs review
+              </span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </button>
       </div>
@@ -1098,12 +1175,22 @@ export function AdminExecutiveRevenueSnapshot({
           </div>
         </div>
 
-        <div className="admin-exec-chart-card__metrics">
-          <div className="admin-exec-chart-card__main-metric">
-            <span className="admin-exec-chart-card__stat">
-              {viewsCount == null ? "—" : viewsCount.toLocaleString()}
-            </span>
-            {viewsDeltaLabel ? (
+        <div
+          className="admin-exec-chart-card__metric-boxes"
+          aria-busy={calendarLoading}
+        >
+          <div className="admin-exec-metric-box">
+            <span className="admin-exec-metric-box__label">Views</span>
+            {calendarLoading ? (
+              <AdminStatShimmer size="box" />
+            ) : (
+              <span className="admin-exec-metric-box__value">
+                {(viewsCount ?? 0).toLocaleString()}
+              </span>
+            )}
+            {calendarLoading ? (
+              <AdminStatShimmer size="sub" />
+            ) : viewsDeltaLabel ? (
               <span
                 className={cn(
                   "admin-exec-chart-card__delta-badge",
@@ -1115,28 +1202,48 @@ export function AdminExecutiveRevenueSnapshot({
               >
                 {viewsDeltaLabel}
               </span>
-            ) : null}
-          </div>
-          <span className="admin-exec-chart-card__unique-subtext">
-            {uniqueCount == null ? (
-              calendarSpan === ADMIN_CALENDAR_MONTH_DAYS &&
-              monthError &&
-              !monthLoading ? (
-                "Couldn’t load the last 30 days"
-              ) : (
-                `Loading the last ${calendarSpan} days`
-              )
             ) : (
-              <>
-                {uniqueCount.toLocaleString()} unique
-                {shownActivity ? (
-                  <span className="admin-exec-chart-card__clicks-total">
-                    {shownActivity.clicks.toLocaleString()} clicks
-                  </span>
-                ) : null}
-              </>
+              <span className="admin-exec-metric-box__detail">
+                Last {calendarSpan} days
+              </span>
             )}
-          </span>
+          </div>
+          <div className="admin-exec-metric-box">
+            <span className="admin-exec-metric-box__label">Clicks</span>
+            {calendarLoading ? (
+              <AdminStatShimmer size="box" />
+            ) : (
+              <span className="admin-exec-metric-box__value">
+                {(clicksCount ?? 0).toLocaleString()}
+              </span>
+            )}
+            {calendarLoading ? (
+              <AdminStatShimmer size="sub" />
+            ) : (
+              <span className="admin-exec-metric-box__detail">
+                Contact and booking
+              </span>
+            )}
+          </div>
+          <div className="admin-exec-metric-box">
+            <span className="admin-exec-metric-box__label">Unique visitors</span>
+            {calendarLoading ? (
+              <AdminStatShimmer size="box" />
+            ) : (
+              <span className="admin-exec-metric-box__value">
+                {(uniqueCount ?? 0).toLocaleString()}
+              </span>
+            )}
+            {calendarLoading ? (
+              <AdminStatShimmer size="sub" />
+            ) : (
+              <span className="admin-exec-metric-box__detail">
+                {monthError && calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+                  ? "Couldn’t load 30 days"
+                  : "Distinct people"}
+              </span>
+            )}
+          </div>
         </div>
 
         {calendarSpan === ADMIN_CALENDAR_MONTH_DAYS ? (
@@ -1197,8 +1304,16 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">STRIPE MRR</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{stripeMrrFormatted}</span>
-            <span className="admin-exec-card__subtext">{stripeMrrSubtitle}</span>
+            {live ? (
+              <span className="admin-exec-card__stat">{stripeMrrFormatted}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext">{stripeMrrSubtitle}</span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </article>
 
@@ -1224,8 +1339,16 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">AD SPEND (BILLING)</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{adSpendFormatted}</span>
-            <span className="admin-exec-card__subtext">{adSpendSubtitle}</span>
+            {live ? (
+              <span className="admin-exec-card__stat">{adSpendFormatted}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext">{adSpendSubtitle}</span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </article>
       </div>
