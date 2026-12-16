@@ -762,6 +762,7 @@ export function SpecialistInquirySheet({
             ref={sheetRef}
             className={cn(
               "inquiry-sheet",
+              view === "compose" && "inquiry-sheet--compose",
               accountHold && "inquiry-sheet--account-hold",
               keyboardOpen && "inquiry-sheet--keyboard"
             )}
