@@ -141,13 +141,14 @@ export function SavedTrainersOverlayHost() {
   }, [openCelebration]);
 
   const showSavedConfirmation = useCallback(
-    (record: PendingSaveRecord): "hold" | "close" => {
+    (record: PendingSaveRecord): void | "hold" => {
       const now = Date.now();
       const prev = lastConfirmRef.current;
       if (prev && prev.id === record.specialistId && now - prev.at < 5000) {
-        return celebrateRecordRef.current?.specialistId === record.specialistId
-          ? "hold"
-          : "close";
+        if (celebrateRecordRef.current?.specialistId === record.specialistId) {
+          return "hold";
+        }
+        return;
       }
       lastConfirmRef.current = { id: record.specialistId, at: now };
 
@@ -160,14 +161,13 @@ export function SavedTrainersOverlayHost() {
           return "hold";
         }
         openCelebration(record);
-        return "close";
+        return;
       }
 
       celebrateRecordRef.current = null;
       closeSaveSignupModal();
       setSuccessName(record.specialistName);
       setSuccessOpen(true);
-      return "close";
     },
     [openCelebration]
   );
