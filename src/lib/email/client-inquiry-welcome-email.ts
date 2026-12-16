@@ -30,6 +30,8 @@ export interface ClientInquiryWelcomeContent {
   to: string;
   firstName: string;
   specialistName: string;
+  /** Public https profile photo, shown left of the business name. */
+  specialistAvatarUrl?: string;
   message: string;
   inquiryActionLabel?: string;
   topicLabels: string[];
@@ -71,7 +73,11 @@ Sign back in anytime with this email and the password you just created. ${specia
 SMOAC`;
 
   const rows: EmailDetailRow[] = [
-    { label: "To", value: specialist },
+    {
+      label: "To",
+      value: specialist,
+      imageUrl: input.specialistAvatarUrl,
+    },
     action ? { label: "Inquiry", value: action } : null,
     topics.length > 0 ? { label: "Topics", value: topics.join(", ") } : null,
   ].filter((row): row is EmailDetailRow => row != null);
@@ -130,6 +136,7 @@ export async function sendClientInquiryWelcomeEmail(input: {
   to: string;
   firstName?: string | null;
   specialistName: string;
+  specialistAvatarUrl?: string;
   message: string;
   inquiryAction?: string;
   inquiryTopics?: string[];
@@ -148,6 +155,7 @@ export async function sendClientInquiryWelcomeEmail(input: {
     to,
     firstName: cleanLine(input.firstName ?? "", 80),
     specialistName,
+    specialistAvatarUrl: input.specialistAvatarUrl?.trim() ?? "",
     message: cleanMessage(input.message),
     inquiryActionLabel: action,
     topicLabels: labelsForInquiryTopics(input.inquiryTopics ?? []),

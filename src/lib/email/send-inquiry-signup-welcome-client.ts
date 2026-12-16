@@ -49,6 +49,7 @@ export async function sendInquirySignupWelcomeIfPending(input: {
   email: string;
   firstName?: string | null;
   specialistName: string;
+  specialistId?: string;
   message: string;
   inquiryAction?: string;
   inquiryTopics?: string[];
@@ -81,6 +82,7 @@ export async function sendInquirySignupWelcomeIfPending(input: {
       body: JSON.stringify({
         firstName: input.firstName ?? "",
         specialistName: input.specialistName,
+        specialistId: input.specialistId ?? "",
         message: input.message,
         inquiryAction: input.inquiryAction ?? "",
         inquiryTopics: input.inquiryTopics ?? [],

@@ -32,4 +32,41 @@ describe("inquiry signup welcome", () => {
     );
     assert.doesNotMatch(mail.html, /\[\[consultation-request/);
   });
+
+  it("places the specialist profile photo to the left of the business name", () => {
+    const photo = "https://cdn.example.com/otg.jpg";
+    const mail = buildClientInquiryWelcomeEmail({
+      to: "lili@example.com",
+      firstName: "Lili",
+      specialistName: "OTG Strength & Performance",
+      specialistAvatarUrl: photo,
+      message: "I'm interested in Free first session, Pricing.",
+      inquiryActionLabel: "Inquiry",
+      topicLabels: ["Free first session", "Pricing"],
+      threadUrl: "https://smoac.com/client-dashboard?tab=messages&c=abc",
+    });
+
+    assert.match(
+      mail.html,
+      new RegExp(
+        `>To</span>[\\s\\S]{0,700}src="${photo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]{0,400}OTG Strength &amp; Performance`
+      )
+    );
+    assert.match(mail.html, /border-radius:20px/);
+  });
+
+  it("omits a photo that is not a public https URL", () => {
+    const mail = buildClientInquiryWelcomeEmail({
+      to: "lili@example.com",
+      firstName: "Lili",
+      specialistName: "OTG Strength & Performance",
+      specialistAvatarUrl: "data:image/jpeg;base64,abc",
+      message: "Pricing please.",
+      topicLabels: ["Pricing"],
+      threadUrl: "https://smoac.com/client-dashboard?tab=messages",
+    });
+
+    assert.doesNotMatch(mail.html, /data:image/);
+    assert.match(mail.html, /OTG Strength &amp; Performance/);
+  });
 });

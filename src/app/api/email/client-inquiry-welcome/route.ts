@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sendClientInquiryWelcomeEmail } from "@/lib/email/client-inquiry-welcome-email";
+import { resolveSpecialistPublicAvatar } from "@/lib/inquiry/inquiry-persist";
 import {
   clientAddress,
   takeFormRateLimit,
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
 
   let firstName = "";
   let specialistName = "";
+  let specialistId = "";
   let message = "";
   let inquiryAction = "";
   let inquiryTopics: string[] = [];
@@ -57,6 +59,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       firstName?: unknown;
       specialistName?: unknown;
+      specialistId?: unknown;
       message?: unknown;
       inquiryAction?: unknown;
       inquiryTopics?: unknown;
@@ -64,6 +67,7 @@ export async function POST(request: Request) {
     };
     if (typeof body.firstName === "string") firstName = body.firstName;
     if (typeof body.specialistName === "string") specialistName = body.specialistName;
+    if (typeof body.specialistId === "string") specialistId = body.specialistId;
     if (typeof body.message === "string") message = body.message;
     if (typeof body.inquiryAction === "string") inquiryAction = body.inquiryAction;
     if (typeof body.conversationId === "string") conversationId = body.conversationId;
@@ -76,10 +80,21 @@ export async function POST(request: Request) {
     specialistName = "";
   }
 
+  let specialistAvatarUrl = "";
+  try {
+    specialistAvatarUrl = await resolveSpecialistPublicAvatar(
+      supabase,
+      specialistId
+    );
+  } catch (error) {
+    console.warn("[SMOAC EMAIL] Specialist photo lookup failed", error);
+  }
+
   const sent = await sendClientInquiryWelcomeEmail({
     to: email,
     firstName,
     specialistName,
+    specialistAvatarUrl,
     message,
     inquiryAction,
     inquiryTopics,

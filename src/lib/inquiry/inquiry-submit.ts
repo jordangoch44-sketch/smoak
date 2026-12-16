@@ -41,6 +41,7 @@ function welcomeAfterInquirySignup(
     email: input.clientEmail,
     firstName: input.clientFirstName,
     specialistName: input.specialistName,
+    specialistId: input.specialistId,
     message: input.message,
     inquiryAction: input.inquiryAction,
     inquiryTopics: input.inquiryTopics,

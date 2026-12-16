@@ -59,11 +59,14 @@ function publicPhotoUrl(value: string | undefined): string {
 function photoFromProfileData(profileData: unknown): string {
   if (!profileData || typeof profileData !== "object") return "";
   const data = profileData as Record<string, unknown>;
+  const profilePhoto =
+    typeof data.profilePhotoUrl === "string" ? data.profilePhotoUrl : "";
   const image = typeof data.image === "string" ? data.image : "";
   const hero = typeof data.heroImage === "string" ? data.heroImage : "";
   const gallery = Array.isArray(data.galleryImages) ? data.galleryImages : [];
   const firstGallery = typeof gallery[0] === "string" ? gallery[0] : "";
   return (
+    publicPhotoUrl(profilePhoto) ||
     publicPhotoUrl(image) ||
     publicPhotoUrl(hero) ||
     publicPhotoUrl(firstGallery)
@@ -96,6 +99,21 @@ async function resolveSpecialistAvatarUrl(
     .eq("user_id", specialistUserId)
     .maybeSingle();
   return resolveAvatarUrlFromProfile(data as ProfileRow | null) ?? "";
+}
+
+/** Public profile photo for emails. Empty when the specialist has no hosted photo. */
+export async function resolveSpecialistPublicAvatar(
+  supabase: SupabaseClient,
+  specialistId: string
+): Promise<string> {
+  const id = specialistId.trim().slice(0, 120);
+  if (!id) return "";
+  const listing = await resolveApprovedSpecialistListing(supabase, id);
+  const userId = listing.ok
+    ? listing.listing.userId ??
+      (await resolveSpecialistUserId(supabase, listing.listing.id))
+    : null;
+  return resolveSpecialistAvatarUrl(supabase, id, userId);
 }
 
 async function notifyRecipient(input: {
