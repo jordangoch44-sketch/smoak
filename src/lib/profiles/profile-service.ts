@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requestOpsSignupAlert } from "@/lib/email/ops-signup-alert-client";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { logAuth } from "@/lib/auth/auth-logger";
 import { lookupLocalZipPlace } from "@/lib/geo/zip-place-names";
 import type { AppRole, PublicAuthRole } from "@/types/auth-roles";
@@ -294,11 +295,13 @@ export async function upsertUserRole(
   role: AppRole,
   isPremium = false
 ): Promise<ProfileUpsertResult> {
+  const premium =
+    role === "specialist" && !isMonetizationEnabled() ? true : isPremium;
   const { error } = await supabase.from("user_roles").upsert(
     {
       user_id: userId,
       role,
-      is_premium: isPremium,
+      is_premium: premium,
     },
     { onConflict: "user_id" }
   );

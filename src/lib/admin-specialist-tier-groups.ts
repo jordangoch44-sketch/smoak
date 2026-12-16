@@ -1,5 +1,6 @@
 import { SPECIALIST_TIER_CATALOG } from "@/data/admin-specialist-billing-catalog";
 import type { AdminSpecialistRow } from "@/lib/admin-specialists-service";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import type { SpecialistBillingRecord } from "@/types/admin-specialist-billing";
 
 /** Owner Specialists subcategory — maps to Stripe tier + add-on products later */
@@ -56,11 +57,20 @@ export const SPECIALIST_TIER_CATEGORIES: readonly SpecialistTierCategoryMeta[] =
   },
 ] as const;
 
+/** Tier cards shown in admin. While memberships are free, only Pro is listed. */
+export function visibleSpecialistTierCategories(): readonly SpecialistTierCategoryMeta[] {
+  if (!isMonetizationEnabled()) {
+    return SPECIALIST_TIER_CATEGORIES.filter((category) => category.id === "premium");
+  }
+  return SPECIALIST_TIER_CATEGORIES;
+}
+
 export function specialistMatchesTierCategory(
   row: AdminSpecialistRow,
   billing: SpecialistBillingRecord | undefined,
   category: SpecialistTierCategory
 ): boolean {
+  if (!isMonetizationEnabled()) return category === "premium";
   const onTrial = Boolean(row.premiumTrialActive || billing?.isTrialing);
   if (category === "trial") return onTrial;
   if (category === "addons") {
@@ -107,6 +117,7 @@ export function countSpecialistsByTierCategory(
 
 /** Display price for tier cards (catalog-backed, Stripe-ready) */
 export function tierCategoryPriceLabel(category: SpecialistTierCategory): string {
+  if (!isMonetizationEnabled() && category === "premium") return "$0/month";
   if (category === "addons" || category === "trial") {
     return SPECIALIST_TIER_CATEGORIES.find((c) => c.id === category)!.priceLabel;
   }

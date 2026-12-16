@@ -25,6 +25,7 @@ import {
 import { purgeSpecialistFromMarketplace } from "@/lib/admin-specialist-purge-client";
 import { AdminChangePlanModal } from "@/components/admin/specialists/AdminChangePlanModal";
 import { AdminSpecialistListAnalytics } from "@/components/admin/specialists/AdminSpecialistListAnalytics";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { parseMembershipPlan, formatProTrialBadgeLabel } from "@/lib/specialist-premium";
 
 interface AdminSpecialistsPanelProps {
@@ -203,7 +204,9 @@ function SpecialistCard({
             {row.topRanked ? (
               <span className="admin-chip">Top ranked</span>
             ) : null}
-            {row.membershipPlan === "platinum" ? (
+            {!isMonetizationEnabled() ? (
+              <span className="admin-chip">Pro</span>
+            ) : row.membershipPlan === "platinum" ? (
               <span className="admin-chip">PRO+</span>
             ) : row.premiumTrialActive ? (
               <span className="admin-chip admin-chip--trial">
@@ -427,7 +430,9 @@ export function AdminSpecialistsPanel({
   const showTierBilling = isOwnerAdmin && billingById != null;
   const canDelete = isOwnerAdmin;
   const [activeCategory, setActiveCategory] =
-    useState<SpecialistTierCategory>("free");
+    useState<SpecialistTierCategory>(
+      isMonetizationEnabled() ? "free" : "premium"
+    );
   const [search, setSearch] = useState("");
   const [planTargetId, setPlanTargetId] = useState<string | null>(null);
 

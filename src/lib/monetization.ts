@@ -1,8 +1,8 @@
 /**
  * Growth mode. SMOAK does not sell memberships or boosts.
- * Every specialist listing uses the full PRO+ profile.
+ * Every specialist account is labeled Pro (`premium`) and is not billed.
+ * Every specialist listing uses the full profile.
  * Paid products, when this flips on, are for visibility only.
- * Stored membership_plan values stay as they are.
  */
 export const MONETIZATION_ENABLED = false;
 

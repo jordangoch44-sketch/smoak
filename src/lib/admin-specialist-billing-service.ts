@@ -2,6 +2,7 @@ import {
   SPECIALIST_AD_ADDON_CATALOG,
   SPECIALIST_TIER_CATALOG,
 } from "@/data/admin-specialist-billing-catalog";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import type {
   AdminOwnerRevenueDashboard,
   AdminOwnerRevenueMetrics,
@@ -53,15 +54,15 @@ export function buildSpecialistBillingRecord(input: {
   membershipPlan?: string | null;
   premiumTrialActive?: boolean;
 }): SpecialistBillingRecord {
-  const tier = resolveTier(
-    input.isPremium,
-    input.featured,
-    input.membershipPlan
-  );
-  const isTrialing = Boolean(input.premiumTrialActive) && tier !== "platinum";
+  const selling = isMonetizationEnabled();
+  const tier = selling
+    ? resolveTier(input.isPremium, input.featured, input.membershipPlan)
+    : "premium";
+  const isTrialing =
+    selling && Boolean(input.premiumTrialActive) && tier !== "platinum";
   const tierMeta = SPECIALIST_TIER_CATALOG[tier];
-  const tierMonthlyCents = isTrialing ? 0 : tierMeta.monthlyCents;
-  const addOnIds = resolveAddOnIdsFromFlags(input);
+  const tierMonthlyCents = !selling || isTrialing ? 0 : tierMeta.monthlyCents;
+  const addOnIds = selling ? resolveAddOnIdsFromFlags(input) : [];
   const activeAddOns = buildAddOns(addOnIds);
   const addOnMonthlyCents = activeAddOns.reduce(
     (sum, addOn) => sum + addOn.monthlyCents,
@@ -72,7 +73,7 @@ export function buildSpecialistBillingRecord(input: {
     specialistId: input.specialistId,
     specialistName: input.specialistName,
     tier,
-    tierLabel: isTrialing ? "Pro Trial" : tierMeta.label,
+    tierLabel: !selling ? "Pro" : isTrialing ? "Pro Trial" : tierMeta.label,
     tierMonthlyCents,
     activeAddOns,
     addOnMonthlyCents,

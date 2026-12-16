@@ -19,6 +19,7 @@ import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
 import { parseGallerySlideshowFrames } from "@/lib/media/slideshow-frame";
 import { asTrainerIntroVideo } from "@/lib/specialist-intro-video";
 import { overlayGoogleSocialIfMissing } from "@/lib/google-reviews-display";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
 import {
   countAnsweredSpecialistFaqs,
@@ -632,7 +633,14 @@ export function specialistProfileFromRow(row: SpecialistProfileRow): {
       }),
       isPremium: membership.isPremium,
       membershipPlan: membership.plan,
-      verified: membership.isPremium,
+      /* Pro is the stored label. The public verified flag stays on the column
+       * until memberships are sold, so labeling an account Pro does not move it
+       * in Explore. */
+      verified: isMonetizationEnabled()
+        ? membership.isPremium
+        : typeof row.verified === "boolean"
+          ? row.verified
+          : Boolean(trainer.verified),
       rating: trainer.rating || Number(row.rating) || 0,
       reviewCount: trainer.reviewCount || row.review_count || 0,
   };
@@ -782,10 +790,9 @@ export async function upsertSpecialistProfile(
   }
 ): Promise<SpecialistProfilesMutationResult> {
   const row = specialistProfileToRow(input);
-  /* featured/sponsored/top_ranked/is_premium are intentionally omitted: they are
-   * admin placement flags managed via setSpecialistProfileFlags. Including them
-   * here would let re-approvals / profile edits clobber admin-set values
-   * (inserts fall back to the DB defaults of false). */
+  /* featured/sponsored/top_ranked/is_premium are intentionally omitted on
+   * updates: they are admin placement flags. A brand-new listing is labeled
+   * Pro while memberships are not for sale. */
   const { data: existing } = await supabase
     .from("specialist_profiles")
     .select("is_premium, profile_data")
@@ -796,6 +803,12 @@ export async function upsertSpecialistProfile(
     row.profile_data && typeof row.profile_data === "object"
       ? { ...(row.profile_data as Record<string, unknown>) }
       : {};
+  const complimentaryPro = !existing && !isMonetizationEnabled();
+  if (complimentaryPro) {
+    profileData.isPremium = true;
+    profileData.membershipPlan = "premium";
+  }
+
   if (existing) {
     const membership = listingMembershipFromRow(existing);
     profileData.isPremium = membership.isPremium;
@@ -842,6 +855,7 @@ export async function upsertSpecialistProfile(
       profile_data: profileData,
       overrides: row.overrides,
       updated_at: new Date().toISOString(),
+      ...(complimentaryPro ? { is_premium: true } : {}),
     },
     { onConflict: "id" }
   );

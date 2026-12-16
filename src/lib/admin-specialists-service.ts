@@ -1,3 +1,4 @@
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { trainerProfilePath } from "@/lib/trainer-profile-path";
 import { trainers } from "@/data/trainers";
 import {
@@ -189,7 +190,9 @@ function trialFieldsFromDirectory(
 } {
   const trial = directoryById[id]?.trial ?? null;
   const premiumTrialActive =
-    membershipPlan !== "platinum" && isComplimentaryProTrialActive(trial);
+    isMonetizationEnabled() &&
+    membershipPlan !== "platinum" &&
+    isComplimentaryProTrialActive(trial);
   return {
     premiumTrialActive,
     premiumTrialEndsAt: trial?.trialEndsAt ?? null,

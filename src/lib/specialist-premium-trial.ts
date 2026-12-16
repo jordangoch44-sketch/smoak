@@ -346,6 +346,20 @@ export async function resolveAndSyncSpecialistPremiumAccess(
     return empty;
   }
 
+  /* Complimentary Pro for every specialist. Do not downgrade Free or
+   * rewrite PRO+ while memberships are not for sale. */
+  if (!isMonetizationEnabled()) {
+    return {
+      isPremium: true,
+      isPaid: false,
+      isTrialing: false,
+      trialEndsAt: null,
+      trialStartedAt: null,
+      trialJustEnded: false,
+      daysRemaining: null,
+    };
+  }
+
   const isPaid = await hasActiveStripeSubscription(supabase, userId);
   const trialEndsAt = role.premium_trial_ends_at as string | null;
   const trialStartedAt = role.premium_trial_started_at as string | null;

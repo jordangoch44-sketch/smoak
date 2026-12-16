@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  SPECIALIST_TIER_CATEGORIES,
   tierCategoryPriceLabel,
+  visibleSpecialistTierCategories,
   type SpecialistTierCategory,
 } from "@/lib/admin-specialist-tier-groups";
 
@@ -23,7 +23,7 @@ export function AdminSpecialistsTierNav({
       role="tablist"
       aria-label="Specialist billing tiers"
     >
-      {SPECIALIST_TIER_CATEGORIES.map((category) => {
+      {visibleSpecialistTierCategories().map((category) => {
         const isActive = activeCategory === category.id;
         const count = counts[category.id];
         return (
