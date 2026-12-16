@@ -39,6 +39,7 @@ import {
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { buildLeaveReviewHref } from "@/lib/reviews/leave-review-href";
 import {
+  QUICK_CLIENT_PASSWORD_MIN_LENGTH,
   quickClientSignupPasswordError,
   startInquiryQuickAccount,
   signInClientForInquiry,
@@ -217,6 +218,7 @@ export function SpecialistInquirySheet({
   const [ofAge, setOfAge] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordMismatchAttempt, setPasswordMismatchAttempt] = useState(0);
   const [syncedOpenKey, setSyncedOpenKey] = useState("");
   const submittingRef = useRef(false);
   const [keyboardViewport, setKeyboardViewport] = useState({
@@ -566,6 +568,12 @@ export function SpecialistInquirySheet({
     const passwordError = quickClientSignupPasswordError(password, confirmPassword);
     if (passwordError) {
       setError(passwordError);
+      if (
+        password.trim().length >= QUICK_CLIENT_PASSWORD_MIN_LENGTH &&
+        password !== confirmPassword
+      ) {
+        setPasswordMismatchAttempt((attempt) => attempt + 1);
+      }
       return;
     }
     const validation = validateInquiryDraft(draft);
@@ -929,6 +937,7 @@ export function SpecialistInquirySheet({
                   onConfirmPasswordChange={setConfirmPassword}
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
+                  passwordMismatchAttempt={passwordMismatchAttempt}
                   supportText={`Enter your name, email, and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}

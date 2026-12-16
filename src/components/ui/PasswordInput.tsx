@@ -3,7 +3,7 @@
 import { useId, useState, type InputHTMLAttributes } from "react";
 import "@/styles/password-input.css";
 
-type PasswordInputVariant = "login" | "internal";
+type PasswordInputVariant = "login" | "internal" | "inquiry";
 
 export interface PasswordInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
@@ -15,6 +15,7 @@ export interface PasswordInputProps
 const VARIANT_INPUT_CLASS: Record<PasswordInputVariant, string> = {
   login: "login-field__input",
   internal: "internal-login__input",
+  inquiry: "inquiry-sheet__input",
 };
 
 function EyeShowIcon() {
@@ -67,7 +68,15 @@ export function PasswordInput({
   const id = idProp ?? autoId;
 
   return (
-    <div className={matched ? "password-input password-input--matched" : "password-input"}>
+    <div
+      className={[
+        "password-input",
+        `password-input--${variant}`,
+        matched ? "password-input--matched" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <input
         {...inputProps}
         id={id}

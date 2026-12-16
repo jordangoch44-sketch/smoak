@@ -42,7 +42,7 @@ function ExploreLoadingMap() {
 
 /**
  * Same Search chrome as the live page while the catalog streams in.
- * The map area shimmers; search, filters, and the results bar stay put.
+ * The map stays covered, and shimmers if that wait runs long.
  */
 export function ExploreRouteLoading() {
   return (

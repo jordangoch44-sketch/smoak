@@ -1,10 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
 import { LegalAgreementNotice } from "@/components/legal/LegalAgreementNotice";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { LOGIN_PATH } from "@/lib/auth-routes";
+import { cn } from "@/lib/utils";
 
 export type QuickClientAccountAuthVariant = "login-gate" | "inquiry-sheet";
 
@@ -71,6 +73,11 @@ export interface QuickClientAccountSignupFieldsProps {
   privacyText?: string;
   ofAge: boolean;
   onOfAgeChange: (value: boolean) => void;
+  /**
+   * Increment when Continue is pressed and the two passwords differ.
+   * Inquiry create-account only — the fields shake and stay red until they match.
+   */
+  passwordMismatchAttempt?: number;
 }
 
 export function QuickClientAccountSignupFields({
@@ -88,8 +95,104 @@ export function QuickClientAccountSignupFields({
   privacyText = "We share your email with the specialist so they can reply. You can finish your profile later.",
   ofAge,
   onOfAgeChange,
+  passwordMismatchAttempt = 0,
 }: QuickClientAccountSignupFieldsProps) {
   const classes = authClasses(variant);
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
+  const [passwordShake, setPasswordShake] = useState(false);
+  const passwordRef = useRef(password);
+  const confirmPasswordRef = useRef(confirmPassword);
+  passwordRef.current = password;
+  confirmPasswordRef.current = confirmPassword;
+
+  useEffect(() => {
+    if (password === confirmPassword) setPasswordMismatch(false);
+  }, [password, confirmPassword]);
+
+  useEffect(() => {
+    if (!passwordMismatchAttempt) return;
+    const mismatch = passwordRef.current !== confirmPasswordRef.current;
+    if (!mismatch) {
+      setPasswordMismatch(false);
+      return;
+    }
+    setPasswordMismatch(true);
+    setPasswordShake(false);
+    const frame = requestAnimationFrame(() => setPasswordShake(true));
+    return () => cancelAnimationFrame(frame);
+  }, [passwordMismatchAttempt]);
+
+  const passwordFields =
+    variant === "inquiry-sheet" ? (
+      <div
+        className={cn(
+          "inquiry-sheet__password-fields",
+          passwordMismatch && "inquiry-sheet__password-fields--error",
+          passwordShake && "inquiry-sheet__password-fields--shake"
+        )}
+        onAnimationEnd={(event) => {
+          if (
+            event.animationName !== "inquiry-password-shake" &&
+            event.animationName !== "inquiry-password-shake-reduced"
+          ) {
+            return;
+          }
+          setPasswordShake(false);
+        }}
+      >
+        <label className={classes.label} htmlFor={`${idPrefix}-password`}>
+          Password
+        </label>
+        <PasswordInput
+          id={`${idPrefix}-password`}
+          variant="inquiry"
+          autoComplete="new-password"
+          placeholder="Create a password"
+          value={password}
+          aria-invalid={passwordMismatch}
+          onChange={(event) => onPasswordChange(event.target.value)}
+        />
+        <label className={classes.label} htmlFor={`${idPrefix}-confirm-password`}>
+          Confirm password
+        </label>
+        <PasswordInput
+          id={`${idPrefix}-confirm-password`}
+          variant="inquiry"
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          value={confirmPassword}
+          aria-invalid={passwordMismatch}
+          onChange={(event) => onConfirmPasswordChange(event.target.value)}
+        />
+      </div>
+    ) : (
+      <>
+        <label className={classes.label} htmlFor={`${idPrefix}-password`}>
+          Password
+        </label>
+        <input
+          id={`${idPrefix}-password`}
+          type="password"
+          className={classes.input}
+          autoComplete="new-password"
+          placeholder="Create a password"
+          value={password}
+          onChange={(event) => onPasswordChange(event.target.value)}
+        />
+        <label className={classes.label} htmlFor={`${idPrefix}-confirm-password`}>
+          Confirm password
+        </label>
+        <input
+          id={`${idPrefix}-confirm-password`}
+          type="password"
+          className={classes.input}
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          value={confirmPassword}
+          onChange={(event) => onConfirmPasswordChange(event.target.value)}
+        />
+      </>
+    );
 
   const fields = (
     <>
@@ -118,30 +221,7 @@ export function QuickClientAccountSignupFields({
         value={email}
         onChange={(event) => onEmailChange(event.target.value)}
       />
-      <label className={classes.label} htmlFor={`${idPrefix}-password`}>
-        Password
-      </label>
-      <input
-        id={`${idPrefix}-password`}
-        type="password"
-        className={classes.input}
-        autoComplete="new-password"
-        placeholder="Create a password"
-        value={password}
-        onChange={(event) => onPasswordChange(event.target.value)}
-      />
-      <label className={classes.label} htmlFor={`${idPrefix}-confirm-password`}>
-        Confirm password
-      </label>
-      <input
-        id={`${idPrefix}-confirm-password`}
-        type="password"
-        className={classes.input}
-        autoComplete="new-password"
-        placeholder="Re-enter your password"
-        value={confirmPassword}
-        onChange={(event) => onConfirmPasswordChange(event.target.value)}
-      />
+      {passwordFields}
       {variant === "login-gate" ? (
         <p className={classes.helper}>You can complete your profile anytime.</p>
       ) : (
@@ -203,14 +283,24 @@ export function QuickClientAccountSigninFields({
       <label className={classes.label} htmlFor={`${idPrefix}-signin-password`}>
         Password
       </label>
-      <input
-        id={`${idPrefix}-signin-password`}
-        type="password"
-        className={classes.input}
-        autoComplete="current-password"
-        value={password}
-        onChange={(event) => onPasswordChange(event.target.value)}
-      />
+      {variant === "inquiry-sheet" ? (
+        <PasswordInput
+          id={`${idPrefix}-signin-password`}
+          variant="inquiry"
+          autoComplete="current-password"
+          value={password}
+          onChange={(event) => onPasswordChange(event.target.value)}
+        />
+      ) : (
+        <input
+          id={`${idPrefix}-signin-password`}
+          type="password"
+          className={classes.input}
+          autoComplete="current-password"
+          value={password}
+          onChange={(event) => onPasswordChange(event.target.value)}
+        />
+      )}
     </>
   );
 

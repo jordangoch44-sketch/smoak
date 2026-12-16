@@ -522,6 +522,67 @@ html.inquiry-keyboard-open .inquiry-sheet__backdrop {
   box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.14);
 }
 
+.inquiry-sheet__password-fields--error .inquiry-sheet__label {
+  color: #f3a8b2;
+}
+
+.inquiry-sheet__password-fields--error .inquiry-sheet__input,
+.inquiry-sheet__password-fields--error .inquiry-sheet__input:focus {
+  border-color: #e45d6c;
+  background: rgba(92, 18, 28, 0.42);
+  color: #ffc4cb;
+  box-shadow: 0 0 0 3px rgba(228, 93, 108, 0.18);
+}
+
+.inquiry-sheet__password-fields--error .inquiry-sheet__input::placeholder {
+  color: rgba(255, 176, 184, 0.55);
+}
+
+.inquiry-sheet__password-fields--shake {
+  animation: inquiry-password-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes inquiry-password-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  16% {
+    transform: translateX(-5px);
+  }
+  32% {
+    transform: translateX(5px);
+  }
+  48% {
+    transform: translateX(-3px);
+  }
+  64% {
+    transform: translateX(3px);
+  }
+  80% {
+    transform: translateX(-1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inquiry-sheet__password-fields--shake {
+    animation: inquiry-password-shake-reduced 380ms ease both;
+  }
+
+  @keyframes inquiry-password-shake-reduced {
+    0%,
+    100% {
+      transform: translateX(0);
+    }
+    40% {
+      transform: translateX(-2px);
+    }
+    70% {
+      transform: translateX(2px);
+    }
+  }
+}
+
 .inquiry-sheet__count {
   position: absolute;
   right: 0.85rem;

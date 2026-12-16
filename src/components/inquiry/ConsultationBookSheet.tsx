@@ -35,6 +35,7 @@ import {
 } from "@/hooks/useInquiryAccountKeyboard";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import {
+  QUICK_CLIENT_PASSWORD_MIN_LENGTH,
   quickClientSignupPasswordError,
   signInClientForInquiry,
   startInquiryQuickAccount,
@@ -128,6 +129,7 @@ export function ConsultationBookSheet({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordMismatchAttempt, setPasswordMismatchAttempt] = useState(0);
   const [ofAge, setOfAge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -317,6 +319,12 @@ export function ConsultationBookSheet({
     const passwordError = quickClientSignupPasswordError(password, confirmPassword);
     if (passwordError) {
       setError(passwordError);
+      if (
+        password.trim().length >= QUICK_CLIENT_PASSWORD_MIN_LENGTH &&
+        password !== confirmPassword
+      ) {
+        setPasswordMismatchAttempt((attempt) => attempt + 1);
+      }
       return;
     }
     const validation = validateInquiryDraft(draft);
@@ -695,6 +703,7 @@ export function ConsultationBookSheet({
                   onConfirmPasswordChange={setConfirmPassword}
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
+                  passwordMismatchAttempt={passwordMismatchAttempt}
                   supportText={`Enter your name, email, and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}
