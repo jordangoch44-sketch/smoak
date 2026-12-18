@@ -10,8 +10,8 @@ import { isPendingSaveLocked, peekPendingSaveResume } from "@/lib/auth/pending-s
 import { applyPendingSaveAfterLogin } from "@/lib/specialist-saves";
 import { subscribeSaveApplied } from "@/lib/save-applied-events";
 import {
+  peekSaveSignupWelcomePending,
   sendSaveSignupWelcome,
-  takeSaveSignupWelcomePending,
 } from "@/lib/email/send-save-signup-welcome-client";
 import { armNewProfileChip } from "@/lib/new-profile-chip";
 import type { PendingSaveRecord } from "@/lib/dev-storage-keys";
@@ -78,6 +78,27 @@ export function SavedTrainersOverlayHost() {
   const isSavesReady =
     !isClientWithSaves || !isSavesLoading || savesError !== null;
 
+  useEffect(() => {
+    if (!isClientWithSaves) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      /* The signup sheet sends the welcome when it closes. This covers a miss. */
+      if (getSaveSignupModalSnapshot().open || signupExiting) return;
+      const session = getAuthSessionSnapshot();
+      const email = session?.email ?? "";
+      if (!peekSaveSignupWelcomePending(email)) return;
+      void sendSaveSignupWelcome({
+        email,
+        firstName: session?.firstName,
+      });
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isClientWithSaves, signupExiting]);
+
   const openCelebration = useCallback(
     (record: PendingSaveRecord) => {
       setCelebrate(record);
@@ -114,7 +135,17 @@ export function SavedTrainersOverlayHost() {
     (record: PendingSaveRecord): void | "hold" => {
       const now = Date.now();
       const prev = lastConfirmRef.current;
+      const session = getAuthSessionSnapshot();
+      const email = session?.email ?? "";
       if (prev && prev.id === record.specialistId && now - prev.at < 5000) {
+        if (peekSaveSignupWelcomePending(email)) {
+          void sendSaveSignupWelcome({
+            email,
+            firstName: session?.firstName,
+            specialistName: record.specialistName ?? "",
+            specialistId: record.specialistId,
+          });
+        }
         if (celebrateRecordRef.current?.specialistId === record.specialistId) {
           return "hold";
         }
@@ -122,8 +153,7 @@ export function SavedTrainersOverlayHost() {
       }
       lastConfirmRef.current = { id: record.specialistId, at: now };
 
-      const email = getAuthSessionSnapshot()?.email ?? "";
-      if (takeSaveSignupWelcomePending(email)) {
+      if (peekSaveSignupWelcomePending(email)) {
         celebrateRecordRef.current = record;
         armNewProfileChip();
         if (window.location.pathname !== CLIENT_DASHBOARD_PATH) {

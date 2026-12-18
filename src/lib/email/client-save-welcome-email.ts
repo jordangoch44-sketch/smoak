@@ -102,9 +102,9 @@ export async function sendClientSaveWelcomeEmail(input: {
   specialistAvatarUrl?: string;
 }): Promise<ConfirmationEmailResult> {
   const to = input.to.trim().toLowerCase();
-  const specialistName = cleanLine(input.specialistName, 80);
+  const specialistName = cleanLine(input.specialistName, 80) || "this specialist";
   const specialistId = cleanLine(input.specialistId, 120);
-  if (!to.includes("@") || !specialistName || !specialistId) {
+  if (!to.includes("@") || !specialistId) {
     return { success: false };
   }
 

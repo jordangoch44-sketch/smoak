@@ -3,6 +3,8 @@
  * Kept outside SavedTrainersProvider so closing the modal does not re-render
  * the whole site shell (homepage / explore) before the overlay unmounts.
  */
+import { clearLoggedOutSavePreview } from "@/lib/logged-out-save-preview";
+import { getSavedTrainersSnapshot } from "@/lib/saved-trainers-store";
 
 export interface SaveSignupModalState {
   open: boolean;
@@ -49,6 +51,11 @@ export function blockSaveSignupReopen(ms: number = REOPEN_GUARD_MS): void {
   reopenBlockedUntil = Math.max(reopenBlockedUntil, Date.now() + ms);
 }
 
+/** True while a dismiss is still swallowing the tap that closed the sheet. */
+export function isSaveSignupReopenBlocked(): boolean {
+  return Date.now() < reopenBlockedUntil;
+}
+
 export function openSaveSignupModal(next: {
   specialistId: string;
   specialistName?: string;
@@ -66,10 +73,18 @@ export function openSaveSignupModal(next: {
 
 export function closeSaveSignupModal(): void {
   if (!state.open) return;
+  const specialistId = state.specialistId;
   blockSaveSignupReopen();
   state = {
     ...state,
     open: false,
   };
   emit();
+  /* Dismiss drops the red preview. A finished save keeps the heart red. */
+  if (
+    !specialistId ||
+    !getSavedTrainersSnapshot().includes(specialistId)
+  ) {
+    clearLoggedOutSavePreview(specialistId);
+  }
 }

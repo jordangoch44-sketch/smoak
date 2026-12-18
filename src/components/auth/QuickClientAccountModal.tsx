@@ -492,10 +492,15 @@ export function QuickClientAccountModal({
 
         <div className="login-gate__content login-gate__content--save">
           <div className="login-gate__hero">
-            <div className="login-gate__hero-icon">
+            <div
+              className={cn(
+                "login-gate__hero-icon",
+                purpose === "save" && "login-gate__hero-icon--save"
+              )}
+            >
               <span className="login-gate__hero-icon-ring" />
               {purpose === "save" ? (
-                <HeartIcon className="login-gate__hero-glyph" />
+                <HeartIcon className="login-gate__hero-glyph" filled />
               ) : (
                 <UserPlusIcon className="login-gate__hero-glyph" />
               )}

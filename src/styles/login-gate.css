@@ -368,6 +368,29 @@ body.login-gate-open .site-page-backdrop {
   height: 1.45rem;
 }
 
+.login-gate__hero-icon--save {
+  color: var(--save-heart);
+  box-shadow:
+    0 0 0 1px rgba(var(--save-heart-rgb), 0.38),
+    0 0 22px rgba(var(--save-heart-glow-rgb), 0.62),
+    0 0 44px rgba(var(--save-heart-rgb), 0.32);
+}
+
+.login-gate__hero-icon--save .login-gate__hero-icon-ring {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--save-heart-glow-rgb), 0.96) 0%,
+    rgba(var(--save-heart-rgb), 0.7) 100%
+  );
+}
+
+.login-gate__hero-icon--save .login-gate__hero-glyph {
+  color: var(--save-heart);
+  filter:
+    drop-shadow(0 0 5px rgba(var(--save-heart-glow-rgb), 0.95))
+    drop-shadow(0 0 14px rgba(var(--save-heart-rgb), 0.72));
+}
+
 .login-gate__content--save .login-gate__title {
   text-align: center;
   font-size: 1.5rem;
@@ -378,10 +401,12 @@ body.login-gate-open .site-page-backdrop {
 .login-gate__content--save .login-gate__body {
   text-align: center;
   max-width: 18.5rem;
+  margin-top: 0.7rem;
   margin-left: auto;
   margin-right: auto;
-  font-size: 0.875rem;
-  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.46);
 }
 
 .login-gate__form {
@@ -602,6 +627,62 @@ body.login-gate-open .site-page-backdrop {
   font-size: 0.8125rem;
   font-weight: 500;
   color: rgba(var(--aurora-lavender-rgb), 0.95);
+}
+
+.login-gate__content--save .login-gate__ready {
+  margin: 0.4rem 0 0;
+  text-align: center;
+  font-size: 1.0625rem;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.login-gate__welcome {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 1rem auto 0;
+  max-width: 100%;
+}
+
+.login-gate__welcome-avatar {
+  display: flex;
+  width: 2.85rem;
+  height: 2.85rem;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff8aa3, #e879f9 38%, #8b5cf6 68%, #67e8f9);
+}
+
+.login-gate__welcome-avatar span {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: #14131c;
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.login-gate__welcome-name {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: #fff;
+  text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {

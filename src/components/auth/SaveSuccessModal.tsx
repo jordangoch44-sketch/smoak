@@ -6,6 +6,8 @@ import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
 import { CloseIcon, HeartIcon } from "@/components/ui/icons";
 import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
+import { useAuthSession } from "@/hooks/useAuthSession";
+import { clientProfileHeadingName } from "@/lib/profiles/client-profile-form";
 import { cn } from "@/lib/utils";
 
 const COMPLETE_PROFILE_HREF = "/create-account?role=client";
@@ -19,10 +21,16 @@ export interface SaveSuccessModalProps {
 export function SaveSuccessModal({
   open,
   onClose,
-  specialistName,
 }: SaveSuccessModalProps) {
   const closingRef = useRef(false);
   const backdropDismiss = useOwnPointerDismiss(() => dismissNow());
+  const { session } = useAuthSession();
+  const welcomeName = clientProfileHeadingName({
+    firstName: session?.firstName,
+    displayName: session?.displayName,
+    email: session?.email,
+  });
+  const initial = welcomeName.charAt(0).toUpperCase();
 
   useEffect(() => {
     if (!open) {
@@ -100,13 +108,17 @@ export function SaveSuccessModal({
           <h2 id="save-success-title" className="login-gate__title">
             Specialist saved
           </h2>
+          <p className="login-gate__ready">Your account is ready!</p>
+          {welcomeName ? (
+            <div className="login-gate__welcome">
+              <span className="login-gate__welcome-avatar" aria-hidden>
+                <span>{initial}</span>
+              </span>
+              <p className="login-gate__welcome-name">Welcome {welcomeName}</p>
+            </div>
+          ) : null}
           <p id="save-success-desc" className="login-gate__body">
-            Your account is ready. You can add more details to your profile whenever
-            you’re ready.
-          </p>
-          <p className="login-gate__saved-detail">
-            Saved to your Favorites
-            {specialistName ? ` · ${specialistName}` : ""}
+            You can add more details to your profile whenever you’re ready.
           </p>
 
           <div className="login-gate__actions">

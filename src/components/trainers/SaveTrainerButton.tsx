@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { SaveButton } from "@/components/ui/SaveButton";
 import { useSaveToast } from "@/contexts/SaveToastContext";
 import { SAVE_TOAST_ADDED, SAVE_TOAST_REMOVED } from "@/lib/saved-ui";
@@ -10,6 +11,18 @@ import {
 } from "@/lib/specialist-saves";
 import { useSavedTrainers } from "@/hooks/useSavedTrainers";
 import { getTrainerWithOverrides } from "@/lib/specialist-profile-store";
+import {
+  beginLoggedOutSavePreview,
+  clearLoggedOutSavePreview,
+  getLoggedOutSavePreviewServerSnapshot,
+  getLoggedOutSavePreviewSnapshot,
+  subscribeLoggedOutSavePreview,
+} from "@/lib/logged-out-save-preview";
+import {
+  getSaveSignupModalSnapshot,
+  isSaveSignupReopenBlocked,
+  subscribeSaveSignupModal,
+} from "@/lib/save-signup-modal-store";
 
 interface SaveTrainerButtonProps {
   trainerId: string;
@@ -38,6 +51,31 @@ export function SaveTrainerButton({
   const { showToast } = useSaveToast();
   const saved = isSaved(trainerId);
   const heartDisabled = Boolean(session) && isSavesLoading && !isSavesReady;
+  const specialistId = trainerId.trim();
+  const previewId = useSyncExternalStore(
+    subscribeLoggedOutSavePreview,
+    getLoggedOutSavePreviewSnapshot,
+    getLoggedOutSavePreviewServerSnapshot
+  );
+  const previewing = previewId === specialistId;
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+
+  useEffect(() => {
+    if (saved && previewing) {
+      clearLoggedOutSavePreview(specialistId);
+    }
+  }, [saved, previewing, specialistId]);
+
+  useEffect(() => {
+    return subscribeSaveSignupModal(() => {
+      const modal = getSaveSignupModalSnapshot();
+      if (modal.open || modal.specialistId !== specialistId) return;
+      if (getLoggedOutSavePreviewSnapshot() !== specialistId) return;
+      if (savedRef.current) return;
+      clearLoggedOutSavePreview(specialistId);
+    });
+  }, [specialistId]);
 
   function openSaveSignup() {
     const name =
@@ -56,7 +94,23 @@ export function SaveTrainerButton({
   async function handleToggle() {
     try {
       if (!isLoggedIn(session) || !canSaveSpecialists(session)) {
-        openSaveSignup();
+        if (isSaveSignupReopenBlocked() || getSaveSignupModalSnapshot().open) {
+          return;
+        }
+        beginLoggedOutSavePreview(specialistId, () => {
+          if (
+            isSaveSignupReopenBlocked() ||
+            getSaveSignupModalSnapshot().open
+          ) {
+            clearLoggedOutSavePreview(specialistId);
+            return;
+          }
+          openSaveSignup();
+          const modal = getSaveSignupModalSnapshot();
+          if (!modal.open || modal.specialistId !== specialistId) {
+            clearLoggedOutSavePreview(specialistId);
+          }
+        });
         return;
       }
 
@@ -78,7 +132,7 @@ export function SaveTrainerButton({
 
   return (
     <SaveButton
-      saved={saved}
+      saved={saved || previewing}
       onToggle={() => void handleToggle()}
       overlay={overlay}
       className={className}
