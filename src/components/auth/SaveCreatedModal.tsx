@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { CloseIcon } from "@/components/ui/icons";
+import { useAuthSession } from "@/hooks/useAuthSession";
+import { clientProfileHeadingName } from "@/lib/profiles/client-profile-form";
 import { getTrainerWithOverrides } from "@/lib/specialist-profile-store";
 
 export interface SaveCreatedModalProps {
@@ -20,16 +22,23 @@ function initialsFrom(name: string): string {
   return letters.join("") || "S";
 }
 
-/** Square “specialist saved” card shown once, after a save-heart account is created. */
+/** Welcome plus the saved specialist, shown once after a save-heart account is created. */
 export function SaveCreatedModal({
   open,
   specialistId,
   specialistName,
   onDismiss,
 }: SaveCreatedModalProps) {
+  const { session } = useAuthSession();
   const trainer = open ? getTrainerWithOverrides(specialistId) : undefined;
   const name = specialistName?.trim() || trainer?.name?.trim() || "Specialist";
   const image = trainer?.image?.trim() || trainer?.heroImage?.trim() || "";
+  const welcomeName = clientProfileHeadingName({
+    firstName: session?.firstName,
+    displayName: session?.displayName,
+    email: session?.email,
+  });
+  const initial = welcomeName.charAt(0).toUpperCase();
 
   useEffect(() => {
     if (!open) return;
@@ -57,7 +66,7 @@ export function SaveCreatedModal({
         className="login-gate__dialog login-gate__dialog--saved-card"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="save-created-title"
+        aria-labelledby="save-created-welcome save-created-title"
         aria-describedby="save-created-name"
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
@@ -71,6 +80,21 @@ export function SaveCreatedModal({
           <CloseIcon className="h-4 w-4" />
         </FastActivateButton>
         <div className="login-gate__content login-gate__content--saved-card">
+          {welcomeName ? (
+            <div className="login-gate__welcome">
+              <span className="login-gate__welcome-avatar" aria-hidden>
+                <span>{initial}</span>
+              </span>
+              <p id="save-created-welcome" className="login-gate__welcome-name">
+                Welcome {welcomeName}
+              </p>
+            </div>
+          ) : (
+            <p id="save-created-welcome" className="login-gate__welcome-name login-gate__welcome-name--solo">
+              Welcome
+            </p>
+          )}
+          <span className="login-gate__saved-rule" aria-hidden />
           <h2 id="save-created-title" className="login-gate__title">
             Specialist saved
           </h2>

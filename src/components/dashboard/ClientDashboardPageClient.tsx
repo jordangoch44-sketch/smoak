@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
@@ -43,6 +43,7 @@ import {
   peekNewProfileChip,
   subscribeNewProfileChip,
 } from "@/lib/new-profile-chip";
+import { pinDocumentScrollTop } from "@/lib/mobile-chrome";
 import { getInitials } from "@/lib/utils";
 import "@/styles/client-profile-sheet.css";
 
@@ -73,6 +74,13 @@ export function ClientDashboardPageClient() {
   );
   const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [showNewProfileChip, setShowNewProfileChip] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!peekNewProfileChip()) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+    pinDocumentScrollTop(1600);
+  }, []);
 
   useEffect(() => {
     function sync() {

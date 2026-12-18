@@ -6,6 +6,10 @@ import { SaveCreatedModal } from "@/components/auth/SaveCreatedModal";
 import { SaveQuickSignupModal } from "@/components/auth/SaveQuickSignupModal";
 import { SaveSuccessModal } from "@/components/auth/SaveSuccessModal";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
+import {
+  pinDocumentScrollTop,
+  prepareNavScrollReset,
+} from "@/lib/mobile-chrome";
 import { isPendingSaveLocked, peekPendingSaveResume } from "@/lib/auth/pending-save-resume";
 import { applyPendingSaveAfterLogin } from "@/lib/specialist-saves";
 import { subscribeSaveApplied } from "@/lib/save-applied-events";
@@ -99,6 +103,18 @@ export function SavedTrainersOverlayHost() {
     };
   }, [isClientWithSaves, signupExiting]);
 
+  const openNewClientProfile = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+    /* The heart is often mid-page. Soft nav would otherwise keep that offset
+       and open the new profile at the bottom. */
+    prepareNavScrollReset(CLIENT_DASHBOARD_PATH);
+    pinDocumentScrollTop(1600);
+    if (window.location.pathname !== CLIENT_DASHBOARD_PATH) {
+      router.push(CLIENT_DASHBOARD_PATH);
+    }
+  }, [router]);
+
   const openCelebration = useCallback(
     (record: PendingSaveRecord) => {
       setCelebrate(record);
@@ -110,11 +126,9 @@ export function SavedTrainersOverlayHost() {
         specialistName: record.specialistName ?? "",
         specialistId: record.specialistId,
       });
-      if (window.location.pathname !== CLIENT_DASHBOARD_PATH) {
-        router.push(CLIENT_DASHBOARD_PATH);
-      }
+      openNewClientProfile();
     },
-    [router]
+    [openNewClientProfile]
   );
 
   const dismissCelebration = useCallback(() => {
@@ -156,9 +170,7 @@ export function SavedTrainersOverlayHost() {
       if (peekSaveSignupWelcomePending(email)) {
         celebrateRecordRef.current = record;
         armNewProfileChip();
-        if (window.location.pathname !== CLIENT_DASHBOARD_PATH) {
-          router.push(CLIENT_DASHBOARD_PATH);
-        }
+        openNewClientProfile();
         if (getSaveSignupModalSnapshot().open) {
           exitFinishedRef.current = false;
           setSignupExiting(true);
@@ -173,7 +185,7 @@ export function SavedTrainersOverlayHost() {
       setSuccessName(record.specialistName);
       setSuccessOpen(true);
     },
-    [openCelebration, router]
+    [openCelebration, openNewClientProfile]
   );
 
   useEffect(() => {
