@@ -37,6 +37,7 @@ import {
   sharedWorkoutTitle,
   type SharedWorkoutPreview,
 } from "@/lib/workouts/shared-workout";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 import "@/styles/client-workouts.css";
 
 const LOCK_CLASS = "client-workouts-open";
@@ -76,6 +77,11 @@ export function SharedWorkoutReceiveSheet({
   useEffect(() => {
     setTodayKey(toLocalDateKey(new Date()));
   }, []);
+
+  useEffect(() => {
+    if (session || mode !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [session, mode]);
 
   useEffect(() => {
     const alreadyLocked = document.body.classList.contains(LOCK_CLASS);

@@ -20,6 +20,7 @@ Wellness marketplace (smoac.com). Clients discover independent specialists and s
 | Public listing | Name, photo, videos, bio, area, rates display, reviews | Catalog / storage | Anyone on the site |
 | Specialist billing | Stripe customer id, plan, invoices, Boost campaign | Stripe + `specialist_billing` / profile flags | Specialist + SMOAC; card data stays with Stripe |
 | Traffic analytics | Random `smoac_visitor_key`, path, referrer, UTM | First-party `/api/analytics/*` then DB | Internal admin |
+| Meta Pixel (when `NEXT_PUBLIC_META_PIXEL_ID` is set) | Page/profile views, sign-up funnel events, `user_type`, public city/ZIP, random `eventID`. No name/email/phone/street. | Meta Pixel in the browser; first/last UTM + fbclid on `profiles` after sign-up | Meta (measurement); SMOAC profile row |
 | Marketing email (admin) | Recipient email, open/click/unsubscribe | Admin email tables + `/email/unsubscribe` | Internal admin |
 | Maps / address | ZIP, place search, map view | Google Places (server), Apple Maps or OpenFreeMap (browser) | Those vendors as needed to render the feature |
 | Apple Health (iPhone app only) | Completed workouts, active calories, duration, type, time | Read on the device for the open calendar. Not uploaded. | The person using that iPhone. Specialists do not see it. The website cannot read it. |
@@ -30,7 +31,8 @@ Wellness marketplace (smoac.com). Clients discover independent specialists and s
 
 - Auth session cookies (Supabase)
 - `localStorage`: visitor key, location/ZIP, recent searches, pending inquiry, save/inquiry flags, some dashboard drafts, and (on the iPhone app) whether Apple Health was connected or dismissed. Apple Health workout samples are not written to storage.
-- No third-party ad pixel in the app as of this inventory
+- Meta Pixel loads only when `NEXT_PUBLIC_META_PIXEL_ID` is set
+- First/last-touch UTMs and fbclid in `localStorage` (`smoac_attr_*`)
 - No cookie-consent banner
 
 ## Retention / deletion (today)

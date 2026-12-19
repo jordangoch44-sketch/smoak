@@ -55,6 +55,19 @@ export interface ProfileRow {
   account_source?: string;
   /** pending | complete | skipped — quick OTP signup starts pending */
   password_setup_status?: string;
+  first_utm_source?: string | null;
+  first_utm_medium?: string | null;
+  first_utm_campaign?: string | null;
+  first_utm_content?: string | null;
+  first_utm_term?: string | null;
+  last_utm_source?: string | null;
+  last_utm_medium?: string | null;
+  last_utm_campaign?: string | null;
+  last_utm_content?: string | null;
+  last_utm_term?: string | null;
+  first_fbclid?: string | null;
+  last_fbclid?: string | null;
+  first_seen_at?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -47,6 +47,7 @@ import {
 import { setAuthSession } from "@/lib/auth-session-store";
 import { isConsultationRequestMessage } from "@/lib/consultation-request";
 import { trackInquiryEvent } from "@/lib/inquiry/inquiry-analytics";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 import {
   draftToSubmitInput,
   submitSpecialistInquiry,
@@ -260,6 +261,11 @@ export function SpecialistInquirySheet({
     writePendingInquiryDraft(next);
     setDraft(next);
   }, []);
+
+  useEffect(() => {
+    if (!open || view !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [open, view]);
 
   /* Persist outside render — localStorage can throw (quota / private mode). */
   useEffect(() => {

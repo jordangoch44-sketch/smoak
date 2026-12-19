@@ -17,6 +17,7 @@ import {
 } from "@/lib/founding-50-invite";
 import type { Founding50InviteStatus } from "@/lib/founding-50-invite-server";
 import { cn } from "@/lib/utils";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 interface Founding50InvitePageProps {
   initialStatus: Founding50InviteStatus;
@@ -55,6 +56,7 @@ export function Founding50InvitePage({
 
   return (
     <div className="founding-invite-page">
+      <MetaViewContent contentType="landing" />
       <div className="founding-invite-page__backdrop" aria-hidden />
 
       <main className="founding-invite-page__main">

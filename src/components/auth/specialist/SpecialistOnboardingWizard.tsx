@@ -76,6 +76,12 @@ import {
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
 import { saveSpecialistSignupProfile } from "@/lib/profiles/profile-service";
+import {
+  trackCompleteRegistration,
+  trackSignupStarted,
+  trackSpecialistProfileCompleted,
+} from "@/lib/analytics/meta";
+import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
 
 type OnboardingStep = SpecialistOnboardingStep;
 
@@ -210,6 +216,11 @@ export function SpecialistOnboardingWizard({
   }
 
   const accountAlreadyCreated = specialistSessionMatchesEmail(state.email);
+
+  useEffect(() => {
+    if (accountAlreadyCreated) return;
+    trackSignupStarted("specialist");
+  }, [accountAlreadyCreated]);
   const interviewContext = useMemo(
     () => ({
       skipPassword: accountAlreadyCreated,
@@ -768,6 +779,11 @@ export function SpecialistOnboardingWizard({
         /* Local/dev without Supabase — allow continue after password checks. */
         setVerifiedEmail(trimmedEmail);
         setAwaitingEmailConfirm(null);
+        trackCompleteRegistration({
+          user_type: "specialist",
+          registration_method: "email",
+          userId: `dev-${trimmedEmail}`,
+        });
         return true;
       }
 
@@ -920,6 +936,12 @@ export function SpecialistOnboardingWizard({
       setVerifiedEmail(awaitingEmailConfirm.toLowerCase());
       setAwaitingEmailConfirm(null);
       setEmailOtpCode("");
+      trackCompleteRegistration({
+        user_type: "specialist",
+        registration_method: "email",
+        userId: signInResult.session.userId,
+      });
+      void persistSignupAttribution(signInResult.session.userId);
       goToBeat(firstBeatIdForSection(3, interviewContext));
       void persistVerifiedOnboardingProgress(
         state,
@@ -1073,6 +1095,13 @@ export function SpecialistOnboardingWizard({
         userId,
         onUploadProgress: setSubmitProgress,
       });
+
+      trackSpecialistProfileCompleted({
+        city: state.city,
+        zip: state.zipCode,
+        userId,
+      });
+      void persistSignupAttribution(userId);
 
       showToast({
         type: "success",

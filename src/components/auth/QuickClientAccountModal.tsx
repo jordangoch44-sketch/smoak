@@ -37,6 +37,7 @@ import { setAuthSession } from "@/lib/auth-session-store";
 import { blockSaveSignupReopen } from "@/lib/save-signup-modal-store";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { cn } from "@/lib/utils";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 
 type View = "signup" | "signin" | "awaiting_email";
 
@@ -125,6 +126,11 @@ export function QuickClientAccountModal({
   } else if (!open && syncedKey) {
     setSyncedKey("");
   }
+
+  useEffect(() => {
+    if (!open || view !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [open, view]);
 
   useEffect(() => {
     if (password !== confirmPassword) return;

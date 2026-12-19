@@ -66,6 +66,7 @@ import {
 } from "@/lib/pending-inquiry-storage";
 import { AGE_CONFIRMATION_ERROR } from "@/components/legal/LegalAgreementNotice";
 import { cn } from "@/lib/utils";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"] as const;
 
@@ -192,6 +193,11 @@ export function ConsultationBookSheet({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!open || step !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [open, step]);
 
   useEffect(() => {
     if (!open) return;

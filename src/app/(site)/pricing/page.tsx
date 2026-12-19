@@ -5,6 +5,7 @@ import {
   PRICING_SECTIONS,
 } from "@/lib/legal-content";
 import { SITE_ROUTES } from "@/lib/navigation";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 export const metadata = {
   title: "Pricing",
@@ -13,6 +14,8 @@ export const metadata = {
 
 export default function PricingPage() {
   return (
+    <>
+    <MetaViewContent contentType="landing" />
     <LegalDocumentPage
       title="Pricing"
       description="Clients and specialists use SMOAC for free. Specialists set their own session rates."
@@ -28,5 +31,6 @@ export default function PricingPage() {
         Explore specialists
       </Link>
     </LegalDocumentPage>
+    </>
   );
 }

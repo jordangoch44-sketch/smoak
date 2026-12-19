@@ -33,6 +33,7 @@ import { reviewAggregatesFromSerialized } from "@/lib/reviews/specialist-review-
 import type { SpecialistReviewAggregate } from "@/lib/reviews/specialist-review-types";
 import { TrainerProfileSheet } from "./TrainerProfileSheet";
 import { TrainerProfileView } from "./TrainerProfileView";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 interface TrainerProfilePageClientProps {
   trainerId: string;
@@ -177,6 +178,13 @@ export function TrainerProfilePageClient({
   };
 
   return (
+    <>
+      <MetaViewContent
+        contentType="specialist_profile"
+        contentId={trainer.id}
+        city={trainer.city}
+        zip={trainer.zipCode}
+      />
     <TrainerProfileSheet
       key={trainer.id}
       label={`${trainer.name} profile`}
@@ -232,5 +240,6 @@ export function TrainerProfilePageClient({
         }
       />
     </TrainerProfileSheet>
+    </>
   );
 }

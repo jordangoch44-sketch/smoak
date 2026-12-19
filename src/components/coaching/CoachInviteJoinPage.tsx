@@ -21,6 +21,7 @@ import {
 } from "@/lib/coaching/coaching-service";
 import { formatCoachName } from "@/lib/coaching/coach-workout";
 import { SITE_ROUTES } from "@/lib/navigation";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 import "@/styles/coaching.css";
 
 type Mode = "signup" | "signin";
@@ -47,6 +48,11 @@ export function CoachInviteJoinPage({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
   const claimStarted = useRef(false);
+
+  useEffect(() => {
+    if (session || mode !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [session, mode]);
 
   useEffect(() => {
     const supabase = getMarketplaceAuthClient();

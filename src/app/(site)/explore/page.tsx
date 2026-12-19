@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ExplorePageClient } from "@/components/explore/ExplorePageClient";
 import { ExploreRouteLoading } from "@/components/explore/ExploreRouteLoading";
 import { loadPublicCatalogForServer } from "@/lib/profiles/fetch-approved-catalog-server";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 export const metadata: Metadata = {
   title: "Search specialists near you",
@@ -30,6 +31,7 @@ async function ExploreCatalog() {
 export default function ExplorePage() {
   return (
     <Suspense fallback={<ExploreRouteLoading />}>
+      <MetaViewContent contentType="landing" />
       <ExploreCatalog />
     </Suspense>
   );

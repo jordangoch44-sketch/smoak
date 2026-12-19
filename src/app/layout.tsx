@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AppBootSplash } from "@/components/brand/AppBootSplash";
+import { MetaPixel } from "@/components/analytics/MetaPixel";
 
 export const metadata: Metadata = {
   title: {
@@ -78,6 +79,7 @@ export default function RootLayout({
       </head>
       <body style={{ margin: 0, background: "#020203" }}>
         <AppBootSplash />
+        <MetaPixel />
         {children}
       </body>
     </html>

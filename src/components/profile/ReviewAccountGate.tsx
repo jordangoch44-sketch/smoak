@@ -19,6 +19,7 @@ import {
   signInClientForAccount,
   startMenuQuickAccount,
 } from "@/lib/auth/inquiry-auth";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 
 type GateView = "signup" | "signin" | "awaiting_email";
 
@@ -58,6 +59,11 @@ export function ReviewAccountGate({
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
   }, []);
+
+  useEffect(() => {
+    if (view !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [view]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 import {
   QuickClientAccountAuthActions,
   QuickClientAccountAuthError,
@@ -78,6 +79,11 @@ export function WriteSpecialistReviewForm({
   const [offerSetup, setOfferSetup] = useState(false);
   const [welcomeSent, setWelcomeSent] = useState(false);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (accountStep !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [accountStep]);
 
   const trimmedLength = text.trim().length;
   const canSubmit =

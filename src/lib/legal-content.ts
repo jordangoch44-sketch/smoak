@@ -31,6 +31,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       "On the iPhone app, a push token for that device so we can deliver alerts about inquiries. You can turn notifications off in iOS Settings.",
       "Device and usage data typical of web apps (browser type, pages viewed, referrer, and campaign tags).",
       "A random visitor identifier stored on your device for first-party traffic analytics. It is not your name or email.",
+      "If you arrive from an ad, campaign tags and a Meta click id (fbclid) stored on your device and, after you create an account, on your profile. We do not send your name, email, phone, or street address to Meta.",
     ],
   },
   {
@@ -44,6 +45,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       "Run the marketplace. SMOAC is not charging for profiles right now.",
       "Show maps, address search, and (when you connect them) public review sources.",
       "Measure product usage, prevent abuse, and support customers.",
+      "Measure Instagram and Meta ads, including whether a visit led to a client or specialist sign-up.",
       "Comply with law and enforce our Terms of Service.",
     ],
   },
@@ -61,12 +63,13 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       "Google provides address lookup and the optional Google review connection.",
       "Apple and OpenFreeMap provide maps. Apple also delivers iPhone push notifications. Apple Health samples stay on the phone and are not sent to these providers.",
       "OpenAI is used only inside SMOAC’s private admin tool, and only when that tool is turned on. It receives aggregate operating totals, such as visitor counts and revenue totals, and the question an admin types. Normal use of SMOAC does not send your workout journal or inquiry messages to OpenAI.",
+      "Meta receives advertising measurement events from the Meta Pixel when that pixel is turned on (page views, profile and landing views, sign-up started, completed registration, and specialist profile submitted). Those events include a random event id and, where relevant, whether the account is a client or specialist. They do not include your name, email, phone, or street address.",
     ],
   },
   {
     title: "Sale of information",
     paragraphs: [
-      "We do not sell personal information. We do not share it for cross-context behavioral advertising.",
+      "We do not sell personal information. When the Meta Pixel is enabled, we share advertising measurement events with Meta so we can measure Instagram and Facebook ads. Those events do not include your name, email, phone, or street address.",
     ],
   },
   {
@@ -509,15 +512,17 @@ export const COOKIE_SECTIONS: LegalSection[] = [
     bullets: [
       "Essential cookies and storage needed to keep you signed in, remember preferences, and secure the product (including session cookies from our authentication provider).",
       "Location you choose to save (ZIP or coordinates) in browser storage and, if you are signed in, on your profile.",
-      "A first-party visitor key in local storage plus page path, referrer, and campaign tags, used for product traffic analytics. This is not a third-party advertising cookie.",
+      "A first-party visitor key in local storage plus page path, referrer, and campaign tags, used for product traffic analytics.",
+      "First-touch and last-touch campaign tags (utm_* and fbclid) in local storage, written onto your profile if you create an account.",
+      "When NEXT_PUBLIC_META_PIXEL_ID is set, the Meta Pixel loads and may set Meta cookies to measure ads. Pixel events do not include your name, email, phone, or street address.",
       "Cookies or storage set by Stripe when you complete a payment, and by map providers when a map loads.",
     ],
   },
   {
     title: "Your choices",
     paragraphs: [
-      "SMOAC does not show a cookie-consent banner. The storage above is first-party. It is not an advertising cookie and it is not shared with an ad network.",
-      "You can clear cookies and site data in your browser. Blocking some of it may affect sign-in, saves, or location.",
+      "SMOAC does not show a cookie-consent banner. First-party storage keeps you signed in and remembers product preferences. When the Meta Pixel is on, Meta may also set advertising cookies to measure ads.",
+      "You can clear cookies and site data in your browser. Blocking some of it may affect sign-in, saves, location, or ad measurement.",
     ],
   },
   {

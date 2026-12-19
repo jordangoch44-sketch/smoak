@@ -32,6 +32,7 @@ import {
 import { rankingHeroSkyline } from "@/lib/ranking-hero";
 import type { MarketplaceProfessionLanding } from "@/lib/seo/marketplace-slugs";
 import type { Trainer } from "@/types/trainer";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 interface MarketplaceLandingShellProps {
   city: string;
@@ -85,6 +86,7 @@ export function MarketplaceLandingShell({
 
   return (
     <div className="seo-landing">
+      <MetaViewContent contentType="landing" city={city} />
       {jsonLd.map((data, index) => (
         <JsonLd key={index} data={data} />
       ))}

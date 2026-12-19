@@ -40,6 +40,8 @@ import { hydrateClientLocationFromSession } from "@/lib/client-profile-location"
 import { cn } from "@/lib/utils";
 import { SpecialistOnboardingWizard } from "@/components/auth/specialist/SpecialistOnboardingWizard";
 import { persistFounding50InviteSession } from "@/lib/founding-50-invite";
+import { trackSignupStarted } from "@/lib/analytics/meta";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 type WizardStep = 1 | 2;
 
@@ -273,6 +275,16 @@ export function CreateAccountWizardClient({
     window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
   }, [step]);
 
+  useEffect(() => {
+    if (showSpecialistOnboarding) {
+      trackSignupStarted("specialist");
+      return;
+    }
+    if (step >= 2 && state.accountType === "client") {
+      trackSignupStarted("consumer");
+    }
+  }, [showSpecialistOnboarding, step, state.accountType]);
+
   function patchState(partial: Partial<CreateAccountWizardState>) {
     setState((prev) => ({ ...prev, ...partial }));
     setError(null);
@@ -487,9 +499,12 @@ export function CreateAccountWizardClient({
 
   if (showSpecialistOnboarding) {
     return (
-      <SpecialistOnboardingWizard
-        onBackToRole={() => setShowSpecialistOnboarding(false)}
-      />
+      <>
+        <MetaViewContent contentType="landing" />
+        <SpecialistOnboardingWizard
+          onBackToRole={() => setShowSpecialistOnboarding(false)}
+        />
+      </>
     );
   }
 
@@ -505,6 +520,7 @@ export function CreateAccountWizardClient({
       )}
       data-login-role={state.accountType || undefined}
     >
+      <MetaViewContent contentType="landing" />
       <div className="login-page__canvas" aria-hidden>
         <div className="wizard-aurora-pool wizard-aurora-pool--primary" />
         <div className="wizard-aurora-pool wizard-aurora-pool--secondary" />

@@ -35,6 +35,11 @@ import {
   getAuthCallbackUrl,
 } from "@/lib/auth/site-origin";
 import { updatePasswordSetupStatus } from "@/lib/auth/password-setup-status";
+import {
+  metaUserTypeFromRole,
+  trackCompleteRegistration,
+} from "@/lib/analytics/meta";
+import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
 import { getDashboardPathForRole } from "@/lib/auth-routes";
 import { resetAuthSessionCache, setAuthSession } from "@/lib/auth-session-store";
 import { clearAuthClientState } from "@/lib/auth/clear-auth-client-state";
@@ -43,6 +48,25 @@ import { clearSavedTrainersActiveSession } from "@/lib/saved-trainers-store";
 function marketplaceSignupRedirectTo(role: PublicAuthRole): string | null {
   const next = getDashboardPathForRole(role);
   return getAuthCallbackUrl(next);
+}
+
+/** Pixel + attribution after a real account create. Never throws into sign-up. */
+function recordSignupConversion(
+  role: PublicAuthRole,
+  userId: string | undefined,
+  persist: boolean
+): void {
+  try {
+    trackCompleteRegistration({
+      user_type: metaUserTypeFromRole(role),
+      registration_method: "email",
+      userId,
+    });
+  } catch {
+    /* never block sign-up */
+  }
+  if (!persist || !userId) return;
+  void persistSignupAttribution(userId);
 }
 
 export type AuthResult =
@@ -400,6 +424,8 @@ export async function ensureMarketplaceSignupProfile(
       return null;
     }
 
+    recordSignupConversion(role, user.id, true);
+
     if (role === "client") {
       const { peekSaveSignupWelcomePending } = await import(
         "@/lib/email/send-save-signup-welcome-client"
@@ -705,17 +731,19 @@ export async function signUpWithPassword(
     }
     logAuth("signup.dev_fallback", { role, email: trimmedEmail });
     const devFields = getDevSessionFields(role, trimmedEmail);
+    const devUserId = `dev-${trimmedEmail}`;
+    recordSignupConversion(role, devUserId, false);
     return {
       ok: true,
       session: {
-        userId: `dev-${trimmedEmail}`,
+        userId: devUserId,
         role,
         email: trimmedEmail,
         signedInAt: new Date().toISOString(),
         firstName: options?.firstName?.trim() ?? "",
         ...devFields,
       },
-      userId: `dev-${trimmedEmail}`,
+      userId: devUserId,
     };
   }
 
@@ -790,6 +818,7 @@ export async function signUpWithPassword(
 
   if (!data.session) {
     logAuth("signup.confirm_email", { userId: user.id, email: trimmedEmail });
+    recordSignupConversion(role, user.id, false);
     return { ok: "confirm_email", email: trimmedEmail, userId: user.id };
   }
 
@@ -822,6 +851,7 @@ export async function signUpWithPassword(
   }
 
   logAuth("signup.success", { userId: user.id, email: trimmedEmail, role });
+  recordSignupConversion(role, user.id, true);
   return { ok: true, session, userId: user.id };
 }
 

@@ -7,6 +7,7 @@ import {
   type AuthResult,
 } from "@/lib/auth/marketplace-auth";
 import { saveInquiryClientProfile } from "@/lib/profiles/profile-service";
+import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
 import {
   readPendingInquirySignup,
   writePendingInquirySignup,
@@ -160,6 +161,7 @@ async function startQuickClientAccountWithPassword(params: {
     if (!profile.ok) {
       return { ok: false, message: profile.message };
     }
+    void persistSignupAttribution(mapped.session.userId);
 
     if (passwordSetupStatus === "pending") {
       /* Minimal signup marks the generated password complete. This person

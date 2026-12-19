@@ -6,6 +6,7 @@ import { HomeRailsLoading } from "@/components/home/HomeRouteLoading";
 import { HomeScrollReset } from "@/components/home/HomeScrollReset";
 import { HomeSeoSpecialistLinks } from "@/components/home/HomeSeoSpecialistLinks";
 import { AuroraAtmosphere } from "@/components/ui/AuroraAtmosphere";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 import { loadPublicCatalogForServer } from "@/lib/profiles/fetch-approved-catalog-server";
 import "@/styles/home-marketplace-theme.css";
 
@@ -42,6 +43,7 @@ async function HomeDiscoveryRails() {
 export default function HomePage() {
   return (
     <div className="home-page home-page--discovery">
+      <MetaViewContent contentType="landing" />
       <HomeScrollReset />
       <AuroraAtmosphere
         intensity="subtle"
