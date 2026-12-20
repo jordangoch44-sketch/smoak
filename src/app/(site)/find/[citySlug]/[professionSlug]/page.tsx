@@ -98,7 +98,7 @@ export default async function MarketplaceProfessionLandingPage({
       { name: "Home", path: "/" },
       { name: city, path: marketplaceCityHubPath(city) },
       {
-        name: profession.pluralLabel,
+        name: profession.searchHeading,
         path: marketplaceProfessionLandingPath(city, profession),
       },
     ]),

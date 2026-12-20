@@ -52,7 +52,7 @@ export function HomeSeoSpecialistLinks({ trainers }: HomeSeoSpecialistLinksProps
                             href={`/find/${cityToSlug(place)}/${professionLanding.slug}`}
                             className="home-seo-links__category"
                           >
-                            {professionLanding.pluralLabel} in {place}
+                            {professionLanding.searchHeading} in {place}
                           </Link>
                         </span>
                       ))

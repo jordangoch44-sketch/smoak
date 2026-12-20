@@ -1,4 +1,9 @@
-import { isMarketplaceCity, type MarketplaceCity } from "@/data/locations";
+import {
+  CITY_NEIGHBORHOODS,
+  isMarketplaceCity,
+  MARKETPLACE_CITIES,
+  type MarketplaceCity,
+} from "@/data/locations";
 import { buildExploreSearchParams } from "@/lib/explore-url";
 import { haversineMiles } from "@/lib/geo/haversine";
 import {
@@ -11,6 +16,7 @@ import { trainerMatchesProfessionCategory } from "@/lib/profession-category";
 import { absoluteUrl } from "@/lib/seo/site-url";
 import {
   cityToSlug,
+  landingSearchPhrase,
   type MarketplaceProfessionLanding,
 } from "@/lib/seo/marketplace-slugs";
 import {
@@ -133,6 +139,24 @@ export function filterTravelingTrainersForCity(
   );
 }
 
+/** City first, then its neighborhoods, then the other markets. */
+export function landingPlaceChoices(place: string): string[] {
+  const parent = parentMarketplaceCityForPlace(place);
+  const metro = parent ?? (isMarketplaceCity(place) ? place : null);
+  const local: string[] = [];
+  if (metro && isMarketplaceCity(metro)) {
+    local.push(metro);
+    for (const neighborhood of CITY_NEIGHBORHOODS[metro]) {
+      local.push(neighborhood);
+    }
+  }
+  if (!local.some((name) => name.toLowerCase() === place.toLowerCase())) {
+    local.unshift(place);
+  }
+  const rest = MARKETPLACE_CITIES.filter((city) => city !== metro);
+  return [...local, ...rest];
+}
+
 export function marketplaceCityHubPath(city: string): string {
   return `/find/${cityToSlug(city)}`;
 }
@@ -198,12 +222,14 @@ export function buildProfessionLandingMetadata(
   profession: MarketplaceProfessionLanding,
   specialistCount: number
 ): Metadata {
-  const title = `${profession.pluralLabel} in ${city}`;
+  const heading = profession.searchHeading;
+  const phrase = landingSearchPhrase(heading);
+  const title = `${heading} in ${city}`;
   const countLine =
     specialistCount > 0
-      ? `${specialistCount} verified ${specialistCount === 1 ? profession.singularLabel.toLowerCase() : profession.pluralLabel.toLowerCase()} on SMOAC.`
-      : `Browse ${profession.searchPhrase} professionals in ${city} on SMOAC.`;
-  const description = `Find ${profession.pluralLabel.toLowerCase()} in ${city}. ${countLine} Compare profiles, client reviews, specialties, and session rates.`;
+      ? `${specialistCount} verified ${specialistCount === 1 ? profession.searchSingular : phrase} on SMOAC.`
+      : `Browse ${phrase} in ${city} on SMOAC.`;
+  const description = `Find ${phrase} in ${city}. ${countLine} Compare profiles, client reviews, specialties, and session rates.`;
   const canonical = absoluteUrl(
     marketplaceProfessionLandingPath(city, profession)
   );
@@ -247,13 +273,13 @@ export function buildProfessionLandingJsonLd(
   return {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
-    name: `${profession.pluralLabel} in ${city}`,
-    description: `Find ${profession.pluralLabel.toLowerCase()} in ${city} on SMOAC.`,
+    name: `${profession.searchHeading} in ${city}`,
+    description: `Find ${landingSearchPhrase(profession.searchHeading)} in ${city} on SMOAC.`,
     url: pageUrl,
     spatialCoverage: { "@type": "City", name: city },
     about: {
       "@type": "Thing",
-      name: `${profession.searchPhrase} in ${city}`,
+      name: `${landingSearchPhrase(profession.searchHeading)} in ${city}`,
     },
     mainEntity: buildTrainerItemList(trainers),
   };

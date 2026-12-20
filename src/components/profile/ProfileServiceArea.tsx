@@ -94,7 +94,7 @@ export function ProfileServiceArea({ trainer }: ProfileServiceAreaProps) {
     trainer.profession?.trim() ||
     "Wellness";
   const professionLanding = findPathForProfession(profession);
-  const professionLabel = professionLanding?.pluralLabel ?? profession;
+  const professionLabel = professionLanding?.searchHeading ?? profession;
 
   return (
     <ProfileSection variant="panel" aria-label="Location and travel">

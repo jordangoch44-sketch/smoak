@@ -25,12 +25,18 @@ export type MarketplaceProfessionLanding = {
   singularLabel: string;
   /** Natural-language phrase for meta copy, e.g. "personal training" */
   searchPhrase: string;
+  /** Heading people search, e.g. "Personal trainers" */
+  searchHeading: string;
+  /** Singular of the search heading, e.g. "personal trainer" */
+  searchSingular: string;
 };
 
 function landing(
   slug: string,
   profession: MainProfession,
-  searchPhrase: string
+  searchPhrase: string,
+  searchHeading: string,
+  searchSingular: string
 ): MarketplaceProfessionLanding {
   return {
     slug,
@@ -38,38 +44,90 @@ function landing(
     pluralLabel: profession,
     singularLabel: profession,
     searchPhrase,
+    searchHeading,
+    searchSingular,
   };
+}
+
+/** Lowercase a search heading without turning "IV" into "iv". */
+export function landingSearchPhrase(heading: string): string {
+  if (heading.startsWith("IV ")) return heading;
+  return heading.charAt(0).toLowerCase() + heading.slice(1);
 }
 
 /** Profession landing pages — canonical slugs for SEO URLs. */
 export const MARKETPLACE_PROFESSION_LANDINGS: readonly MarketplaceProfessionLanding[] =
   [
-    landing("personal-training", "Personal Training", "personal training"),
-    landing("physical-therapy", "Physical Therapy", "physical therapy"),
-    landing("massage-therapy", "Massage Therapy", "massage therapy"),
-    landing("bodywork", "Bodywork", "bodywork"),
-    landing("chiropractic", "Chiropractic", "chiropractic care"),
+    landing(
+      "personal-training",
+      "Personal Training",
+      "personal training",
+      "Personal trainers",
+      "personal trainer"
+    ),
+    landing(
+      "physical-therapy",
+      "Physical Therapy",
+      "physical therapy",
+      "Physical therapists",
+      "physical therapist"
+    ),
+    landing(
+      "massage-therapy",
+      "Massage Therapy",
+      "massage therapy",
+      "Massage therapists",
+      "massage therapist"
+    ),
+    landing(
+      "bodywork",
+      "Bodywork",
+      "bodywork",
+      "Bodywork specialists",
+      "bodywork specialist"
+    ),
+    landing(
+      "chiropractic",
+      "Chiropractic",
+      "chiropractic care",
+      "Chiropractors",
+      "chiropractor"
+    ),
     landing(
       "nutrition-dietetics",
       "Nutrition & Dietetics",
-      "nutrition and dietetics"
+      "nutrition and dietetics",
+      "Nutritionists",
+      "nutritionist"
     ),
-    landing("yoga", "Yoga", "yoga"),
-    landing("pilates", "Pilates", "pilates"),
+    landing("yoga", "Yoga", "yoga", "Yoga instructors", "yoga instructor"),
+    landing(
+      "pilates",
+      "Pilates",
+      "pilates",
+      "Pilates instructors",
+      "pilates instructor"
+    ),
     landing(
       "mental-health-therapy",
       "Mental Health & Therapy",
-      "mental health and therapy"
+      "mental health and therapy",
+      "Mental health therapists",
+      "mental health therapist"
     ),
     landing(
       "medical-iv-wellness",
       "Medical & IV Wellness",
-      "medical and IV wellness"
+      "medical and IV wellness",
+      "IV wellness specialists",
+      "IV wellness specialist"
     ),
     landing(
       "sports-endurance-coaching",
       "Sports/Endurance Coaching",
-      "sports and endurance coaching"
+      "sports and endurance coaching",
+      "Sports coaches",
+      "sports coach"
     ),
   ] as const;
 
