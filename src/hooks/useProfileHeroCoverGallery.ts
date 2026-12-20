@@ -1,27 +1,28 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type TouchEvent as ReactTouchEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useHorizontalSwipe } from "@/hooks/useHorizontalSwipe";
 
 const AUTOPLAY_MS = 5500;
 const INTERACTION_PAUSE_MS = 9000;
-const SWIPE_THRESHOLD_PX = 48;
 
 interface UseProfileHeroCoverGalleryOptions {
   imageCount: number;
+  /**
+   * Checked on each photo tick. Return true while a video slide should
+   * stay up until the clip ends.
+   */
+  holdAutoplay?: () => boolean;
 }
 
 export function useProfileHeroCoverGallery({
   imageCount,
+  holdAutoplay,
 }: UseProfileHeroCoverGalleryOptions) {
   const [index, setIndex] = useState(0);
   const pauseUntilRef = useRef(0);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const holdAutoplayRef = useRef(holdAutoplay);
+  holdAutoplayRef.current = holdAutoplay;
   const count = Math.max(imageCount, 0);
   const canSlide = count > 1;
 
@@ -45,39 +46,26 @@ export function useProfileHeroCoverGallery({
 
     const timer = window.setInterval(() => {
       if (Date.now() < pauseUntilRef.current) return;
+      if (holdAutoplayRef.current?.()) return;
+      const scale = window.visualViewport?.scale ?? 1;
+      if (scale > 1.05) return;
       setIndex((current) => (current + 1) % count);
     }, AUTOPLAY_MS);
 
     return () => window.clearInterval(timer);
   }, [canSlide, count]);
 
-  const onTouchStart = useCallback((event: ReactTouchEvent<HTMLElement>) => {
-    const touch = event.touches[0];
-    if (!touch) return;
-    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
-  }, []);
-
-  const onTouchEnd = useCallback(
-    (event: ReactTouchEvent<HTMLElement>) => {
-      const start = touchStartRef.current;
-      touchStartRef.current = null;
-      if (!start || !canSlide) return;
-
-      const touch = event.changedTouches[0];
-      if (!touch) return;
-
-      const deltaX = touch.clientX - start.x;
-      const deltaY = touch.clientY - start.y;
-
-      if (Math.abs(deltaX) < SWIPE_THRESHOLD_PX) return;
-      if (Math.abs(deltaX) <= Math.abs(deltaY)) return;
-
+  const { onTouchStart, onTouchEnd } = useHorizontalSwipe({
+    enabled: canSlide,
+    onSwipeLeft: () => {
       registerInteraction();
-      if (deltaX < 0) goNext();
-      else goPrev();
+      goNext();
     },
-    [canSlide, goNext, goPrev, registerInteraction]
-  );
+    onSwipeRight: () => {
+      registerInteraction();
+      goPrev();
+    },
+  });
 
   return {
     index,

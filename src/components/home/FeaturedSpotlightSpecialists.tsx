@@ -8,6 +8,10 @@ import {
   useMarketplaceUserCoordinates,
   useMarketplaceUserCoordinatesKey,
 } from "@/hooks/useMarketplaceGeo";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import {
@@ -15,6 +19,7 @@ import {
   selectFeaturedSpotlightTrainers,
 } from "@/lib/paid-placements";
 import type { PublicCatalogMode } from "@/lib/public-catalog-mode";
+import { trainerProfilePath } from "@/lib/trainer-profile-path";
 import type { Trainer } from "@/types/trainer";
 import { HomePortraitSpecialistCard } from "./HomePortraitSpecialistCard";
 
@@ -36,6 +41,8 @@ export function FeaturedSpotlightSpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-featured");
+
   const featuredPool = useMemo(
     () =>
       listPublicFeaturedTrainers({
@@ -51,22 +58,26 @@ export function FeaturedSpotlightSpecialists({
       selectFeaturedSpotlightTrainers(featuredPool, {
         personalizationCity: hydrated ? personalizationCity : null,
         userCoords: hydrated ? userCoords : null,
+        shuffle: hydrated,
       }),
-    [featuredPool, hydrated, personalizationCity, coordsKey, userCoords]
+    [featuredPool, hydrated, personalizationCity, coordsKey, userCoords, refreshEpoch]
   );
+  const trainers = useFrozenTrainerList(rail.trainers, "home-featured", {
+    commit: hydrated,
+  });
 
   useEffect(() => {
-    if (!hydrated || rail.trainers.length === 0) return;
-    for (const trainer of rail.trainers.slice(0, 4)) {
+    if (!hydrated || trainers.length === 0) return;
+    for (const trainer of trainers.slice(0, 4)) {
       try {
-        router.prefetch(`/trainers/${trainer.id}`);
+        router.prefetch(trainerProfilePath(trainer));
       } catch {
         /* prefetch is best-effort */
       }
     }
-  }, [hydrated, rail.trainers, router]);
+  }, [hydrated, trainers, router]);
 
-  if (rail.trainers.length === 0) return null;
+  if (trainers.length === 0) return null;
 
   return (
     <section
@@ -88,8 +99,9 @@ export function FeaturedSpotlightSpecialists({
         <HorizontalCarousel
           className="home-featured__carousel"
           ariaLabel="Featured specialists"
+          desktopArrows
         >
-          {rail.trainers.map((trainer, index) => (
+          {trainers.map((trainer, index) => (
             <HomePortraitSpecialistCard
               key={trainer.id}
               trainer={trainer}

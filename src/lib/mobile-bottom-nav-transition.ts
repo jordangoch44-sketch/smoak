@@ -1,6 +1,26 @@
-import type { MobileBottomNavItemId } from "@/lib/mobile-bottom-nav";
+import {
+  MOBILE_BOTTOM_NAV_ORDER,
+  type MobileBottomNavItemId,
+} from "@/lib/mobile-bottom-nav";
 
 export type BottomNavTransitionKind = "none" | "panel";
+
+/** Cmd/Ctrl/Shift/Alt or non-primary button — let the browser handle the link. */
+export function isModifiedNavActivation(event: {
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return (
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  );
+}
 
 /** Lightweight panel slide — transform + opacity only (tablet / fine pointer) */
 export const BOTTOM_NAV_PANEL_MS = 160;
@@ -10,12 +30,7 @@ export const BOTTOM_NAV_PANEL_TOUCH_MS = 120;
 
 export const BOTTOM_NAV_PANEL_REDUCED_MS = 80;
 
-const TAB_ORDER: MobileBottomNavItemId[] = [
-  "home",
-  "search",
-  "saved",
-  "profile",
-];
+const TAB_ORDER = MOBILE_BOTTOM_NAV_ORDER;
 
 export type BottomNavPanelDirection = 1 | -1;
 
@@ -53,15 +68,22 @@ export function isSameBottomNavDestination(
   }
 
   if (target.pathname === "/specialist-dashboard") {
-    const targetTab =
-      new URLSearchParams(target.search.slice(1)).get("tab") ?? "";
+    const targetParams = new URLSearchParams(target.search.slice(1));
+    const targetTab = targetParams.get("tab") ?? "";
+    const targetView = targetParams.get("view") ?? "";
     const currentTab = searchParams.get("tab") ?? "";
-    const targetIsOverview =
-      targetTab === "" || targetTab === "overview" || targetTab === "plan";
-    const currentIsOverview =
-      currentTab === "" || currentTab === "overview" || currentTab === "plan";
-    if (targetIsOverview && currentIsOverview) return true;
-    return targetTab === currentTab;
+    const currentView = searchParams.get("view") ?? "";
+    const currentThread = searchParams.get("c")?.trim() ?? "";
+    const normalizeDashTab = (tab: string, view: string, thread = "") =>
+      tab === "overview" || tab === "plan"
+        ? "overview"
+        : tab === "clients" || view === "inquiries" || thread
+          ? "inquiries"
+          : "profile";
+    return (
+      normalizeDashTab(targetTab, targetView) ===
+      normalizeDashTab(currentTab, currentView, currentThread)
+    );
   }
 
   if (target.search) {

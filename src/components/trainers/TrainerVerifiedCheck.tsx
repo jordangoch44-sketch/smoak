@@ -16,9 +16,12 @@ export function TrainerVerifiedCheck({
   if (!isTrainerVerified(trainer)) return null;
 
   return (
-    <VerifiedBadgeMark
-      className={cn("trainer-card__verified", className)}
-      iconClassName="trainer-card__verified-icon"
-    />
+    <span className={cn("trainer-verified", className)}>
+      <VerifiedBadgeMark
+        className="trainer-verified__mark trainer-card__verified"
+        iconClassName="trainer-card__verified-icon"
+        title="SMOAC Pro"
+      />
+    </span>
   );
 }

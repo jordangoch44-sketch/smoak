@@ -1,46 +1,64 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MAIN_PROFESSION_CATEGORIES } from "@/data/professions";
-import { marketplaceSpecialtyOptions } from "@/data/marketplace-specialties";
 import {
   DashboardPageShell,
+  DashboardLoadingState,
+  SmoacProUpgradeModal,
+  DashboardSignOutConfirmModal,
 } from "@/components/dashboard/shared";
 import { SpecialistDashboardAccountMenu } from "@/components/dashboard/specialist/SpecialistDashboardAccountMenu";
 import {
+  ProfileEditChipGroup,
   ProfileEditInputField,
   ProfileEditSection,
   ProfileEditViewField,
 } from "@/components/dashboard/specialist/ProfileEditSection";
 import { SpecialistProfileMediaEditor } from "@/components/dashboard/specialist/SpecialistProfileMediaEditor";
+import { SpecialistTransformationsEditor } from "@/components/dashboard/specialist/SpecialistTransformationsEditor";
+import { SpecialistIntroVideoEditor } from "@/components/dashboard/specialist/SpecialistIntroVideoEditor";
+import { ProfileMediaUploadField } from "@/components/dashboard/specialist/ProfileMediaUploadField";
 import { SpecialistPendingApprovalNotice } from "@/components/dashboard/specialist/SpecialistPendingApprovalNotice";
-import { SpecialistPreciseLocationField } from "@/components/auth/specialist/SpecialistPreciseLocationField";
+import { SpecialistWorkSpotFields } from "@/components/dashboard/specialist/SpecialistWorkSpotFields";
+import { PageWaitState } from "@/components/brand/PageWaitState";
 import { useToast } from "@/components/ui/toast";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useManagedSpecialistProfile } from "@/hooks/useManagedSpecialistProfile";
 import { useProfileKeyboardChrome } from "@/hooks/useProfileKeyboardChrome";
+import { useSpecialistSettingsFieldFocus } from "@/hooks/useSpecialistSettingsFieldFocus";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
-import { SPECIALIST_DASHBOARD_PATH } from "@/lib/auth-routes";
+import { SPECIALIST_DASHBOARD_PATH, SPECIALIST_DASHBOARD_PROFILE_TAB_HREF } from "@/lib/auth-routes";
+import { SPECIALIST_ONBOARDING_RESUME_HREF } from "@/lib/join-flow";
 import { resubmitSpecialistApplicationForReviewAsync } from "@/lib/admin-applications-service";
-import { lookupZipPlace } from "@/lib/geo/zip-place-lookup";
-import { isValidZipCode, normalizeZipCode } from "@/lib/zip-to-marketplace-city";
 import {
   EMPTY_CERTIFICATION,
   cloneSpecialistProfileEditForm,
   computeProfileCompletion,
+  overlayProfileSectionDraft,
 } from "@/lib/specialist-profile-overrides";
+import { shouldOfferSpecialistTour } from "@/lib/specialist-first-tour";
 import {
   resolveSpecialistDashboardMode,
   showsProfileFirstDashboard,
 } from "@/lib/specialist-dashboard-mode";
 import { getSpecialistSubscriptionForSession } from "@/lib/specialist-dashboard-subscription";
 import {
+  growthProfileAccess,
+  isMonetizationEnabled,
+} from "@/lib/monetization";
+import {
   formatProTrialBadgeLabel,
+  isProPlusPlan,
+  isTrainerProPlus,
+  membershipBadgeToneForSession,
+  membershipRoleBadgeClassName,
   SMOAC_FREE_PLAN_LABEL,
 } from "@/lib/specialist-premium";
+import { membershipPlanLabel } from "@/lib/stripe/products";
 import { afterLogoutNavigation } from "@/lib/logout-with-toast";
 import type { Certification, Gender } from "@/types/trainer";
 import type { SpecialistProfileEditForm } from "@/types/specialist-profile-edit";
@@ -50,30 +68,69 @@ import {
   TRAVEL_TO_CLIENTS_OPTIONS,
 } from "@/types/specialist-service-area";
 import type { SpecialistServiceType } from "@/types/specialist-service-area";
+import { formatTrainingOptionsLabel } from "@/types/specialist-training-options";
+import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/SpecialistTrainingOptionsFields";
+import { SpecialistPricingFields } from "@/components/dashboard/specialist/SpecialistPricingOfferingsFields";
+import { MarketplaceSpecialtyPicker } from "@/components/auth/specialist/MarketplaceSpecialtyPicker";
+import { SpecialistRightFitFields } from "@/components/dashboard/specialist/SpecialistRightFitFields";
+import { SpecialistFaqFields } from "@/components/dashboard/specialist/SpecialistFaqFields";
 import { formatTravelToClientsEditorLabel } from "@/lib/specialist-service-area";
 import {
+  applyPrimaryWorkSpot,
+  applySecondaryWorkSpot,
+  clearSecondaryWorkSpot,
+  formatWorkSpotPlaceLine,
+  hasWorkSpotContent,
+  primaryWorkSpotFromForm,
+  secondaryWorkSpotFromForm,
+} from "@/lib/specialist-work-spots";
+import { sanitizeHomepageSpecialties } from "@/lib/specialty-display";
+import {
   PROFILE_ACCENT_OPTIONS,
-  PROFILE_AVATAR_FRAME_OPTIONS,
-  PROFILE_NAME_FONT_OPTIONS,
   profileStyleAccentLabel,
-  profileStyleFontLabel,
-  profileStyleFrameLabel,
   type ProfileAccentId,
-  type ProfileAvatarFrameId,
-  type ProfileNameFontId,
 } from "@/lib/specialist-profile-style";
 import { cn, getInitials } from "@/lib/utils";
-import { GENDER_OPTIONS } from "@/constants/specialist-onboarding-options";
+import {
+  formatSessionPriceRange,
+  hasSessionPrice,
+  resolveTrainerSessionPriceRange,
+} from "@/lib/session-price";
+import {
+  formatOfferingsPreview,
+  INQUIRE_FOR_PRICING_DETAILS,
+} from "@/lib/specialist-pricing";
+import {
+  COACHING_STYLE_OPTIONS,
+  formatCoachingStyleSelection,
+  GENDER_OPTIONS,
+  parseCoachingStyleSelection,
+} from "@/constants/specialist-onboarding-options";
 import { parseGender } from "@/lib/gender";
+import { canonicalizeProfessionLabel } from "@/lib/profession-category";
+import { FREE_FIRST_SESSION_LABEL, trainerOffersFreeFirstSession } from "@/lib/free-first-session";
+import {
+  SPECIALIST_MEDIA_LIMITS,
+  specialistMediaLimitsForPlan,
+} from "@/lib/specialist-media-limits";
+import { RIGHT_FIT_SECTION_TITLE } from "@/lib/specialist-right-fit";
+import {
+  SPECIALIST_FAQ_QUESTIONS,
+  countAnsweredSpecialistFaqs,
+} from "@/lib/specialist-faqs";
 
 type SectionId =
   | "basic-info"
   | "profile-style"
   | "bio"
-  | "experience"
+  | "ideal-clients"
+  | "philosophy"
+  | "faqs"
   | "professional-role"
   | "specialties"
   | "service-area"
+  | "session-experience"
+  | "pricing"
   | "credentials"
   | "photos-links";
 
@@ -89,23 +146,32 @@ export function SpecialistEditProfilePageClient({
   presentation?: "page" | "modal";
   onRequestClose?: () => void;
 } = {}) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { isReady, session } = useRequireAuth("specialist");
   const { signOut } = useAuthSession();
   const { showToast } = useToast();
-  const { formDefaults, saveForm, application, trainerId, isHydrated } =
+  const { formDefaults, saveForm, application, trainer, trainerId, isHydrated } =
     useManagedSpecialistProfile();
 
+  const [settingsFocusRoot, setSettingsFocusRoot] = useState<HTMLDivElement | null>(
+    null
+  );
+  useSpecialistSettingsFieldFocus(settingsFocusRoot);
   const [editingSection, setEditingSection] = useState<SectionId | null>(null);
   const [sectionDraft, setSectionDraft] = useState<SpecialistProfileEditForm | null>(
     null
   );
+  const [editBaseline, setEditBaseline] = useState<string | null>(null);
+  const [secondLocationOpen, setSecondLocationOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modalMounted, setModalMounted] = useState(false);
   const [requestReviewBusy, setRequestReviewBusy] = useState(false);
   const [requestReviewError, setRequestReviewError] = useState<string | null>(
     null
   );
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const focusPhoto = searchParams.get("focus") === "photo";
   const photoFocusOpenedRef = useRef(false);
   const isModal = presentation === "modal";
@@ -134,6 +200,9 @@ export function SpecialistEditProfilePageClient({
 
   const savedForm = formDefaults;
   const form = editingSection != null && sectionDraft ? sectionDraft : savedForm;
+  const selectedProfession = form
+    ? canonicalizeProfessionLabel(form.profession)
+    : null;
 
   useEffect(() => {
     if (!savedForm) return;
@@ -162,14 +231,59 @@ export function SpecialistEditProfilePageClient({
     subscription: getSpecialistSubscriptionForSession(session),
   });
 
-  const isPremium = Boolean(session?.isPremium);
+  useEffect(() => {
+    if (!isReady || !session || !isHydrated) return;
+    if (dashboardMode !== "onboarding") return;
+    router.replace(SPECIALIST_ONBOARDING_RESUME_HREF);
+  }, [isReady, session, isHydrated, dashboardMode, router]);
+
+  useEffect(() => {
+    if (presentation !== "page") return;
+    if (!isReady || !session || !isHydrated) return;
+    const forceTour = searchParams.get("tour") === "1";
+    if (
+      !shouldOfferSpecialistTour({
+        email: session.email,
+        userId: session.userId,
+        dashboardMode,
+        force: forceTour,
+        completedOnAccount: session.specialistTourCompleted,
+      })
+    ) {
+      return;
+    }
+    router.replace(
+      forceTour
+        ? `${SPECIALIST_DASHBOARD_PROFILE_TAB_HREF}&tour=1`
+        : SPECIALIST_DASHBOARD_PROFILE_TAB_HREF
+    );
+  }, [
+    presentation,
+    isReady,
+    session,
+    isHydrated,
+    dashboardMode,
+    searchParams,
+    router,
+  ]);
+
+  const profileAccess = growthProfileAccess({
+    isPremium: Boolean(session?.isPremium),
+    isProPlus:
+      isProPlusPlan(session?.membershipPlan) || isTrainerProPlus(trainer ?? {}),
+  });
+  const isPremium = profileAccess.isPremium;
+  const isProPlus = profileAccess.isProPlus;
   const onProTrial = Boolean(session?.premiumTrialActive);
   const profileFirst = showsProfileFirstDashboard(dashboardMode);
   const profilePlanLabel = onProTrial
     ? formatProTrialBadgeLabel(session?.premiumTrialDaysRemaining)
-    : isPremium
-      ? "SMOAC Pro"
-      : SMOAC_FREE_PLAN_LABEL;
+    : isProPlus
+      ? membershipPlanLabel("platinum")
+      : isPremium
+        ? membershipPlanLabel("premium")
+        : SMOAC_FREE_PLAN_LABEL;
+  const planBadgeTone = membershipBadgeToneForSession(session);
 
   const handleSignOut = useCallback(() => {
     void signOut().then(() => {
@@ -178,7 +292,7 @@ export function SpecialistEditProfilePageClient({
   }, [signOut]);
 
   function startEdit(sectionId: SectionId) {
-    if (dashboardMode === "pending") return;
+    if (dashboardMode === "pending" || dashboardMode === "onboarding") return;
     if (!savedForm) return;
     if (editingSection != null && editingSection !== sectionId) {
       showToast({
@@ -188,12 +302,26 @@ export function SpecialistEditProfilePageClient({
       return;
     }
     setEditingSection(sectionId);
-    setSectionDraft(cloneSpecialistProfileEditForm(savedForm));
+    setSecondLocationOpen(false);
+    const next = cloneSpecialistProfileEditForm(savedForm);
+    if (sectionId === "philosophy") {
+      next.trainingStyle = formatCoachingStyleSelection(
+        parseCoachingStyleSelection(next.trainingStyle)
+      );
+    }
+    if (sectionId === "professional-role") {
+      next.profession =
+        canonicalizeProfessionLabel(next.profession) ?? next.profession;
+    }
+    setSectionDraft(next);
+    setEditBaseline(JSON.stringify(next));
   }
 
   function cancelEdit() {
     setEditingSection(null);
     setSectionDraft(null);
+    setEditBaseline(null);
+    setSecondLocationOpen(false);
   }
 
   function updateField<K extends keyof SpecialistProfileEditForm>(
@@ -201,44 +329,6 @@ export function SpecialistEditProfilePageClient({
     value: SpecialistProfileEditForm[K]
   ) {
     setSectionDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
-  }
-
-  function toggleSpecialty(specialty: string) {
-    setSectionDraft((prev) => {
-      if (!prev) return prev;
-      const has = prev.specialty.includes(specialty);
-      const specialtyNext = has
-        ? prev.specialty.filter((item) => item !== specialty)
-        : [...prev.specialty, specialty];
-      return {
-        ...prev,
-        specialty: specialtyNext,
-        homepageSpecialties: prev.homepageSpecialties.filter((item) =>
-          specialtyNext.includes(item)
-        ),
-      };
-    });
-  }
-
-  function toggleHomepageSpecialty(specialty: string) {
-    setSectionDraft((prev) => {
-      if (!prev) return prev;
-      if (!prev.specialty.includes(specialty)) return prev;
-      const has = prev.homepageSpecialties.includes(specialty);
-      if (has) {
-        return {
-          ...prev,
-          homepageSpecialties: prev.homepageSpecialties.filter(
-            (item) => item !== specialty
-          ),
-        };
-      }
-      if (prev.homepageSpecialties.length >= 2) return prev;
-      return {
-        ...prev,
-        homepageSpecialties: [...prev.homepageSpecialties, specialty],
-      };
-    });
   }
 
   function updateCert(index: number, patch: Partial<Certification>) {
@@ -280,10 +370,11 @@ export function SpecialistEditProfilePageClient({
 
   async function saveSection() {
     const draft = sectionDraft;
-    if (!draft || !trainerId) return;
+    if (!draft || !trainerId || !savedForm || !editingSection) return;
     if (application?.profileStatus === "PENDING_APPROVAL") return;
     setSaving(true);
-    const result = await saveForm(draft);
+    const payload = overlayProfileSectionDraft(savedForm, draft, editingSection);
+    const result = await saveForm(payload);
     setSaving(false);
 
     if (result.ok) {
@@ -306,6 +397,11 @@ export function SpecialistEditProfilePageClient({
       onCancel: cancelEdit,
       onSave: saveSection,
       saving,
+      saveAttention:
+        editingSection === sectionId &&
+        editBaseline != null &&
+        sectionDraft != null &&
+        JSON.stringify(sectionDraft) !== editBaseline,
     };
   }
 
@@ -315,21 +411,40 @@ export function SpecialistEditProfilePageClient({
       return createPortal(
         <div className="specialist-full-editor" role="presentation">
           <div className="specialist-full-editor__panel">
-            <p className="specialist-full-editor__loading">
-              Loading profile editor…
-            </p>
+            <div className="specialist-full-editor__loading">
+              <PageWaitState
+                label="Loading profile editor"
+                compact
+                className="page-wait-state--embedded"
+              />
+            </div>
           </div>
         </div>,
         document.body
       );
     }
-    return (
-      <div className="dashboard-page dashboard-page--loading">
-        <div className="dashboard-page__content">
-          <p className="dashboard-page__subtitle">Loading profile editor…</p>
-        </div>
-      </div>
-    );
+    return <DashboardLoadingState message="Loading profile editor" />;
+  }
+
+  if (dashboardMode === "onboarding") {
+    if (isModal) {
+      if (!modalMounted || typeof document === "undefined") return null;
+      return createPortal(
+        <div className="specialist-full-editor" role="presentation">
+          <div className="specialist-full-editor__panel">
+            <div className="specialist-full-editor__loading">
+              <PageWaitState
+                label="Opening your application"
+                compact
+                className="page-wait-state--embedded"
+              />
+            </div>
+          </div>
+        </div>,
+        document.body
+      );
+    }
+    return <DashboardLoadingState message="Opening your application" />;
   }
 
   if (!savedForm || !form) {
@@ -401,6 +516,7 @@ export function SpecialistEditProfilePageClient({
 
   const editorBody = (
     <div
+      ref={setSettingsFocusRoot}
       className={cn(
         "dashboard-edit dashboard-edit--profile dashboard-edit--sections",
         isModal && "dashboard-edit--full-editor-modal"
@@ -444,19 +560,14 @@ export function SpecialistEditProfilePageClient({
               el?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
           >
-            Edit pictures/slideshow
+            Pics/Vids/Slideshow
           </button>
         </div>
 
         <div className="specialist-edit-profile__title-bubble">
-          {profilePlanLabel ? (
+          {isMonetizationEnabled() && profilePlanLabel ? (
             <div className="ig-profile-edit__badge-wrap">
-              <span
-                className={cn(
-                  "dashboard-role-badge",
-                  (onProTrial || isPremium) && "dashboard-role-badge--pro-trial"
-                )}
-              >
+              <span className={membershipRoleBadgeClassName(planBadgeTone)}>
                 {profilePlanLabel}
               </span>
             </div>
@@ -564,23 +675,14 @@ export function SpecialistEditProfilePageClient({
                     required
                   />
                 </ProfileEditInputField>
-                <ProfileEditInputField label="Gender">
-                  <select
-                    className="login-field__input dashboard-edit-select profile-edit-input"
-                    value={form.gender}
-                    required
-                    onChange={(event) =>
-                      updateField("gender", parseGender(event.target.value))
-                    }
-                  >
-                    <option value="">Select</option>
-                    {GENDER_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </ProfileEditInputField>
+                <ProfileEditChipGroup
+                  label="Gender"
+                  options={GENDER_OPTIONS}
+                  selected={form.gender ? [form.gender] : []}
+                  onChange={(next) =>
+                    updateField("gender", parseGender(next[0] ?? ""))
+                  }
+                />
                 <ProfileEditInputField label="Phone">
                   <input
                     className="login-field__input profile-edit-input"
@@ -605,32 +707,22 @@ export function SpecialistEditProfilePageClient({
 
           <ProfileEditSection
             {...sectionProps("profile-style")}
-            title="Profile style"
-            description="Accent color, avatar frame, and name font"
+            title="Ambience glow"
+            description="Color that tints your public profile"
             incomplete={false}
             viewContent={
-              <>
-                <ProfileEditViewField
-                  label="Accent"
-                  value={profileStyleAccentLabel(savedForm.profileAccent)}
-                />
-                <ProfileEditViewField
-                  label="Avatar frame"
-                  value={profileStyleFrameLabel(savedForm.profileAvatarFrame)}
-                />
-                <ProfileEditViewField
-                  label="Name font"
-                  value={profileStyleFontLabel(savedForm.profileNameFont)}
-                />
-              </>
+              <ProfileEditViewField
+                label="Ambience glow"
+                value={profileStyleAccentLabel(savedForm.profileAccent)}
+              />
             }
             editContent={
               <div className="dashboard-edit-fields">
-                <ProfileEditInputField label="Accent color">
+                <ProfileEditInputField label="Ambience glow">
                   <div
                     className="profile-style-swatches"
                     role="radiogroup"
-                    aria-label="Accent color"
+                    aria-label="Ambience glow"
                   >
                     {PROFILE_ACCENT_OPTIONS.map((option) => (
                       <button
@@ -656,65 +748,6 @@ export function SpecialistEditProfilePageClient({
                           style={{ background: option.swatch }}
                           aria-hidden
                         />
-                      </button>
-                    ))}
-                  </div>
-                </ProfileEditInputField>
-                <ProfileEditInputField label="Avatar frame">
-                  <div
-                    className="profile-style-options"
-                    role="radiogroup"
-                    aria-label="Avatar frame"
-                  >
-                    {PROFILE_AVATAR_FRAME_OPTIONS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={form.profileAvatarFrame === option.id}
-                        className={cn(
-                          "smoac-control profile-style-option",
-                          form.profileAvatarFrame === option.id &&
-                            "profile-style-option--active"
-                        )}
-                        onClick={() =>
-                          updateField(
-                            "profileAvatarFrame",
-                            option.id as ProfileAvatarFrameId
-                          )
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </ProfileEditInputField>
-                <ProfileEditInputField label="Name font">
-                  <div
-                    className="profile-style-options"
-                    role="radiogroup"
-                    aria-label="Name font"
-                  >
-                    {PROFILE_NAME_FONT_OPTIONS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={form.profileNameFont === option.id}
-                        className={cn(
-                          "smoac-control profile-style-option",
-                          `profile-style-option--font-${option.id}`,
-                          form.profileNameFont === option.id &&
-                            "profile-style-option--active"
-                        )}
-                        onClick={() =>
-                          updateField(
-                            "profileNameFont",
-                            option.id as ProfileNameFontId
-                          )
-                        }
-                      >
-                        {option.label}
                       </button>
                     ))}
                   </div>
@@ -749,67 +782,80 @@ export function SpecialistEditProfilePageClient({
           />
 
           <ProfileEditSection
-            {...sectionProps("experience")}
-            title="Experience & training"
-            description="Credentials clients trust"
-            incomplete={
-              savedForm.pricePerSession <= 0 ||
-              !savedForm.bookingAvailability.trim() ||
-              !savedForm.experienceYears.trim()
-            }
+            {...sectionProps("ideal-clients")}
+            title={RIGHT_FIT_SECTION_TITLE}
+            description="Help clients see if you are a good match"
+            incomplete={!savedForm.servicesOffered.trim()}
             viewContent={
-              <>
-                <ProfileEditViewField
-                  label="Years of experience"
-                  value={savedForm.experienceYears}
-                  emptyLabel="Add experience"
-                />
-                <ProfileEditViewField
-                  label="Training style"
-                  value={savedForm.trainingStyle}
-                  emptyLabel="Add coaching philosophy"
-                  multiline
-                />
-                <ProfileEditViewField
-                  label="Services offered"
-                  value={savedForm.servicesOffered}
-                  emptyLabel="Add ideal clients or services"
-                  multiline
-                />
-              </>
+              <ProfileEditViewField
+                label={RIGHT_FIT_SECTION_TITLE}
+                value={savedForm.servicesOffered}
+                emptyLabel="Add who you work best with"
+                multiline
+              />
             }
             editContent={
-              <div className="dashboard-edit-fields">
-                <ProfileEditInputField label="Years of experience">
-                  <input
-                    className="login-field__input profile-edit-input"
-                    value={form.experienceYears}
-                    onChange={(event) =>
-                      updateField("experienceYears", event.target.value)
-                    }
-                  />
-                </ProfileEditInputField>
-                <ProfileEditInputField label="Training style">
-                  <textarea
-                    className="login-field__input dashboard-edit-textarea profile-edit-input"
-                    rows={4}
-                    value={form.trainingStyle}
-                    onChange={(event) =>
-                      updateField("trainingStyle", event.target.value)
-                    }
-                  />
-                </ProfileEditInputField>
-                <ProfileEditInputField label="Services offered">
-                  <textarea
-                    className="login-field__input dashboard-edit-textarea profile-edit-input"
-                    rows={4}
-                    value={form.servicesOffered}
-                    onChange={(event) =>
-                      updateField("servicesOffered", event.target.value)
-                    }
-                  />
-                </ProfileEditInputField>
-              </div>
+              <SpecialistRightFitFields
+                value={form.servicesOffered}
+                onChange={(next) => updateField("servicesOffered", next)}
+              />
+            }
+          />
+
+          <ProfileEditSection
+            {...sectionProps("philosophy")}
+            title="Coaching style"
+            description="How you work with clients"
+            incomplete={
+              parseCoachingStyleSelection(savedForm.trainingStyle).length === 0
+            }
+            viewContent={
+              <ProfileEditViewField
+                label="Coaching style"
+                value={formatCoachingStyleSelection(
+                  parseCoachingStyleSelection(savedForm.trainingStyle)
+                )}
+                emptyLabel="Add coaching style"
+              />
+            }
+            editContent={
+              <ProfileEditChipGroup
+                label="Coaching style"
+                options={COACHING_STYLE_OPTIONS}
+                selected={parseCoachingStyleSelection(form.trainingStyle)}
+                onChange={(next) =>
+                  updateField(
+                    "trainingStyle",
+                    formatCoachingStyleSelection(next)
+                  )
+                }
+                multiple
+                hint="Select every style that fits how you coach."
+              />
+            }
+          />
+
+          <ProfileEditSection
+            {...sectionProps("faqs")}
+            title="FAQs"
+            description="Clients only see the questions you answer."
+            incomplete={countAnsweredSpecialistFaqs(savedForm.faqAnswers) === 0}
+            viewContent={
+              <ProfileEditViewField
+                label="FAQs"
+                value={
+                  countAnsweredSpecialistFaqs(savedForm.faqAnswers) === 0
+                    ? ""
+                    : `${countAnsweredSpecialistFaqs(savedForm.faqAnswers)} of ${SPECIALIST_FAQ_QUESTIONS.length} answered`
+                }
+                emptyLabel="Add answers"
+              />
+            }
+            editContent={
+              <SpecialistFaqFields
+                value={form.faqAnswers}
+                onChange={(next) => updateField("faqAnswers", next)}
+              />
             }
           />
 
@@ -817,32 +863,25 @@ export function SpecialistEditProfilePageClient({
             {...sectionProps("professional-role")}
             title="Professional role"
             description="Your main profession category"
-            incomplete={
-              !savedForm.profession.trim() ||
-              !savedForm.trainingStyle.trim() ||
-              !savedForm.servicesOffered.trim()
-            }
+            incomplete={!canonicalizeProfessionLabel(savedForm.profession)}
             viewContent={
               <ProfileEditViewField
-                label="Profession"
-                value={savedForm.profession}
-                emptyLabel="Add profession"
+                label="Category"
+                value={
+                  canonicalizeProfessionLabel(savedForm.profession) ??
+                  savedForm.profession
+                }
+                emptyLabel="Add category"
               />
             }
             editContent={
-              <ProfileEditInputField label="Profession">
-                <select
-                  className="login-field__input dashboard-edit-select profile-edit-input"
-                  value={form.profession}
-                  onChange={(event) => updateField("profession", event.target.value)}
-                >
-                  {MAIN_PROFESSION_CATEGORIES.map((profession) => (
-                    <option key={profession} value={profession}>
-                      {profession}
-                    </option>
-                  ))}
-                </select>
-              </ProfileEditInputField>
+              <ProfileEditChipGroup
+                label="Category"
+                options={MAIN_PROFESSION_CATEGORIES}
+                selected={selectedProfession ? [selectedProfession] : []}
+                onChange={(next) => updateField("profession", next[0] ?? "")}
+                hint="Choose one of the eleven marketplace categories."
+              />
             }
           />
 
@@ -852,128 +891,52 @@ export function SpecialistEditProfilePageClient({
             description="Tags on cards and filters"
             incomplete={savedForm.specialty.length === 0}
             viewContent={
-              <>
-                {savedForm.specialty.length > 0 ? (
-                  <div className="dashboard-edit-chip-grid profile-edit-chip-grid--view">
-                    {savedForm.specialty.map((specialty) => (
+              savedForm.specialty.length > 0 ? (
+                <div className="dashboard-edit-chip-grid profile-edit-chip-grid--view">
+                  {savedForm.specialty.map((specialty) => {
+                    const onCard = sanitizeHomepageSpecialties(
+                      savedForm.specialty,
+                      savedForm.homepageSpecialties
+                    ).includes(specialty);
+                    return (
                       <span
                         key={specialty}
-                        className="dashboard-edit-chip dashboard-edit-chip--active"
+                        className={
+                          onCard
+                            ? "dashboard-edit-chip dashboard-edit-chip--active dashboard-edit-chip--card-featured"
+                            : "dashboard-edit-chip dashboard-edit-chip--active"
+                        }
                       >
                         {specialty}
                       </span>
-                    ))}
-                  </div>
-                ) : (
-                  <ProfileEditViewField
-                    label="Specialties"
-                    value=""
-                    emptyLabel="Add specialties"
-                  />
-                )}
-                <div className="profile-edit-homepage-specialties">
-                  <p className="profile-edit-field__label">
-                    Homepage Featured Specialties
-                  </p>
-                  <p className="profile-edit-homepage-specialties__help">
-                    These two specialties will appear on your homepage card.
-                    Your full list of specialties will still be displayed on
-                    your detailed profile.
-                  </p>
-                  {savedForm.homepageSpecialties.length > 0 ? (
-                    <div className="dashboard-edit-chip-grid profile-edit-chip-grid--view">
-                      {savedForm.homepageSpecialties.map((specialty) => (
-                        <span
-                          key={specialty}
-                          className="dashboard-edit-chip dashboard-edit-chip--active"
-                        >
-                          {specialty}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="profile-edit-field__value profile-edit-field__value--empty">
-                      Using first two specialties by default
-                    </p>
-                  )}
-                </div>
-              </>
-            }
-            editContent={
-              <>
-                <div className="dashboard-edit-chip-grid">
-                  {marketplaceSpecialtyOptions.map((specialty) => {
-                    const active = form.specialty.includes(specialty);
-                    return (
-                      <button
-                        key={specialty}
-                        type="button"
-                        className={
-                          active
-                            ? "dashboard-edit-chip dashboard-edit-chip--active"
-                            : "dashboard-edit-chip"
-                        }
-                        onClick={() => toggleSpecialty(specialty)}
-                        aria-pressed={active}
-                      >
-                        {specialty}
-                      </button>
                     );
                   })}
                 </div>
-                <div className="profile-edit-homepage-specialties">
-                  <p className="profile-edit-field__label">
-                    Homepage Featured Specialties
-                  </p>
-                  <p className="profile-edit-homepage-specialties__help">
-                    These two specialties will appear on your homepage card.
-                    Your full list of specialties will still be displayed on
-                    your detailed profile.
-                  </p>
-                  {form.specialty.length > 0 ? (
-                    <div className="dashboard-edit-chip-grid">
-                      {form.specialty.map((specialty) => {
-                        const featured =
-                          form.homepageSpecialties.includes(specialty);
-                        const atLimit =
-                          form.homepageSpecialties.length >= 2 && !featured;
-                        return (
-                          <button
-                            key={`home-${specialty}`}
-                            type="button"
-                            className={
-                              featured
-                                ? "dashboard-edit-chip dashboard-edit-chip--active"
-                                : "dashboard-edit-chip"
-                            }
-                            onClick={() => toggleHomepageSpecialty(specialty)}
-                            aria-pressed={featured}
-                            disabled={atLimit}
-                            title={
-                              atLimit
-                                ? "Remove one featured specialty to choose another"
-                                : undefined
-                            }
-                          >
-                            {specialty}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="profile-edit-field__value profile-edit-field__value--empty">
-                      Select specialties above first
-                    </p>
-                  )}
-                </div>
-              </>
+              ) : (
+                <ProfileEditViewField
+                  label="Specialties"
+                  value=""
+                  emptyLabel="Add specialties"
+                />
+              )
+            }
+            editContent={
+              <MarketplaceSpecialtyPicker
+                selected={form.specialty}
+                homepageSpecialties={form.homepageSpecialties}
+                onChange={({ specialty, homepageSpecialties }) =>
+                  setSectionDraft((prev) =>
+                    prev ? { ...prev, specialty, homepageSpecialties } : prev
+                  )
+                }
+              />
             }
           />
 
           <ProfileEditSection
             {...sectionProps("service-area")}
             title="Service area"
-            description="Where you train and neighborhoods you serve"
+            description="Where you work and neighborhoods you serve"
             incomplete={
               !savedForm.city.trim() &&
               !savedForm.zipCode.trim() &&
@@ -1000,6 +963,21 @@ export function SpecialistEditProfilePageClient({
                   value={savedForm.zipCode}
                   emptyLabel="Add ZIP code"
                 />
+                {hasWorkSpotContent(secondaryWorkSpotFromForm(savedForm)) ? (
+                  <ProfileEditViewField
+                    label="Secondary facility (profile only)"
+                    value={
+                      formatWorkSpotPlaceLine(
+                        secondaryWorkSpotFromForm(savedForm)
+                      ) ||
+                      (savedForm.locationPrecision2 === "address" &&
+                      savedForm.workAddress2.trim()
+                        ? savedForm.workAddress2
+                        : "")
+                    }
+                    emptyLabel="Add"
+                  />
+                ) : null}
                 <ProfileEditViewField
                   label="Session format"
                   value={
@@ -1021,13 +999,10 @@ export function SpecialistEditProfilePageClient({
                   emptyLabel="Add neighborhoods"
                 />
                 <ProfileEditViewField
-                  label="Price per session"
+                  label={FREE_FIRST_SESSION_LABEL}
                   value={
-                    savedForm.pricePerSession > 0
-                      ? `$${savedForm.pricePerSession}`
-                      : ""
+                    trainerOffersFreeFirstSession(savedForm) ? "On" : "Off"
                   }
-                  emptyLabel="Add pricing"
                 />
                 <ProfileEditViewField
                   label="Availability"
@@ -1037,91 +1012,73 @@ export function SpecialistEditProfilePageClient({
               </>
             }
             editContent={
-              <div className="dashboard-edit-fields">
-                {form.serviceType === "in-person" ||
-                form.serviceType === "both" ? (
-                  <SpecialistPreciseLocationField
-                    workAddress={form.workAddress}
-                    locationPrecision={form.locationPrecision}
-                    onDraftChange={(workAddress) =>
-                      setSectionDraft((prev) =>
-                        prev ? { ...prev, workAddress } : prev
-                      )
-                    }
-                    onResolved={(value) =>
-                      setSectionDraft((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              workAddress: value.workAddress,
-                              locationPrecision: "address",
-                              latitude: value.latitude,
-                              longitude: value.longitude,
-                              ...(value.zipCode
-                                ? { zipCode: value.zipCode }
-                                : {}),
-                              ...(value.city ? { city: value.city } : {}),
-                            }
-                          : prev
-                      )
-                    }
-                    onCleared={() => {
-                      void (async () => {
-                        const zip = normalizeZipCode(form.zipCode);
-                        const result = isValidZipCode(zip)
-                          ? await lookupZipPlace(zip)
-                          : null;
-                        setSectionDraft((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                workAddress: "",
-                                locationPrecision: "zip",
-                                latitude: result?.latitude ?? null,
-                                longitude: result?.longitude ?? null,
-                                ...(result?.city
-                                  ? { city: result.city }
-                                  : {}),
-                              }
-                            : prev
-                        );
-                      })();
-                    }}
-                  />
-                ) : (
-                  <p className="wizard-field-hint">
-                    Virtual coaches use specialty matching — no street address
-                    needed. Existing profiles keep ZIP-based distance until
-                    updated.
-                  </p>
-                )}
-                <ProfileEditInputField label="City">
-                  <input
-                    className="login-field__input profile-edit-input"
-                    value={form.city}
-                    onChange={(event) => updateField("city", event.target.value)}
-                  />
-                </ProfileEditInputField>
-                <ProfileEditInputField label="Primary neighborhood">
-                  <input
-                    className="login-field__input profile-edit-input"
-                    value={form.neighborhood}
-                    onChange={(event) =>
-                      updateField("neighborhood", event.target.value)
-                    }
-                  />
-                </ProfileEditInputField>
-                <ProfileEditInputField label="ZIP code">
-                  <input
-                    className="login-field__input profile-edit-input"
-                    value={form.zipCode}
-                    onChange={(event) =>
-                      updateField("zipCode", event.target.value)
-                    }
-                    inputMode="numeric"
-                    autoComplete="postal-code"
-                  />
-                </ProfileEditInputField>
+              <div className="dashboard-edit-fields specialist-dash-profile__fields--service-area">
+                {(() => {
+                  const showAddress =
+                    form.serviceType === "in-person" ||
+                    form.serviceType === "both";
+                  const secondary = secondaryWorkSpotFromForm(form);
+                  const showSecond =
+                    secondLocationOpen || hasWorkSpotContent(secondary);
+                  return (
+                    <>
+                      <SpecialistWorkSpotFields
+                        value={primaryWorkSpotFromForm(form)}
+                        onChange={(spot) =>
+                          setSectionDraft((prev) =>
+                            prev ? applyPrimaryWorkSpot(prev, spot) : prev
+                          )
+                        }
+                        showAddress={showAddress}
+                        heading="Primary facility"
+                        headingHint={
+                          showSecond
+                            ? "Maps and search use this pin only"
+                            : undefined
+                        }
+                        addressLabel="Exact primary facility address"
+                        virtualHint="Virtual coaches use specialty matching — no street address needed. Existing profiles keep ZIP-based distance until updated."
+                      />
+                      {showSecond ? (
+                        <SpecialistWorkSpotFields
+                          className="specialist-work-spot--secondary"
+                          value={secondary}
+                          onChange={(spot) =>
+                            setSectionDraft((prev) =>
+                              prev ? applySecondaryWorkSpot(prev, spot) : prev
+                            )
+                          }
+                          showAddress={showAddress}
+                          heading="Secondary facility"
+                          headingHint="Shows on your profile — not a second map pin"
+                          addressLabel="Exact secondary facility address"
+                          addressHint="Clients see this on your profile. Explore still uses your primary facility."
+                          virtualHint="Virtual coaches don’t need a secondary facility address."
+                          onRemove={() => {
+                            setSecondLocationOpen(false);
+                            setSectionDraft((prev) =>
+                              prev ? clearSecondaryWorkSpot(prev) : prev
+                            );
+                          }}
+                        />
+                      ) : showAddress ? (
+                        <div className="specialist-service-area-add-wrap">
+                          <button
+                            type="button"
+                            className="smoac-control specialist-service-area-add"
+                            onClick={() => setSecondLocationOpen(true)}
+                          >
+                            + Add a secondary facility
+                          </button>
+                          <p className="specialist-service-area-add__hint">
+                            Profile only — maps and search stay on your primary
+                            facility.
+                          </p>
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
                 <ProfileEditInputField label="Session format">
                   <select
                     className="login-field__input profile-edit-input"
@@ -1137,6 +1094,8 @@ export function SpecialistEditProfilePageClient({
                                 serviceType: next,
                                 workAddress: "",
                                 locationPrecision: "zip",
+                                workAddress2: "",
+                                locationPrecision2: "zip",
                               }
                             : prev
                         );
@@ -1189,18 +1148,63 @@ export function SpecialistEditProfilePageClient({
                     }
                   />
                 </ProfileEditInputField>
-                <ProfileEditInputField label="Price per session (USD)">
-                  <input
-                    className="login-field__input profile-edit-input"
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={form.pricePerSession}
-                    onChange={(event) =>
-                      updateField("pricePerSession", Number(event.target.value) || 0)
+                {isPremium ? (
+                  <ProfileEditInputField
+                    label={FREE_FIRST_SESSION_LABEL}
+                    hint={
+                      isMonetizationEnabled()
+                        ? "Appear in the marketplace Try a Trainer for Free slider. Pro and PRO+ only."
+                        : "Appear in the marketplace Try a Trainer for Free slider."
                     }
-                  />
-                </ProfileEditInputField>
+                  >
+                    <div
+                      className="dashboard-edit-chip-grid"
+                      role="group"
+                      aria-label={FREE_FIRST_SESSION_LABEL}
+                    >
+                      <button
+                        type="button"
+                        className={
+                          trainerOffersFreeFirstSession(form)
+                            ? "dashboard-edit-chip dashboard-edit-chip--active"
+                            : "dashboard-edit-chip"
+                        }
+                        aria-pressed={trainerOffersFreeFirstSession(form)}
+                        onClick={() =>
+                          updateField("offersFreeFirstSession", true)
+                        }
+                      >
+                        On
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          !trainerOffersFreeFirstSession(form)
+                            ? "dashboard-edit-chip dashboard-edit-chip--active"
+                            : "dashboard-edit-chip"
+                        }
+                        aria-pressed={!trainerOffersFreeFirstSession(form)}
+                        onClick={() =>
+                          updateField("offersFreeFirstSession", false)
+                        }
+                      >
+                        Off
+                      </button>
+                    </div>
+                  </ProfileEditInputField>
+                ) : (
+                  <p className="wizard-field-hint">
+                    {FREE_FIRST_SESSION_LABEL} is a Pro perk.{" "}
+                    <button
+                      type="button"
+                      className="smoac-control"
+                      onClick={() => setUpgradeOpen(true)}
+                    >
+                      Upgrade to Pro
+                    </button>{" "}
+                    to appear on the marketplace slider.
+                  </p>
+                )}
                 <ProfileEditInputField label="Availability & session types">
                   <input
                     className="login-field__input profile-edit-input"
@@ -1211,6 +1215,85 @@ export function SpecialistEditProfilePageClient({
                   />
                 </ProfileEditInputField>
               </div>
+            }
+          />
+
+          <ProfileEditSection
+            {...sectionProps("session-experience")}
+            title="Training options"
+            description="How you run sessions — same choices as onboarding"
+            incomplete={savedForm.trainingOptions.length === 0}
+            viewContent={
+              <ProfileEditViewField
+                label="Training options"
+                value={formatTrainingOptionsLabel(savedForm.trainingOptions)}
+                emptyLabel="Add training options"
+              />
+            }
+            editContent={
+              <SpecialistTrainingOptionsFields
+                value={form.trainingOptions}
+                onChange={(trainingOptions) =>
+                  updateField("trainingOptions", trainingOptions)
+                }
+              />
+            }
+          />
+
+          <ProfileEditSection
+            {...sectionProps("pricing")}
+            title="Pricing"
+            description="Marketplace card range, plus Pricing & Packages on your Details tab"
+            incomplete={
+              !hasSessionPrice(
+                resolveTrainerSessionPriceRange({
+                  pricePerSession: savedForm.pricePerSession,
+                  pricePerSessionMin: savedForm.pricePerSessionMin,
+                  pricePerSessionMax: savedForm.pricePerSessionMax,
+                })
+              )
+            }
+            viewContent={
+              <>
+                <ProfileEditViewField
+                  label="General pricing"
+                  value={formatSessionPriceRange(
+                    resolveTrainerSessionPriceRange({
+                      pricePerSession: savedForm.pricePerSession,
+                      pricePerSessionMin: savedForm.pricePerSessionMin,
+                      pricePerSessionMax: savedForm.pricePerSessionMax,
+                    })
+                  )}
+                  emptyLabel="Add card price"
+                />
+                <ProfileEditViewField
+                  label="Pricing & Packages"
+                  value={formatOfferingsPreview(savedForm.pricingOfferings)}
+                  emptyLabel={INQUIRE_FOR_PRICING_DETAILS}
+                />
+              </>
+            }
+            editContent={
+              <SpecialistPricingFields
+                priceMin={form.pricePerSessionMin}
+                priceMax={form.pricePerSessionMax}
+                onRangeChange={(min, max) => {
+                  setSectionDraft((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          pricePerSessionMin: min,
+                          pricePerSessionMax: max,
+                          pricePerSession: max,
+                        }
+                      : prev
+                  );
+                }}
+                offerings={form.pricingOfferings ?? []}
+                onOfferingsChange={(pricingOfferings) =>
+                  updateField("pricingOfferings", pricingOfferings)
+                }
+              />
             }
           />
 
@@ -1277,7 +1360,7 @@ export function SpecialistEditProfilePageClient({
           <ProfileEditSection
             {...sectionProps("photos-links")}
             title="Photos & links"
-            description="Profile photo, header slideshow, pins, and social"
+            description="Profile photo, header slideshow, and social"
             incomplete={!savedForm.profilePhotoUrl.trim()}
             viewContent={
               <>
@@ -1287,24 +1370,39 @@ export function SpecialistEditProfilePageClient({
                   emptyLabel="Add profile photo"
                 />
                 <ProfileEditViewField
-                  label="Header photos"
+                  label="Pics / vids"
                   value={
-                    savedForm.photoNotes.trim()
-                      ? `${savedForm.photoNotes
+                    savedForm.photoNotes.trim() || savedForm.videoNotes.trim()
+                      ? `Pics - ${
+                          savedForm.photoNotes.split("\n").filter(Boolean).length
+                        }/${specialistMediaLimitsForPlan(isPremium, isProPlus).images} Vids ${
+                          savedForm.videoNotes.split("\n").filter(Boolean).length
+                        }/${SPECIALIST_MEDIA_LIMITS.proPlus.videos}`
+                      : ""
+                  }
+                  emptyLabel="Add pics and vids"
+                />
+                <ProfileEditViewField
+                  label="Intro video"
+                  value={
+                    savedForm.introVideoUrl.trim()
+                      ? isPremium
+                        ? "Added"
+                        : "Saved · not live"
+                      : ""
+                  }
+                  emptyLabel="Add intro video"
+                />
+                <ProfileEditViewField
+                  label="Client Results"
+                  value={
+                    savedForm.transformationNotes.trim()
+                      ? `${savedForm.transformationNotes
                           .split("\n")
                           .filter(Boolean).length} photo(s)`
                       : ""
                   }
-                  emptyLabel="Add header photos"
-                />
-                <ProfileEditViewField
-                  label="Pinned"
-                  value={
-                    savedForm.pinnedPhotos.length
-                      ? `${savedForm.pinnedPhotos.length} pinned`
-                      : ""
-                  }
-                  emptyLabel={isPremium ? "Pin from header photos" : "Pro"}
+                  emptyLabel="Add under Specialties"
                 />
                 <ProfileEditViewField label="Instagram" value={savedForm.instagram} />
                 <ProfileEditViewField label="TikTok" value={savedForm.tiktok} />
@@ -1313,20 +1411,49 @@ export function SpecialistEditProfilePageClient({
             }
             editContent={
               <>
+                <ProfileMediaUploadField
+                  label="Profile photo"
+                  value={form.profilePhotoUrl}
+                  specialistId={trainerId}
+                  onChange={(value) => updateField("profilePhotoUrl", value)}
+                />
                 <SpecialistProfileMediaEditor
-                  profilePhotoUrl={form.profilePhotoUrl}
                   coverImageUrl={form.coverImageUrl}
                   photoNotes={form.photoNotes}
                   slideshowFramesJson={form.slideshowFramesJson}
+                  headerMediaOrder={form.headerMediaOrder}
                   videoNotes={form.videoNotes}
-                  pinnedPhotos={form.pinnedPhotos}
+                  videoPostersJson={form.videoPostersJson}
                   isPremium={isPremium}
+                  isProPlus={isProPlus}
                   specialistId={trainerId}
+                  onUpgrade={() => setUpgradeOpen(true)}
                   onChange={(next) => {
                     setSectionDraft((prev) =>
                       prev ? { ...prev, ...next } : prev
                     );
                   }}
+                />
+                <SpecialistIntroVideoEditor
+                  introVideoUrl={form.introVideoUrl}
+                  introVideoPosterJson={form.introVideoPosterJson}
+                  isPremium={isPremium}
+                  specialistId={trainerId}
+                  onUpgrade={() => setUpgradeOpen(true)}
+                  onChange={(next) => {
+                    setSectionDraft((prev) =>
+                      prev ? { ...prev, ...next } : prev
+                    );
+                  }}
+                />
+                <SpecialistTransformationsEditor
+                  transformationNotes={form.transformationNotes}
+                  isProPlus={isProPlus}
+                  specialistId={trainerId}
+                  onUpgrade={() => setUpgradeOpen(true)}
+                  onChange={(transformationNotes) =>
+                    updateField("transformationNotes", transformationNotes)
+                  }
                 />
                 <div className="dashboard-edit-fields">
                   <ProfileEditInputField label="Instagram">
@@ -1414,12 +1541,17 @@ export function SpecialistEditProfilePageClient({
           </header>
           <div className="specialist-full-editor__body">{editorBody}</div>
         </div>
+        <SmoacProUpgradeModal
+          open={upgradeOpen}
+          onClose={() => setUpgradeOpen(false)}
+        />
       </div>,
       document.body
     );
   }
 
   return (
+    <>
     <DashboardPageShell
       variant="specialist"
       hideHeader
@@ -1435,13 +1567,28 @@ export function SpecialistEditProfilePageClient({
             <span>Dashboard</span>
           </Link>
           <div className="specialist-edit-profile__utility-end">
-            <SpecialistDashboardAccountMenu onSignOut={handleSignOut} />
+            <SpecialistDashboardAccountMenu
+              onSignOut={() => setSignOutConfirmOpen(true)}
+            />
           </div>
         </div>
       }
     >
       {editorBody}
     </DashboardPageShell>
+    <SmoacProUpgradeModal
+      open={upgradeOpen}
+      onClose={() => setUpgradeOpen(false)}
+    />
+    <DashboardSignOutConfirmModal
+      open={signOutConfirmOpen}
+      onClose={() => setSignOutConfirmOpen(false)}
+      onConfirm={() => {
+        setSignOutConfirmOpen(false);
+        handleSignOut();
+      }}
+    />
+    </>
   );
 }
 

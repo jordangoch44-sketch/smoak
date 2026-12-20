@@ -23,22 +23,30 @@ Logical grouping for navigation (files stay at current paths until a dedicated m
 - `specialist-dashboard-mode.ts` — pending / free / pro dashboard modes
 - `specialist-dashboard-analytics.ts`, `specialist-dashboard-stats.ts`, `specialist-dashboard-subscription.ts`
 - `specialist-premium.ts`
+- `specialist-public-listing.ts` — hide stored Pro extras on Marketplace until the specialist restores a paid plan; owner Live tab can still preview a locked intro video
+- `specialist-intro-video.ts` — Pro / PRO+ “Hi, I'm X” intro clip helpers (form ↔ Trainer)
+- `specialist-profile-welcome.ts` — every specialist login → incomplete tasks + membership/trial/boost prompt
+- `inquiry/specialist-welcome-inquiry.ts` — one-time SMOAC Team welcome thread in Inquiries (new specialists)
 
 ## Specialist profile edit
 
 - `specialist-profile-store.ts` — override persistence + listeners (`smoac_specialist_profile_overrides`)
 - `specialist-profile-overrides.ts` — form ↔ overrides, apply to Trainer
+- `specialist-pricing.ts` — in-depth profile offerings (type, price, included, commitment); Marketplace card range is `session-price.ts`
+- `specialist-right-fit.ts` — “Are we the right fit?” copy + starter prompts
 
 ## Public marketplace / catalog
 
 - `marketplace-public-catalog.ts` — approved-only public list; pending hidden via `smoac_hidden_specialists`
 - `explore.ts`, `explore-url.ts`, `explore-active-filters.ts`, `explore-location-filters.ts`
+- `apple-maps.ts` — MapKit JS loader (Explore + profile radius preview)
 - `recent-searches-store.ts`, `recent-searches-storage.ts` — Explore query history (writes on search; read UI TBD)
 - `search-query-parser.ts`, `trainers.ts` (filter helpers)
 - `trainer-reviews.ts` — seed/demo hero ★ + card counts (catalog; not live SMOAC)
 - `footer-nav.ts` — `FOOTER_NAV_GROUPS` for `Footer.tsx`
 - `legal-content.ts` — copy for `LegalDocumentPage` routes
 - `navigation.ts` — `SITE_ROUTES` canonical paths
+- `ranking-metro.ts`, `ranking-hero.ts`, `smoac-rankings.ts` — city rankings board + navy/skyline hero
 
 ## SMOAC client reviews (live Supabase)
 
@@ -49,7 +57,11 @@ Do **not** merge with `trainer-reviews.ts` (demo/Google) or `specialist-reputati
 
 ## Image upload / crop
 
-- `media/crop-image.ts` — crop + `readFileAsDataUrl` (persistable data URLs)
+- `media/crop-image.ts` — bake/crop canvas helpers (`prepareImageDataUrlForUpload`, `getCroppedImageDataUrl`, `readFileAsDataUrl`)
+- `media/specialist-media-upload.ts` — HEIC reject + photo POST + signed video upload
+- `media/video-file.ts` — phone video type + 45s duration check
+- `media/slideshow-frame.ts` — header slideshow frame map (legacy area framing + baked crops)
+- `applications/application-media-upload.ts` — onboarding data-URL → storage before application upsert
 
 ## Auth (Phase 2)
 
@@ -80,6 +92,7 @@ See `docs/PHASE2_AUTH_ARCHITECTURE.md`.
 - live overview via `/api/admin/platform-pulse` (`site_visits` + Stripe)
 - specialist roster $ from Stripe-synced `specialist_billing`, not profile flags
 - `internal-auth*.ts`, `internal-routes.ts`
+- `admin-email-catalog.ts`, `admin-email-store.ts`, `admin-email-db.ts`, `admin-email-send.ts`, `admin-email-audience.ts`, `admin-email-analytics.ts` — admin Email tab (live Resend + cron)
 
 ## Cross-cutting
 

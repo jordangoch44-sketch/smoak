@@ -3,19 +3,27 @@
 import type { Trainer } from "@/types";
 import { TrainerCardDetails } from "@/components/trainers/TrainerCardDetails";
 import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
+import { cn } from "@/lib/utils";
 
 interface TrainerCardGridProps {
   trainer: Trainer;
   priority?: boolean;
+  sponsored?: boolean;
 }
 
 /** Vertical premium card — visible from md (768px) and above only. */
 export function TrainerCardGrid({
   trainer,
   priority = false,
+  sponsored = false,
 }: TrainerCardGridProps) {
   return (
-    <article className="trainer-card-grid hidden md:flex">
+    <article
+      className={cn(
+        "trainer-card-grid hidden md:flex",
+        sponsored && "smoac-sponsored-ring"
+      )}
+    >
       <div className="trainer-card-grid__media">
         <TrainerThumbnail
           src={trainer.image}

@@ -25,6 +25,7 @@
   align-items: flex-start;
   min-height: calc(100dvh - 3.5rem - env(safe-area-inset-top, 0px));
   height: auto;
+  overflow-anchor: none;
 }
 
 /* Specialist / Health & Wellness Professional — neon blue glow */
@@ -50,6 +51,12 @@ body:has(.login-page--wizard) main {
     padding-top: 2.5rem;
     padding-bottom: max(3rem, calc(env(safe-area-inset-bottom, 0px) + 5rem));
   }
+}
+
+html.native-app .login-page--wizard {
+  box-sizing: border-box;
+  min-height: calc(100svh - var(--mobile-bottom-nav-offset, 0px));
+  padding-top: calc(var(--site-header-total-height, 0px) + 1rem);
 }
 
 /* ── Layered SMOAC Color atmosphere ── */
@@ -454,6 +461,7 @@ body:has(.login-page--wizard) main {
   display: flex;
   flex-direction: column;
   gap: var(--wizard-space-lg);
+  overflow-anchor: none;
   animation: wizard-step-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -689,6 +697,7 @@ body:has(.login-page--wizard) main {
   border-radius: 1.125rem;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   text-align: left;
@@ -708,17 +717,16 @@ body:has(.login-page--wizard) main {
   .login-page--wizard .login-card .wizard-option-card:hover {
     border-color: rgba(255, 255, 255, 0.16);
     background: rgba(255, 255, 255, 0.045);
-    box-shadow: 0 0 24px rgba(var(--accent-glow-rgb), 0.1);
     transform: translateY(-1px);
   }
 }
 
 .login-page--wizard .login-card .wizard-option-card--active {
-  border-color: rgba(var(--accent-glow-rgb), 0.42);
-  background: rgba(var(--accent-glow-rgb), 0.09);
+  border-color: rgba(var(--accent-glow-rgb), 0.5);
+  background: rgba(var(--accent-glow-rgb), 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 28px rgba(var(--accent-glow-rgb), 0.14);
+    inset 0 0 22px rgba(var(--accent-glow-rgb), 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .wizard-option-card__indicator {
@@ -808,44 +816,68 @@ body:has(.login-page--wizard) main {
 }
 
 .wizard-pill--active {
-  border-color: rgba(var(--accent-glow-rgb), 0.4);
-  background: rgba(var(--accent-glow-rgb), 0.12);
-  color: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 0 18px rgba(var(--accent-glow-rgb), 0.12);
+  border-color: rgba(var(--accent-glow-rgb), 0.78);
+  background: rgba(var(--accent-glow-rgb), 0.2);
+  color: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-glow-rgb), 0.28),
+    0 0 18px rgba(var(--accent-glow-rgb), 0.42),
+    0 0 36px rgba(var(--accent-glow-rgb), 0.22);
+}
+
+.specialty-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.specialty-picker .wizard-field-hint,
+.specialty-picker .dashboard-edit-hint {
+  margin: 0;
+}
+
+.specialty-picker__grid {
+  align-items: flex-start;
+  row-gap: 0.7rem;
+}
+
+.specialty-picker-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+  max-width: 100%;
+}
+
+.specialty-picker-option .wizard-pill,
+.specialty-picker-option .dashboard-edit-chip {
+  width: max-content;
+  max-width: 100%;
+}
+
+.specialty-picker-option__hint {
+  max-width: 8.75rem;
+  font-size: 0.625rem;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.specialty-picker-option__hint--pinned {
+  color: rgba(var(--nebula-green-neon-rgb), 0.88);
+}
+
+.wizard-pill--card-featured {
+  border-color: rgba(var(--nebula-green-neon-rgb), 0.7);
+  background: rgba(var(--nebula-green-neon-rgb), 0.16);
+  color: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 0 18px rgba(var(--nebula-green-neon-rgb), 0.22);
 }
 
 .login-page--wizard .login-fields {
   gap: var(--wizard-space-md);
-}
-
-.wizard-review {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1.125rem 1.25rem;
-  border-radius: 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.wizard-review__row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1.25rem;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-
-.wizard-review__label {
-  flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.38);
-}
-
-.wizard-review__value {
-  min-width: 0;
-  text-align: right;
-  color: rgba(255, 255, 255, 0.88);
 }
 
 /* ── Navigation & CTA ── */
@@ -1000,25 +1032,7 @@ body:has(.login-page--wizard) main {
   }
 }
 
-/* ── Specialist onboarding — page scroll, no nested panes ── */
-.login-page--specialist-onboarding .login-card__form {
-  max-height: none;
-  overflow: visible;
-  padding-right: 0;
-}
-
-.login-page--specialist-onboarding {
-  padding-bottom: max(6.5rem, calc(env(safe-area-inset-bottom, 0px) + 7.5rem));
-}
-
-.wizard-progress__label {
-  margin: 0;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.34);
-}
+/* ── Shared wizard pieces used by client + specialist ── */
 
 .wizard-scroll-options {
   display: flex;
@@ -1340,18 +1354,22 @@ body:has(.login-page--wizard) main {
   gap: 0.5rem;
 }
 
-.login-page--specialist-onboarding .wizard-step {
-  gap: 1.625rem;
+.specialist-service-area-fields__section--error .login-field__label {
+  color: #f87171;
 }
 
-.login-page--specialist-onboarding .wizard-step-heading {
-  gap: 0.5rem;
-  padding-bottom: 0.125rem;
-}
-
-.login-page--specialist-onboarding .wizard-question__subtitle {
-  max-width: 18rem;
-  line-height: 1.45;
+.wizard-pill-grid--error .wizard-pill:not(.wizard-pill--active) {
+  border-color: rgba(210, 110, 120, 0.55);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(48, 14, 22, 0.42) 0%,
+      rgba(24, 8, 12, 0.38) 100%
+    ),
+    rgba(0, 0, 0, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(210, 90, 105, 0.18),
+    0 0 18px rgba(180, 70, 95, 0.14);
 }
 
 .login-page--specialist-onboarding .specialist-service-area-fields .wizard-field-hint {
@@ -1677,11 +1695,11 @@ body:has(.login-page--wizard) main {
   width: 100%;
 }
 
-/* ── Specialist email OTP — smoke glass modal ── */
+/* ── Specialist email code — solid dark sheet ── */
 .wizard-incomplete-modal--email-otp .wizard-incomplete-modal__backdrop {
-  background: rgba(2, 2, 4, 0.94);
-  backdrop-filter: blur(18px) saturate(1.2);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .wizard-email-otp-panel {
@@ -1689,61 +1707,16 @@ body:has(.login-page--wizard) main {
   z-index: 1;
   width: min(92vw, 22rem);
   margin: auto;
-  padding: 1.5rem 1.25rem 1.25rem;
+  padding: 1.5rem 1.15rem 1.15rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.9rem;
   text-align: center;
-  border-radius: 1.25rem;
-  border: 1px solid transparent;
-  background:
-    linear-gradient(
-      165deg,
-      rgba(36, 32, 52, 0.99) 0%,
-      rgba(16, 14, 26, 1) 48%,
-      rgba(10, 9, 16, 1) 100%
-    )
-    padding-box,
-    var(--smoac-color) border-box;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 24px 64px rgba(0, 0, 0, 0.65),
-    var(--smoac-color-glow);
+  border-radius: 14px;
+  border: 0;
+  background: #1c1c1e;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
   overflow: hidden;
-}
-
-.wizard-email-otp-panel__glow {
-  position: absolute;
-  inset: -40% -20%;
-  pointer-events: none;
-  background:
-    radial-gradient(
-      ellipse 70% 55% at 50% 0%,
-      rgba(var(--smoac-color-violet-rgb), 0.28) 0%,
-      transparent 68%
-    ),
-    radial-gradient(
-      ellipse 50% 42% at 12% 100%,
-      rgba(var(--smoac-color-warm-rgb), 0.16) 0%,
-      transparent 70%
-    ),
-    radial-gradient(
-      ellipse 45% 40% at 100% 100%,
-      rgba(var(--smoac-color-cool-rgb), 0.16) 0%,
-      transparent 70%
-    );
-}
-
-.wizard-email-otp-panel__sheen {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    165deg,
-    rgba(255, 255, 255, 0.07) 0%,
-    rgba(255, 255, 255, 0.02) 34%,
-    transparent 58%
-  );
 }
 
 .wizard-email-otp-panel__header {
@@ -1753,22 +1726,22 @@ body:has(.login-page--wizard) main {
 
 .wizard-email-otp-panel__title {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 1.0625rem;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: #fff;
 }
 
 .wizard-email-otp-panel__lead {
-  margin: 0.4rem 0 0;
+  margin: 0.35rem 0 0;
   font-size: 0.9375rem;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.4;
+  color: rgba(235, 235, 245, 0.6);
 }
 
 .wizard-email-otp-panel__lead strong {
   color: #fff;
-  font-weight: 500;
+  font-weight: 600;
   word-break: break-word;
 }
 
@@ -1776,30 +1749,28 @@ body:has(.login-page--wizard) main {
   position: relative;
   z-index: 1;
   width: 100%;
-  padding: 0.875rem 1rem;
-  font-size: 1.375rem;
+  min-height: 3.25rem;
+  padding: 0.75rem 1rem;
+  font-size: 1.5rem;
   font-weight: 600;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.32em;
   text-align: center;
   color: #fff;
-  border-radius: 0.875rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.38);
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+  border-radius: 12px;
+  border: 0;
+  background: #2c2c2e;
+  box-shadow: none;
 }
 
 .wizard-email-otp-panel__input::placeholder {
-  color: rgba(255, 255, 255, 0.28);
-  letter-spacing: 0.18em;
+  color: rgba(235, 235, 245, 0.28);
+  letter-spacing: 0.32em;
   font-weight: 500;
 }
 
 .wizard-email-otp-panel__input:focus {
   outline: none;
-  border-color: rgba(var(--smoac-color-violet-rgb), 0.55);
-  box-shadow: var(--smoac-color-focus-ring);
+  box-shadow: inset 0 0 0 1.5px #0a84ff;
 }
 
 .wizard-email-otp-panel__input:disabled {
@@ -1809,28 +1780,50 @@ body:has(.login-page--wizard) main {
 .wizard-email-otp-panel__error {
   position: relative;
   z-index: 1;
-  margin: -0.25rem 0 0;
-  font-size: 0.875rem;
+  margin: -0.2rem 0 0;
+  font-size: 0.8125rem;
   line-height: 1.4;
-  color: #fca5a5;
+  color: #ff453a;
 }
 
-.wizard-email-otp-panel__verify {
+.wizard-email-otp-panel__verify.login-submit,
+.wizard-email-otp-panel__verify.login-submit:hover,
+.wizard-email-otp-panel__verify.login-submit:active,
+.wizard-email-otp-panel__verify.login-submit--pressed {
   position: relative;
   z-index: 1;
   width: 100%;
+  min-height: 3.125rem;
+  border: 0;
+  border-radius: 14px;
+  background: #0a84ff;
+  color: #fff;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: none;
+  opacity: 1;
+}
+
+.wizard-email-otp-panel__verify.login-submit:disabled {
+  background: #2c2c2e;
+  color: rgba(235, 235, 245, 0.35);
+  opacity: 1;
+  box-shadow: none;
+  transform: none;
+  cursor: default;
 }
 
 .wizard-email-otp-panel__links {
   position: relative;
   z-index: 1;
-  margin: 0;
-  font-size: 0.8125rem;
-  color: rgba(255, 255, 255, 0.45);
+  margin: 0.1rem 0 0;
+  font-size: 0.9375rem;
+  color: rgba(235, 235, 245, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   flex-wrap: wrap;
 }
 
@@ -1839,15 +1832,15 @@ body:has(.login-page--wizard) main {
   border: none;
   padding: 0;
   font: inherit;
-  font-size: 0.8125rem;
-  color: rgba(255, 255, 255, 0.62);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: #0a84ff;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .wizard-email-otp-panel__links button:hover:not(:disabled) {
-  color: #fff;
+  color: #409cff;
 }
 
 .wizard-email-otp-panel__links button:disabled {
@@ -1901,15 +1894,15 @@ body:has(.login-page--wizard) main {
   width: min(100%, 22rem);
   padding: 2rem 1.5rem;
   border-radius: 1.5rem;
-  border: 1px solid rgba(190, 255, 210, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.22);
   background: rgba(10, 12, 16, 0.92);
   box-shadow:
-    0 0 0 1px rgba(52, 255, 136, 0.06),
-    0 0 40px rgba(52, 255, 136, 0.12),
+    0 0 0 1px rgba(168, 85, 247, 0.08),
+    0 0 40px rgba(168, 85, 247, 0.12),
     0 24px 48px rgba(0, 0, 0, 0.45);
 }
 
-.wizard-submitting-overlay .smoac-saving-mark__label {
+.wizard-submitting-overlay .smoac-loader__label {
   max-width: 16rem;
   text-align: center;
   line-height: 1.45;

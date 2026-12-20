@@ -1,4 +1,5 @@
 import { sendSpecialistApplicationConfirmationEmail } from "@/lib/email/confirmation-email-service";
+import { requestOpsSignupAlert } from "@/lib/email/ops-signup-alert-client";
 import { clearPendingMarketplaceSignup } from "@/lib/auth/pending-marketplace-signup";
 import { getAuthSessionSnapshot } from "@/lib/auth-session-store";
 import {
@@ -81,7 +82,10 @@ export type SubmitSpecialistApplicationResult = {
 /** Persist specialist application for admin review (Supabase when configured). */
 export async function submitSpecialistApplication(
   state: SpecialistOnboardingState,
-  options?: { userId?: string | null }
+  options?: {
+    userId?: string | null;
+    onUploadProgress?: (percent: number) => void;
+  }
 ): Promise<SubmitSpecialistApplicationResult> {
   const trimmedEmail = state.email.trim();
   const userId = await resolveSubmitUserId(options?.userId);
@@ -92,6 +96,7 @@ export async function submitSpecialistApplication(
   const flight = submitSpecialistApplicationOnce(state, {
     userId,
     trimmedEmail,
+    onUploadProgress: options?.onUploadProgress,
   }).finally(() => {
     if (submitInFlightByKey.get(key) === flight) {
       submitInFlightByKey.delete(key);
@@ -103,7 +108,11 @@ export async function submitSpecialistApplication(
 
 async function submitSpecialistApplicationOnce(
   state: SpecialistOnboardingState,
-  resolved: { userId: string | null; trimmedEmail: string }
+  resolved: {
+    userId: string | null;
+    trimmedEmail: string;
+    onUploadProgress?: (percent: number) => void;
+  }
 ): Promise<SubmitSpecialistApplicationResult> {
   const { trimmedEmail, userId } = resolved;
 
@@ -166,7 +175,7 @@ async function submitSpecialistApplicationOnce(
     const isFull = await fetchFounding50Full();
     if (isFull) {
       throw new ApplicationSubmitError(
-        "Founding 50 is full. We'll notify you when more spots open."
+        "Founding 100 is full. We'll notify you when more spots open."
       );
     }
   }
@@ -190,7 +199,10 @@ async function submitSpecialistApplicationOnce(
     },
   };
 
-  const result = await saveSpecialistApplicationAsync(application);
+  const result = await saveSpecialistApplicationAsync(
+    application,
+    resolved.onUploadProgress
+  );
   if (!result.ok) {
     throw new ApplicationSubmitError(
       result.message ||
@@ -219,6 +231,15 @@ async function submitSpecialistApplicationOnce(
     console.warn(
       "[SMOAC EMAIL] Specialist confirmation email did not send successfully"
     );
+  }
+
+  const prior = existingByUser ?? existingByEmail;
+  const firstSubmit =
+    !prior ||
+    prior.profileStatus === "DRAFT" ||
+    prior.profileStatus === "REJECTED";
+  if (firstSubmit) {
+    requestOpsSignupAlert("specialist");
   }
 
   return {

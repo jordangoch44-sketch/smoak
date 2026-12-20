@@ -4,25 +4,48 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import "leaflet/dist/leaflet.css";
 import type { Trainer } from "@/types";
-import { LocationMarkIcon } from "@/components/ui/icons";
+import { FoldedMapIcon } from "@/components/ui/icons";
 import {
   useProfileSheetOpen,
   useSiteLocationGateOpen,
 } from "@/hooks/useProfileSheetOpen";
+import { useExploreMapLayoutEpoch } from "@/hooks/useExploreMapLayoutEpoch";
+import { useExploreMapSwipeRoster } from "@/hooks/useExploreMapSwipeRoster";
+import {
+  exploreMapCarouselSlides,
+  findExploreMapSlide,
+} from "@/lib/explore-map-visible";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
+import { defaultMarketplaceCenter } from "@/lib/marketplace-city-centers";
 import {
   exploreSearchAreasDiffer,
   searchAreaFromMapViewport,
   type ExploreSearchArea,
 } from "@/lib/explore-map-area";
-import { warmTrainerProfileNavigation } from "@/lib/warm-trainer-profile-navigation";
+import {
+  warmExploreMapCluster,
+} from "@/lib/warm-trainer-profile-navigation";
+import { bindExploreMapPopupProfileNav } from "@/lib/explore-map-profile-nav";
+import { syncExploreMapPinSelection } from "@/lib/explore-map-pin-frame";
 import { getExploreMapBasemap } from "@/lib/explore-map-tiles";
 import {
   clusterTrainersForMap,
+  clustersPinSignature,
+  exploreMapPinKey,
+  gymClusterAddressLabel,
+  bindExploreMapPinSelect,
   buildExploreMapPinHtml,
+  exploreMapPinPresentation,
   type ExploreMapCluster,
 } from "@/lib/explore-map-clusters";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { ExploreMapBottomCard } from "./ExploreMapBottomCard";
+import { ExploreMapSearchRing } from "./ExploreMapSearchRing";
+import { ExploreMapVeil } from "./ExploreMapVeil";
+import {
+  useExploreMapOnline,
+  whenMapPinsPainted,
+} from "./useExploreMapOnline";
 import { cn } from "@/lib/utils";
 
 export type ExploreMapArea = {
@@ -36,33 +59,45 @@ export interface ExploreMapProps {
   areaCenter?: ExploreMapArea | null;
   /**
    * Precise device GPS only. Never ZIP/city centroids, never Search-here center.
-   * Null → no purple “you are here” dot.
+   * Null → no “you are here” ME dot.
    */
   userLocationDot?: ExploreMapArea | null;
   /** Active area used for pins + list (default 12 mi around origin) */
   activeSearchArea?: ExploreSearchArea | null;
-  /** User moved the map — pending area ready for Search here */
+  /** User started panning/zooming — show searching state */
+  onMapSearchStart?: () => void;
+  /** Map area search is in flight — center smoke ring until pins settle */
+  searchLoading?: boolean;
+  /** User finished moving the map — pending viewport for auto-search */
   onPendingSearchAreaChange?: (area: ExploreSearchArea | null) => void;
   /** Recenter camera + reset results to default 12-mile frame */
   onRecenterSearch?: () => void;
-  /** Desktop / map chrome — confirm panned viewport */
-  showSearchHere?: boolean;
-  searchHereLoading?: boolean;
-  onSearchHere?: () => void;
+  /**
+   * New value on each search. Picks which specialist is the front pin
+   * when several share a location. Stays put until the next search.
+   */
+  pinFaceSeed?: number;
+  /**
+   * Catalog is still empty. Keep the map veiled so an empty frame does not
+   * flash before specialist pins exist.
+   */
+  specialistsPending?: boolean;
   /** Display-only: no drag / zoom (default true) */
   locked?: boolean;
   /** `split` = compact height; `panel` = full map view; `hero` = full-bleed under header; `column` = desktop split rail */
   variant?: "panel" | "split" | "hero" | "column";
   showNotes?: boolean;
+  /**
+   * When set, the camera frames the current result pins instead of the
+   * user’s area. Place searches leave this empty so the map stays on that area.
+   * The value is the search text — panning does not change it, so the camera
+   * does not jump back after a map move.
+   */
+  resultFrameKey?: string;
 }
 
-const FALLBACK_CENTER: ExploreMapArea = {
-  latitude: 32.7157,
-  longitude: -117.1611,
-};
+const FALLBACK_CENTER: ExploreMapArea = defaultMarketplaceCenter();
 
-/** @deprecated Prefer DEFAULT_EXPLORE_RADIUS_MILES — kept for existing imports */
-export const DEFAULT_EXPLORE_MAP_RADIUS_MILES = DEFAULT_EXPLORE_RADIUS_MILES;
 const METERS_PER_MILE = 1609.344;
 
 function frameRadiusMiles(
@@ -93,49 +128,25 @@ function clustersFrameKey(clusters: ExploreMapCluster[]): string {
   return `clusters:${clusters.length}:${first.latitude.toFixed(3)},${first.longitude.toFixed(3)}:${last.latitude.toFixed(3)},${last.longitude.toFixed(3)}`;
 }
 
-/**
- * Checks if the tapped pin is already clearly visible and unobstructed in the upper viewport.
- * The bottom ~35-40% of the screen is where the bottom card pops up.
- * Returns true if the map should pan (i.e. pin is in bottom zone or near/past edges).
- */
-function shouldPanToPinLeaflet(
-  map: import("leaflet").Map,
-  cluster: ExploreMapCluster,
-  containerEl: HTMLElement | null
+function safeInvalidateMapSize(
+  map: import("leaflet").Map | null | undefined,
+  lastSizeKey?: { current: string }
 ): boolean {
-  if (!containerEl) return true;
-  const size = map.getSize();
-  if (size.x <= 0 || size.y <= 0) return true;
-
-  const point = map.latLngToContainerPoint([
-    cluster.latitude,
-    cluster.longitude,
-  ]);
-  const relativeX = point.x / size.x;
-  const relativeY = point.y / size.y;
-
-  // Check if pin is clearly visible and unobstructed in the upper viewport (top 8% to 60%, 8% to 92% horizontally).
-  // The bottom ~35-40% of the screen is where the bottom card pops up and covers the pin.
-  const isClearAndUnobstructed =
-    relativeY >= 0.08 &&
-    relativeY <= 0.60 &&
-    relativeX >= 0.08 &&
-    relativeX <= 0.92;
-
-  // Only pan if NOT in the safe upper viewport (e.g. in bottom ~35-40% covered by bottom card, or near/off screen edges)
-  return !isClearAndUnobstructed;
-}
-
-function safeInvalidateMapSize(map: import("leaflet").Map | null | undefined): boolean {
   if (!map) return false;
   const container = map.getContainer?.();
   if (!container?.isConnected) return false;
   const { width, height } = container.getBoundingClientRect();
   if (width <= 0 || height <= 0) return false;
+  const key = `${Math.round(width)}x${Math.round(height)}`;
+  if (lastSizeKey) {
+    if (key === lastSizeKey.current) return false;
+    lastSizeKey.current = key;
+  }
   try {
     map.invalidateSize({ animate: false });
     return true;
   } catch {
+    if (lastSizeKey) lastSizeKey.current = "";
     return false;
   }
 }
@@ -173,15 +184,19 @@ export function ExploreMapLeaflet({
   userLocationDot = null,
   activeSearchArea = null,
   onPendingSearchAreaChange,
+  onMapSearchStart,
+  searchLoading = false,
   onRecenterSearch,
-  showSearchHere = false,
-  searchHereLoading = false,
-  onSearchHere,
+  pinFaceSeed = 0,
+  specialistsPending = false,
   locked = true,
   variant = "panel",
   showNotes = true,
+  resultFrameKey = "",
 }: ExploreMapProps) {
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const markersLayerRef = useRef<import("leaflet").LayerGroup | null>(null);
@@ -192,150 +207,197 @@ export function ExploreMapLeaflet({
   areaCenterRef.current = areaCenter;
   const activeSearchAreaRef = useRef(activeSearchArea);
   activeSearchAreaRef.current = activeSearchArea;
+  const resultFrameKeyRef = useRef(resultFrameKey);
+  resultFrameKeyRef.current = resultFrameKey;
   const onPendingRef = useRef(onPendingSearchAreaChange);
   onPendingRef.current = onPendingSearchAreaChange;
+  const onMapSearchStartRef = useRef(onMapSearchStart);
+  onMapSearchStartRef.current = onMapSearchStart;
   /** Ignore moveend until this timestamp (programmatic camera moves) */
   const suppressUntilRef = useRef(0);
   const [mapEpoch, setMapEpoch] = useState(0);
-  const [selectedCluster, setSelectedCluster] = useState<ExploreMapCluster | null>(null);
+  const [selectedTrainerId, setSelectedTrainerId] = useState<string | null>(null);
+  const [pinnedGymId, setPinnedGymId] = useState<string | null>(null);
+  const selectedTrainerIdRef = useRef<string | null>(null);
+  selectedTrainerIdRef.current = selectedTrainerId;
   const selectedClusterIdRef = useRef<string | null>(null);
+  const userMapGestureRef = useRef(false);
+  const rosterSettleTimerRef = useRef(0);
+  const rosterSettleUserRef = useRef(false);
+  const pinsSignatureRef = useRef("");
+  const pinMarkersRef = useRef<
+    Array<{ key: string; marker: import("leaflet").Marker }>
+  >([]);
+  const meMarkerKeyRef = useRef("");
   const profileSheetOpen = useProfileSheetOpen();
   const locationGateOpen = useSiteLocationGateOpen();
   const mapPaused = profileSheetOpen || locationGateOpen;
+  const layoutEpoch = useExploreMapLayoutEpoch();
+  const wasPausedRef = useRef(false);
+  const mapSizeKeyRef = useRef("");
+  const canvasHeightRef = useRef(0);
 
   const clearSelection = useCallback(() => {
     selectedClusterIdRef.current = null;
-    setSelectedCluster(null);
-    const container = containerRef.current;
-    if (container) {
-      container
-        .querySelectorAll(".explore-map-pin--selected")
-        .forEach((el) => el.classList.remove("explore-map-pin--selected"));
-    }
+    setSelectedTrainerId(null);
+    setPinnedGymId(null);
+    syncExploreMapPinSelection(containerRef.current, null);
   }, []);
 
   const selectCluster = useCallback(
-    (cluster: ExploreMapCluster) => {
-      suppressUntilRef.current = Date.now() + 1200;
-
-      const map = mapRef.current;
-      if (map) {
-        map.closePopup();
+    (cluster: ExploreMapCluster, trainerId?: string) => {
+      const nextTrainerId = trainerId ?? cluster.primaryTrainer.id;
+      const clusterChanged = selectedClusterIdRef.current !== cluster.id;
+      if (selectedTrainerIdRef.current !== nextTrainerId) {
+        selectedTrainerIdRef.current = nextTrainerId;
+        setSelectedTrainerId(nextTrainerId);
       }
-
-      const container = containerRef.current;
-      if (container) {
-        container
-          .querySelectorAll(".explore-map-pin--selected")
-          .forEach((el) => el.classList.remove("explore-map-pin--selected"));
-
-        const targetPin = container.querySelector(
-          `.explore-map-pin[data-cluster-id="${cluster.id}"]`
-        );
-        targetPin?.classList.add("explore-map-pin--selected");
-      }
-
       selectedClusterIdRef.current = cluster.id;
-      setSelectedCluster(cluster);
-
-      if (map) {
-        const needsPan = shouldPanToPinLeaflet(
-          map,
-          cluster,
-          containerRef.current
-        );
-
-        if (needsPan) {
-          const bounds = map.getBounds();
-          const latSpan = bounds.getNorth() - bounds.getSouth();
-          const offsetLat = (latSpan || 0.05) * 0.22;
-          map.panTo([cluster.latitude - offsetLat, cluster.longitude], {
-            animate: true,
-            duration: 0.35,
-          });
-        }
+      if (trainerId == null) {
+        setPinnedGymId(cluster.kind === "gym" ? cluster.id : null);
       }
+      if (clusterChanged) {
+        warmExploreMapCluster(cluster, routerRef.current);
+      }
+      mapRef.current?.closePopup();
+      syncExploreMapPinSelection(containerRef.current, cluster.id);
     },
     []
   );
 
   const clusters = useMemo(() => {
-    return clusterTrainersForMap(trainers);
-  }, [trainers]);
+    return clusterTrainersForMap(trainers, pinFaceSeed);
+  }, [trainers, pinFaceSeed]);
   const clustersRef = useRef(clusters);
   clustersRef.current = clusters;
+  const pinSignature = useMemo(() => {
+    const meKey = userLocationDot
+      ? `me:${userLocationDot.latitude.toFixed(4)},${userLocationDot.longitude.toFixed(4)}`
+      : "me:none";
+    return `${clustersPinSignature(clusters)}|${meKey}`;
+  }, [clusters, userLocationDot]);
+  const pinSignatureRef = useRef(pinSignature);
+  pinSignatureRef.current = pinSignature;
+  const frameToken = areaCenter
+    ? `${areaCenter.latitude.toFixed(4)},${areaCenter.longitude.toFixed(4)}`
+    : "open";
+  const {
+    showVeil,
+    revealed,
+    noteBasemapSettled,
+    markPinsPlaced,
+    reset,
+  } = useExploreMapOnline({
+    pinSignature,
+    frameToken,
+    hold: specialistsPending,
+  });
+  const revealedRef = useRef(revealed);
+  revealedRef.current = revealed;
+  const noteBasemapSettledRef = useRef(noteBasemapSettled);
+  noteBasemapSettledRef.current = noteBasemapSettled;
+  const resetRef = useRef(reset);
+  resetRef.current = reset;
+  const markPinsPlacedRef = useRef(markPinsPlaced);
+  markPinsPlacedRef.current = markPinsPlaced;
+
+  const readViewport = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return null;
+    const bounds = map.getBounds();
+    const center = map.getCenter();
+    return {
+      north: bounds.getNorth(),
+      south: bounds.getSouth(),
+      east: bounds.getEast(),
+      west: bounds.getWest(),
+      centerLatitude: center.lat,
+      centerLongitude: center.lng,
+    };
+  }, []);
+
+  const { slides: visibleSlides, noteUserMoveEnd, noteProgrammaticMoveEnd } =
+    useExploreMapSwipeRoster({
+      clusters,
+      readViewport,
+      suppressUntilRef,
+    });
+  const noteUserMoveEndRef = useRef(noteUserMoveEnd);
+  noteUserMoveEndRef.current = noteUserMoveEnd;
+  const noteProgrammaticMoveEndRef = useRef(noteProgrammaticMoveEnd);
+  noteProgrammaticMoveEndRef.current = noteProgrammaticMoveEnd;
+  const selectedSlide = useMemo(
+    () => findExploreMapSlide(clusters, selectedTrainerId),
+    [clusters, selectedTrainerId]
+  );
+  const pinnedGym = useMemo(
+    () =>
+      pinnedGymId
+        ? (clusters.find(
+            (cluster) => cluster.id === pinnedGymId && cluster.kind === "gym"
+          ) ?? null)
+        : null,
+    [clusters, pinnedGymId]
+  );
+  const cardSlides = useMemo(() => {
+    if (pinnedGymId && !pinnedGym) return [];
+    return exploreMapCarouselSlides(pinnedGym, visibleSlides);
+  }, [pinnedGym, pinnedGymId, visibleSlides]);
+
+  useEffect(() => {
+    const trainerId = selectedTrainerIdRef.current;
+    if (!trainerId && !selectedClusterIdRef.current) return;
+    const home = trainerId
+      ? clusters.find((cluster) =>
+          cluster.trainers.some((trainer) => trainer.id === trainerId)
+        )
+      : clusters.find((cluster) => cluster.id === selectedClusterIdRef.current);
+    if (!home) {
+      clearSelection();
+      return;
+    }
+    if (selectedClusterIdRef.current !== home.id) {
+      selectedClusterIdRef.current = home.id;
+      syncExploreMapPinSelection(containerRef.current, home.id);
+    }
+  }, [clusters, clearSelection]);
 
   const trainersRef = useRef(trainers);
   trainersRef.current = trainers;
 
   /*
-   * Map popups use raw HTML anchors. Intercept clicks so we soft-navigate like
-   * list cards (prime + App Router) instead of a full document load that remounts
-   * auth/saves and breaks hearts → Favorites.
+   * Map popups use raw HTML anchors. Intercept pointer-up / click so we
+   * soft-navigate like list cards instead of a full document load.
    */
   useEffect(() => {
     const root = containerRef.current;
     if (!root) return;
 
-    function onPopupLinkClick(event: MouseEvent) {
+    function onPinPress(event: PointerEvent) {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const link = target.closest("a.explore-map-popup__link, a.explore-map-cluster-card__link");
-      if (!(link instanceof HTMLAnchorElement)) return;
-
-      const trainerId =
-        link.getAttribute("data-trainer-id")?.trim() ||
-        link.pathname.split("/trainers/")[1]?.split(/[/?#]/)[0]?.trim() ||
-        "";
-      if (!trainerId) return;
-
-      event.preventDefault();
-      event.stopPropagation();
-
-      const decodedId = decodeURIComponent(trainerId);
-      const trainer = trainersRef.current.find((t) => t.id === decodedId);
-      const href = `/trainers/${encodeURIComponent(trainer?.id ?? decodedId)}`;
-
-      if (trainer) {
-        warmTrainerProfileNavigation(trainer, router);
-      }
-
-      mapRef.current?.closePopup();
-      router.push(href, { scroll: false });
-    }
-
-    function onContainerClick(event: MouseEvent) {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (
-        target.closest(
-          ".explore-hub-tray, .leaflet-popup, .smoac-control"
-        )
-      ) {
-        return;
-      }
-
       const pinEl = target.closest<HTMLElement>(".explore-map-pin");
-      if (pinEl) {
-        const clusterId = pinEl.getAttribute("data-cluster-id");
-        if (clusterId) {
-          const cluster = clustersRef.current.find((c) => c.id === clusterId);
-          if (cluster) {
-            event.preventDefault();
-            event.stopPropagation();
-            selectCluster(cluster);
-          }
-        }
-      }
+      if (!pinEl) return;
+      const clusterId = pinEl.getAttribute("data-cluster-id");
+      if (!clusterId) return;
+      const cluster = clustersRef.current.find((c) => c.id === clusterId);
+      if (cluster) warmExploreMapCluster(cluster, routerRef.current);
     }
 
-    root.addEventListener("click", onPopupLinkClick, true);
-    root.addEventListener("click", onContainerClick, true);
+    const unbindPopupNav = bindExploreMapPopupProfileNav(
+      root,
+      () => trainersRef.current,
+      router,
+      () => {
+        mapRef.current?.closePopup();
+      }
+    );
+    root.addEventListener("pointerdown", onPinPress, true);
     return () => {
-      root.removeEventListener("click", onPopupLinkClick, true);
-      root.removeEventListener("click", onContainerClick, true);
+      unbindPopupNav();
+      root.removeEventListener("pointerdown", onPinPress, true);
     };
-  }, [router, selectCluster]);
+  }, [router]);
 
   const areaKey = areaCenter
     ? `${areaCenter.latitude.toFixed(4)},${areaCenter.longitude.toFixed(4)}`
@@ -367,9 +429,21 @@ export function ExploreMapLeaflet({
 
   const applyLiveCamera = useCallback(
     (map: import("leaflet").Map, L: typeof import("leaflet")) => {
+      suppressUntilRef.current = Date.now() + 1000;
       const origin = areaCenterRef.current;
       const currentClusters = clustersRef.current;
-      if (origin) {
+      if (resultFrameKeyRef.current && currentClusters.length > 0) {
+        fitMappedClusters(map, L, currentClusters);
+        framedOriginRef.current = `results:${resultFrameKeyRef.current}`;
+      } else if (resultFrameKeyRef.current) {
+        if (origin) {
+          const radius =
+            activeSearchAreaRef.current?.radiusMiles ??
+            DEFAULT_EXPLORE_RADIUS_MILES;
+          frameRadiusMiles(map, L, origin, radius);
+        }
+        framedOriginRef.current = `results-wait:${resultFrameKeyRef.current}`;
+      } else if (origin) {
         const radius =
           activeSearchAreaRef.current?.radiusMiles ??
           DEFAULT_EXPLORE_RADIUS_MILES;
@@ -392,15 +466,14 @@ export function ExploreMapLeaflet({
     let cancelled = false;
     let map: import("leaflet").Map | null = null;
     const invalidateTimeouts: number[] = [];
+    resetRef.current();
 
     async function mountMap() {
-      if (mapPaused) return;
-
       const el = containerRef.current;
       if (!el) return;
 
       const L = (await import("leaflet")).default;
-      if (cancelled || mapPaused || !containerRef.current) return;
+      if (cancelled || !containerRef.current) return;
 
       if (mapRef.current) {
         mapRef.current.remove();
@@ -408,6 +481,9 @@ export function ExploreMapLeaflet({
       }
       markersLayerRef.current = null;
       areaDotRef.current = null;
+      pinMarkersRef.current = [];
+      pinsSignatureRef.current = "";
+      meMarkerKeyRef.current = "";
       framedOriginRef.current = "";
 
       const origin = areaCenterRef.current;
@@ -437,15 +513,23 @@ export function ExploreMapLeaflet({
       }
 
       const basemap = getExploreMapBasemap();
-      L.tileLayer(basemap.url, {
+      const tiles = L.tileLayer(basemap.url, {
         maxZoom: basemap.maxZoom,
         detectRetina: basemap.detectRetina ?? false,
         ...(basemap.subdomains ? { subdomains: basemap.subdomains } : {}),
         className: `explore-map-tiles ${basemap.tileModifierClass}`,
         attribution: basemap.attribution,
       }).addTo(map);
+      const noteTiles = () => {
+        if (!revealedRef.current) noteBasemapSettledRef.current();
+      };
+      tiles.on("load", noteTiles);
+      invalidateTimeouts.push(window.setTimeout(noteTiles, 1600));
 
       markersLayerRef.current = L.layerGroup().addTo(map);
+      pinMarkersRef.current = [];
+      pinsSignatureRef.current = "";
+      meMarkerKeyRef.current = "";
       mapRef.current = map;
 
       suppressUntilRef.current = Date.now() + 400;
@@ -454,11 +538,32 @@ export function ExploreMapLeaflet({
       setMapEpoch((value) => value + 1);
 
       const onMoveEnd = () => {
+        const userMoved = userMapGestureRef.current;
+        userMapGestureRef.current = false;
+        if (userMoved) rosterSettleUserRef.current = true;
+        window.clearTimeout(rosterSettleTimerRef.current);
+        rosterSettleTimerRef.current = window.setTimeout(() => {
+          const wasUser = rosterSettleUserRef.current;
+          rosterSettleUserRef.current = false;
+          if (wasUser) noteUserMoveEndRef.current();
+          else noteProgrammaticMoveEndRef.current();
+        }, 180);
         emitPendingFromMap(map!);
+        if (!revealedRef.current) noteBasemapSettledRef.current();
       };
       const onMoveStart = () => {
-        if (Date.now() < suppressUntilRef.current) return;
-        clearSelection();
+        if (Date.now() < suppressUntilRef.current && !userMapGestureRef.current) {
+          return;
+        }
+        onMapSearchStartRef.current?.();
+      };
+      const onDragStart = () => {
+        userMapGestureRef.current = true;
+      };
+      const onZoomStart = () => {
+        if (Date.now() >= suppressUntilRef.current) {
+          userMapGestureRef.current = true;
+        }
       };
       const onMapClick = () => {
         if (Date.now() < suppressUntilRef.current) return;
@@ -467,7 +572,8 @@ export function ExploreMapLeaflet({
 
       map.on("moveend", onMoveEnd);
       map.on("movestart", onMoveStart);
-      map.on("dragstart", onMoveStart);
+      map.on("dragstart", onDragStart);
+      map.on("zoomstart", onZoomStart);
       map.on("click", onMapClick);
 
       invalidateTimeouts.push(
@@ -498,7 +604,11 @@ export function ExploreMapLeaflet({
       framedOriginRef.current = "";
       markersLayerRef.current = null;
       areaDotRef.current = null;
+      pinMarkersRef.current = [];
+      pinsSignatureRef.current = "";
+      meMarkerKeyRef.current = "";
       leafletRef.current = null;
+      window.clearTimeout(rosterSettleTimerRef.current);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -506,28 +616,78 @@ export function ExploreMapLeaflet({
         map.remove();
       }
     };
-  }, [applyLiveCamera, emitPendingFromMap, locked, mapPaused, variant]);
+  }, [applyLiveCamera, emitPendingFromMap, locked, variant]);
 
   useEffect(() => {
-    if (mapPaused) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const enable = !locked && !mapPaused;
+    try {
+      map.dragging.disable();
+      map.touchZoom.disable();
+      map.doubleClickZoom.disable();
+      map.scrollWheelZoom.disable();
+      map.boxZoom.disable();
+      map.keyboard.disable();
+      document.body.classList.remove("leaflet-dragging", "leaflet-touch-zoom");
+      document.documentElement.classList.remove(
+        "leaflet-dragging",
+        "leaflet-touch-zoom"
+      );
+    } catch {
+      /* Leaflet internals */
+    }
+    if (enable) {
+      map.dragging.enable();
+      map.touchZoom.enable();
+      map.doubleClickZoom.enable();
+      map.scrollWheelZoom.enable();
+      map.boxZoom.enable();
+      map.keyboard.enable();
+    }
+    if (wasPausedRef.current && !mapPaused) {
+      safeInvalidateMapSize(map, mapSizeKeyRef);
+    }
+    wasPausedRef.current = mapPaused;
+  }, [locked, mapPaused, mapEpoch]);
+
+  useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const observer = new ResizeObserver(() => {
-      safeInvalidateMapSize(mapRef.current);
+      const map = mapRef.current;
+      const L = leafletRef.current;
+      const el = containerRef.current;
+      if (!map || !L || !el) return;
+      const height = el.getBoundingClientRect().height;
+      const previous = canvasHeightRef.current;
+      const jumped = previous > 0 && Math.abs(height - previous) > 24;
+      canvasHeightRef.current = height;
+      const resized = safeInvalidateMapSize(map, mapSizeKeyRef);
+      if (!resized && !jumped) return;
+      if (!jumped || !resultFrameKeyRef.current || clustersRef.current.length === 0) {
+        return;
+      }
+      framedOriginRef.current = "";
+      applyLiveCamera(map, L);
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [mapPaused, mapEpoch, variant]);
+  }, [mapEpoch, variant, layoutEpoch]);
 
   useEffect(() => {
     const map = mapRef.current;
     const L = leafletRef.current;
     if (!map || !L || mapPaused) return;
 
-    const key = areaCenter
-      ? areaKey
-      : clustersFrameKey(clusters);
+    const key = resultFrameKey
+      ? clusters.length > 0
+        ? `results:${resultFrameKey}`
+        : `results-wait:${resultFrameKey}`
+      : areaCenter
+        ? areaKey
+        : clustersFrameKey(clusters);
     if (framedOriginRef.current === key) return;
 
     suppressMoves(280);
@@ -536,6 +696,7 @@ export function ExploreMapLeaflet({
     areaCenter,
     areaKey,
     clusters,
+    resultFrameKey,
     activeSearchArea?.radiusMiles,
     mapPaused,
     mapEpoch,
@@ -547,52 +708,86 @@ export function ExploreMapLeaflet({
     const map = mapRef.current;
     const L = leafletRef.current;
     const layer = markersLayerRef.current;
-    if (!map || !L || !layer || mapPaused) return;
+    if (!map || !L || !layer) return;
 
-    layer.clearLayers();
-    if (areaDotRef.current) {
-      areaDotRef.current.remove();
-      areaDotRef.current = null;
-    }
-
-    if (userLocationDot) {
-      const meIcon = L.divIcon({
-        className: "explore-map-me",
-        html: '<span class="explore-map-me__dot" aria-hidden="true">ME</span>',
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
+    const meKey = userLocationDot
+      ? `me:${userLocationDot.latitude.toFixed(4)},${userLocationDot.longitude.toFixed(4)}`
+      : "me:none";
+    const revealSignature = pinSignatureRef.current;
+    const settleReveal = () => {
+      void whenMapPinsPainted(containerRef.current).then(() => {
+        if (pinSignatureRef.current !== revealSignature) return;
+        markPinsPlacedRef.current(revealSignature);
       });
-      areaDotRef.current = L.marker(
-        [userLocationDot.latitude, userLocationDot.longitude],
-        {
-          icon: meIcon,
-          interactive: false,
-          keyboard: false,
-          zIndexOffset: 600,
-        }
-      ).addTo(map);
+    };
+
+    if (meMarkerKeyRef.current !== meKey) {
+      meMarkerKeyRef.current = meKey;
+      if (areaDotRef.current) {
+        areaDotRef.current.remove();
+        areaDotRef.current = null;
+      }
+      if (userLocationDot) {
+        const meIcon = L.divIcon({
+          className: "explore-map-me",
+          html: '<span class="explore-map-me__dot" aria-hidden="true">ME</span>',
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        });
+        areaDotRef.current = L.marker(
+          [userLocationDot.latitude, userLocationDot.longitude],
+          {
+            icon: meIcon,
+            interactive: false,
+            keyboard: false,
+            zIndexOffset: 600,
+          }
+        ).addTo(map);
+      }
     }
 
+    const signature = clustersPinSignature(clusters);
+    if (pinsSignatureRef.current === signature) {
+      settleReveal();
+      return;
+    }
+    pinsSignatureRef.current = signature;
+
+    const desired = new Map<string, ExploreMapCluster>();
     for (const cluster of clusters) {
-      const isMulti = cluster.isMulti;
-      const pinHtml = buildExploreMapPinHtml(cluster, false);
-      const iconSize: [number, number] = isMulti ? [88, 56] : [68, 38];
-      const iconAnchor: [number, number] = isMulti ? [44, 56] : [34, 38];
+      desired.set(exploreMapPinKey(cluster), cluster);
+    }
+
+    const kept: Array<{ key: string; marker: import("leaflet").Marker }> = [];
+    for (const placed of pinMarkersRef.current) {
+      if (desired.has(placed.key)) {
+        desired.delete(placed.key);
+        kept.push(placed);
+      } else {
+        placed.marker.remove();
+      }
+    }
+
+    for (const [key, cluster] of desired) {
+      const presentation = exploreMapPinPresentation(cluster);
+      const pinHtml = buildExploreMapPinHtml(
+        cluster,
+        selectedClusterIdRef.current === cluster.id
+      );
+      const pinSize = presentation.size;
+      const iconSize: [number, number] = [pinSize.width, pinSize.height];
+      const iconAnchor: [number, number] = [pinSize.width / 2, pinSize.height];
 
       const pinIcon = L.divIcon({
-        className: `explore-map-marker-container ${isMulti ? "explore-map-marker--cluster" : "explore-map-marker--single"}`,
+        className: `explore-map-marker-container ${presentation.wide ? "explore-map-marker--cluster" : "explore-map-marker--single"}`,
         html: pinHtml,
         iconSize,
         iconAnchor,
       });
 
-      const title = isMulti
-        ? `${cluster.count} Specialists · ${cluster.locationLabel}`
-        : cluster.primaryTrainer.name;
-
       const marker = L.marker([cluster.latitude, cluster.longitude], {
         icon: pinIcon,
-        title,
+        title: presentation.title,
       });
 
       const handlePinSelect = (e?: unknown) => {
@@ -611,20 +806,35 @@ export function ExploreMapLeaflet({
         const el = marker.getElement();
         if (!el) return;
         L.DomEvent.disableClickPropagation(el);
-        el.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          handlePinSelect(e);
-        });
-        el.addEventListener("touchend", (e) => {
-          e.stopPropagation();
-          handlePinSelect(e);
-        });
+        bindExploreMapPinSelect(
+          el,
+          () => handlePinSelect(),
+          () => warmExploreMapCluster(cluster, routerRef.current)
+        );
       });
 
       layer.addLayer(marker);
+      kept.push({ key, marker });
     }
-  }, [clusters, userLocationDot, mapPaused, mapEpoch, selectCluster]);
+    pinMarkersRef.current = kept;
+    syncExploreMapPinSelection(
+      containerRef.current,
+      selectedClusterIdRef.current
+    );
+    settleReveal();
+  }, [clusters, userLocationDot, mapEpoch, selectCluster]);
+
+  useEffect(() => {
+    safeInvalidateMapSize(mapRef.current, mapSizeKeyRef);
+  }, [layoutEpoch]);
+
+  useEffect(() => {
+    if (revealed || !mapRef.current) return;
+    const cap = window.setTimeout(() => {
+      if (!revealedRef.current) noteBasemapSettledRef.current();
+    }, 1100);
+    return () => window.clearTimeout(cap);
+  }, [frameToken, revealed, mapEpoch, noteBasemapSettled]);
 
   const handleRecenter = useCallback(() => {
     if (mapPaused) return;
@@ -655,44 +865,42 @@ export function ExploreMapLeaflet({
 
   return (
     <div className={rootClass}>
-      <div className="explore-map__stage">
+      <div
+        className="explore-map__stage"
+        aria-busy={showVeil}
+      >
         <div
           ref={containerRef}
           className="explore-map__canvas"
           role="img"
           aria-label="Map of specialists in this search area"
         />
+        <ExploreMapVeil show={showVeil} />
         <ExploreMapBottomCard
-          cluster={selectedCluster}
+          visibleSlides={cardSlides}
+          selectedTrainerId={selectedTrainerId}
+          selectedSlide={selectedSlide}
+          gymAddress={gymClusterAddressLabel(pinnedGym)}
+          onSelectTrainer={(trainerId) => {
+            const cluster = clustersRef.current.find((item) =>
+              item.trainers.some((trainer) => trainer.id === trainerId)
+            );
+            if (cluster) selectCluster(cluster, trainerId);
+          }}
           onClose={clearSelection}
         />
-        {showChrome ? (
-          <>
-            <button
-              type="button"
-              className={cn(
-                "smoac-control explore-map__recenter",
-                variant === "hero" && "explore-map__recenter--hero"
-              )}
-              onClick={handleRecenter}
-              aria-label="Recenter map to your 12-mile search area"
-            >
-              <LocationMarkIcon className="explore-map__recenter-icon" />
-              <span className="explore-map__recenter-label">Recenter</span>
-            </button>
-            {showSearchHere ? (
-              <button
-                type="button"
-                className="smoac-control explore-split__search-here explore-map__search-here"
-                disabled={searchHereLoading || !onSearchHere}
-                onClick={onSearchHere}
-              >
-                <span className="explore-split__search-here__label">
-                  {searchHereLoading ? "Searching…" : "Search here"}
-                </span>
-              </button>
-            ) : null}
-          </>
+        {searchLoading && revealed ? <ExploreMapSearchRing /> : null}
+        {showChrome && revealed ? (
+          <FastActivateButton
+            className={cn(
+              "smoac-control explore-map__recenter",
+              variant === "hero" && "explore-map__recenter--hero"
+            )}
+            onActivate={handleRecenter}
+            aria-label="Recenter map to your 12-mile search area"
+          >
+            <FoldedMapIcon className="explore-map__recenter-icon" />
+          </FastActivateButton>
         ) : null}
       </div>
       {showNotes ? (

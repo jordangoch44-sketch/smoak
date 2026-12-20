@@ -1,11 +1,22 @@
 import type Stripe from "stripe";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import {
+  higherMembershipPlan,
+  isAdminOverrideActive,
+} from "@/lib/admin-plan-override";
+import { setSpecialistProfileMembership } from "@/lib/profiles/specialist-profiles-db";
+import { parseMembershipPlan } from "@/lib/specialist-premium";
+import {
   entitlementsFromProducts,
   isMembershipProduct,
   resolveProductKeyFromStripe,
   type SmoacStripeProductKey,
 } from "@/lib/stripe/products";
+import { syncBoostCouponsForMembership } from "@/lib/stripe/pro-plus-boost";
+import {
+  campaignFromBillingRow,
+  mergeCampaignPlacementFlags,
+} from "@/lib/stripe/activate-boost-campaign";
 
 const ACTIVE_STATUSES = new Set(["active", "trialing"]);
 
@@ -121,6 +132,35 @@ export async function syncSpecialistCustomerBilling(input: {
   ];
   const entitlements = entitlementsFromProducts(productKeys);
 
+  const { data: billingRow } = await supabase
+    .from("specialist_billing")
+    .select(
+      "boost_campaign_product, boost_campaign_ends_at, boost_campaign_payment_intent_id, admin_override_plan, admin_override_ends_at, admin_override_granted_at, admin_override_granted_by"
+    )
+    .eq("user_id", input.userId)
+    .maybeSingle();
+  const campaignFlags = mergeCampaignPlacementFlags({
+    featured: entitlements.featured,
+    sponsored: entitlements.sponsored,
+    categorySpotlight: entitlements.categorySpotlight,
+    topRanked: entitlements.topRanked,
+    campaign: campaignFromBillingRow(billingRow),
+  });
+
+  const productKeysBySubscription = new Map<
+    string,
+    readonly SmoacStripeProductKey[]
+  >();
+  for (const sub of refreshed) {
+    productKeysBySubscription.set(sub.id, productsFromSubscription(sub));
+  }
+  await syncBoostCouponsForMembership({
+    stripe,
+    subscriptions: refreshed,
+    productKeysBySubscription,
+    plan: entitlements.plan,
+  });
+
   const primarySub =
     refreshed.find((sub) =>
       productsFromSubscription(sub).some(isMembershipProduct)
@@ -132,6 +172,19 @@ export async function syncSpecialistCustomerBilling(input: {
       : null;
 
   const status = primarySub?.status ?? (refreshed.length ? "active" : "canceled");
+
+  const overridePlan = isAdminOverrideActive(
+    billingRow?.admin_override_plan,
+    billingRow?.admin_override_ends_at
+  )
+    ? parseMembershipPlan(billingRow?.admin_override_plan)
+    : null;
+  let effectivePlan = entitlements.plan;
+  if (overridePlan === "free") {
+    effectivePlan = "free";
+  } else if (overridePlan) {
+    effectivePlan = higherMembershipPlan(entitlements.plan, overridePlan);
+  }
 
   const { error: billingError } = await supabase.from("specialist_billing").upsert(
     {
@@ -145,6 +198,10 @@ export async function syncSpecialistCustomerBilling(input: {
       cancel_at_period_end: Boolean(primarySub?.cancel_at_period_end),
       plan: entitlements.plan,
       active_addons: entitlements.activeAddons,
+      admin_override_plan: billingRow?.admin_override_plan ?? null,
+      admin_override_ends_at: billingRow?.admin_override_ends_at ?? null,
+      admin_override_granted_at: billingRow?.admin_override_granted_at ?? null,
+      admin_override_granted_by: billingRow?.admin_override_granted_by ?? null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "user_id" }
@@ -154,8 +211,8 @@ export async function syncSpecialistCustomerBilling(input: {
     console.error("[stripe] billing upsert failed:", billingError.message);
   }
 
-  /* Preserve complimentary trial Pro if Stripe membership is free */
-  let isPremium = entitlements.isPremium;
+  /* Preserve complimentary trial / admin grant if Stripe membership is free */
+  let isPremium = effectivePlan !== "free";
   if (!isPremium) {
     const { data: role } = await supabase
       .from("user_roles")
@@ -170,6 +227,9 @@ export async function syncSpecialistCustomerBilling(input: {
     }
   }
 
+  const membershipPlan =
+    isPremium && effectivePlan === "free" ? "premium" : effectivePlan;
+
   const { error: roleError } = await supabase
     .from("user_roles")
     .update({ is_premium: isPremium })
@@ -179,27 +239,53 @@ export async function syncSpecialistCustomerBilling(input: {
     console.error("[stripe] user_roles is_premium sync failed:", roleError.message);
   }
 
-  const profilePatch = {
-    is_premium: isPremium,
-    featured: entitlements.featured,
-    sponsored: entitlements.sponsored,
-    top_ranked: entitlements.topRanked,
-    category_spotlight: entitlements.categorySpotlight,
-    updated_at: new Date().toISOString(),
-  };
+  let specialistProfileId = input.specialistProfileId ?? null;
+  if (!specialistProfileId) {
+    const { data: profileRow } = await supabase
+      .from("specialist_profiles")
+      .select("id")
+      .eq("user_id", input.userId)
+      .maybeSingle();
+    specialistProfileId =
+      typeof profileRow?.id === "string" ? profileRow.id : null;
+  }
 
-  if (input.specialistProfileId) {
+  if (specialistProfileId) {
+    const membership = await setSpecialistProfileMembership(
+      supabase,
+      specialistProfileId,
+      membershipPlan
+    );
+    if (!membership.ok) {
+      console.error(
+        "[stripe] profile membership sync failed:",
+        membership.message
+      );
+    }
     const { error } = await supabase
       .from("specialist_profiles")
-      .update(profilePatch)
-      .eq("id", input.specialistProfileId);
+      .update({
+        featured: campaignFlags.featured,
+        sponsored: campaignFlags.sponsored,
+        top_ranked: campaignFlags.topRanked,
+        category_spotlight: campaignFlags.categorySpotlight,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", specialistProfileId);
     if (error) {
-      console.error("[stripe] profile entitlement sync failed:", error.message);
+      console.error("[stripe] profile placement sync failed:", error.message);
     }
   } else {
     const { error } = await supabase
       .from("specialist_profiles")
-      .update(profilePatch)
+      .update({
+        is_premium: isPremium,
+        featured: campaignFlags.featured,
+        sponsored: campaignFlags.sponsored,
+        top_ranked: campaignFlags.topRanked,
+        category_spotlight: campaignFlags.categorySpotlight,
+        updated_at: new Date().toISOString(),
+      })
       .eq("user_id", input.userId);
     if (error) {
       console.error("[stripe] profile entitlement sync failed:", error.message);

@@ -4,18 +4,20 @@ import { useId, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { SaveTrainerButton } from "@/components/trainers/SaveTrainerButton";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { useToast } from "@/components/ui/toast";
+import { useFastActivate } from "@/hooks/useFastActivate";
 import { resolveInstagramProfileUrl } from "@/lib/instagram-profile-url";
 import { shareTrainerProfile } from "@/lib/profile-share";
+import { navigateToProfileSheetReturn } from "@/lib/profile-sheet-return";
 import { cn } from "@/lib/utils";
 import { useProfileSheetDismiss } from "./ProfileSheetDismissContext";
 import { useProfileSheetToolbarHost } from "./ProfileSheetToolbarHostContext";
 
-const EXPLORE_FALLBACK_PATH = "/explore";
-
 interface ProfileHeroToolbarProps {
   trainerId: string;
   trainerName: string;
+  slug?: string | null;
   instagram?: string | null;
 }
 
@@ -45,6 +47,7 @@ function ToolbarIcon({
 export function ProfileHeroToolbar({
   trainerId,
   trainerName,
+  slug,
   instagram,
 }: ProfileHeroToolbarProps) {
   const router = useRouter();
@@ -54,6 +57,10 @@ export function ProfileHeroToolbar({
   const { showToast } = useToast();
   const instagramHref = resolveInstagramProfileUrl(instagram);
   const instagramGradId = useId().replace(/:/g, "");
+  const instagramActivate = useFastActivate(() => {
+    if (!instagramHref) return;
+    window.open(instagramHref, "_blank", "noopener,noreferrer");
+  });
   const canPortal = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -65,16 +72,16 @@ export function ProfileHeroToolbar({
       sheetDismiss();
       return;
     }
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-      return;
-    }
-    router.push(EXPLORE_FALLBACK_PATH);
+    navigateToProfileSheetReturn(router);
   }
 
   async function handleShare() {
     try {
-      const result = await shareTrainerProfile({ trainerId, trainerName });
+      const result = await shareTrainerProfile({
+        trainerId,
+        trainerName,
+        slug,
+      });
       showToast({
         type: "success",
         message:
@@ -91,27 +98,24 @@ export function ProfileHeroToolbar({
     }
   }
 
-  if (!canPortal) return null;
-
   const toolbar = (
     <div
       className={cn(
         "profile-toolbar",
-        Boolean(sheetHostEl) && "profile-toolbar--in-sheet"
+        sheetHostEl ? "profile-toolbar--in-sheet" : "profile-toolbar--anchored"
       )}
       aria-hidden={false}
     >
-      <button
-        type="button"
+      <FastActivateButton
         className="profile-toolbar__close"
         aria-label="Close profile"
-        onClick={handleClose}
+        onActivate={handleClose}
       >
         <ToolbarIcon className="profile-toolbar__icon--close">
           <path d="M18 6 6 18" />
           <path d="m6 6 12 12" />
         </ToolbarIcon>
-      </button>
+      </FastActivateButton>
 
       <div className="profile-toolbar__actions">
         <div
@@ -123,18 +127,19 @@ export function ProfileHeroToolbar({
             <SaveTrainerButton trainerId={trainerId} overlay={false} />
           </div>
 
-          <button
-            type="button"
+          <FastActivateButton
             className="profile-toolbar__btn"
             aria-label="Share profile"
-            onClick={handleShare}
+            onActivate={() => {
+              void handleShare();
+            }}
           >
             <ToolbarIcon>
               <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
               <path d="M12 3v12" />
               <path d="m7 8 5-5 5 5" />
             </ToolbarIcon>
-          </button>
+          </FastActivateButton>
 
           {instagramHref ? (
             <a
@@ -143,6 +148,13 @@ export function ProfileHeroToolbar({
               aria-label={`${trainerName} on Instagram`}
               target="_blank"
               rel="noopener noreferrer"
+              onPointerDown={instagramActivate.onPointerDown}
+              onPointerCancel={instagramActivate.onPointerCancel}
+              onPointerUp={instagramActivate.onPointerUp}
+              onClick={(event) => {
+                event.preventDefault();
+                instagramActivate.onClick(event);
+              }}
             >
               <svg
                 className="profile-toolbar__icon profile-toolbar__icon--instagram"
@@ -176,12 +188,15 @@ export function ProfileHeroToolbar({
   );
 
   /* Sheet mode: portal into the animated sheet so X/actions exit with it.
-   * Fall back to document.body until the host node is mounted — never blank
-   * the chrome on slow mobile navigations. */
+   * Wait for the host — portaling to document.body puts a full-viewport
+   * overlay under/over the sheet and freezes taps on iOS. */
   if (toolbarHost) {
-    return createPortal(toolbar, sheetHostEl ?? document.body);
+    if (!canPortal || !sheetHostEl) return null;
+    return createPortal(toolbar, sheetHostEl);
   }
 
-  /* Desktop full-page profile: keep fixed viewport chrome. */
+  /* Full page: portal to body so page overflow clipping cannot carry the
+   * bar with the scroll. The host is zero-height; only the buttons paint. */
+  if (!canPortal) return toolbar;
   return createPortal(toolbar, document.body);
 }

@@ -36,8 +36,12 @@ export function getProfileGalleryMedia(
         url: item.src.trim(),
         thumbnail:
           item.type === "video"
-            ? (item.poster ?? item.src).trim()
+            ? (item.poster ?? "").trim() || undefined
             : item.src.trim(),
+        duration:
+          item.type === "video" && typeof item.duration === "number"
+            ? item.duration
+            : undefined,
         alt: item.alt,
       }));
   }
@@ -82,19 +86,15 @@ export function resolveGalleryIndexForUrl(
   return match >= 0 ? match : 0;
 }
 
-/** Remaining gallery images not shown in the Pro pinned row. */
-export function countExtraGalleryPhotos(
+export function resolveGalleryItemForUrl(
   media: ProfileGalleryMedia[],
-  pinnedPhotos: readonly string[]
-): number {
-  if (pinnedPhotos.length === 0) return 0;
-  const pinned = new Set(pinnedPhotos);
-  return media.filter((item) => {
-    if (item.type !== "image") return false;
-    const url = item.url.trim();
-    const thumb = item.thumbnail?.trim() ?? "";
-    return !pinned.has(url) && (!thumb || !pinned.has(thumb));
-  }).length;
+  url: string
+): ProfileGalleryMedia | undefined {
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  return media.find(
+    (item) => item.url === trimmed || item.thumbnail === trimmed
+  );
 }
 
 export function syncTrainerGalleryImages(trainer: Trainer): Trainer {

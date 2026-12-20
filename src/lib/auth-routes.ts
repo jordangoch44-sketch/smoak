@@ -2,9 +2,21 @@ import type { PublicAuthRole } from "@/types/auth-roles";
 import { isInternalPath } from "@/lib/internal-routes";
 
 export const CLIENT_DASHBOARD_PATH = "/client-dashboard";
+export const WORKOUTS_PATH = "/workouts";
 export const SPECIALIST_DASHBOARD_PATH = "/specialist-dashboard";
 export const SPECIALIST_DASHBOARD_OVERVIEW_HREF = `${SPECIALIST_DASHBOARD_PATH}?tab=overview`;
 export const SPECIALIST_DASHBOARD_PROFILE_TAB_HREF = `${SPECIALIST_DASHBOARD_PATH}?tab=profile`;
+export const SPECIALIST_DASHBOARD_WELCOME_HREF = `${SPECIALIST_DASHBOARD_PROFILE_TAB_HREF}&welcome=1`;
+export const SPECIALIST_DASHBOARD_EDIT_HREF = `${SPECIALIST_DASHBOARD_PATH}?tab=profile&view=edit`;
+export const SPECIALIST_DASHBOARD_INQUIRIES_HREF = `${SPECIALIST_DASHBOARD_PATH}?tab=profile&view=inquiries`;
+/** Old roster URL. The dashboard sends this to Inquiries. */
+export const SPECIALIST_DASHBOARD_CLIENTS_HREF = `${SPECIALIST_DASHBOARD_PATH}?tab=clients`;
+/** Kept so older finished-workout links still parse. They open Inquiries. */
+export const SPECIALIST_FINISHED_WORKOUT_PARAM = "finishedWorkout";
+
+export function specialistFinishedWorkoutHref(_workoutId: string): string {
+  return SPECIALIST_DASHBOARD_INQUIRIES_HREF;
+}
 export const LOGIN_PATH = "/login";
 
 export function getDashboardPathForRole(role: PublicAuthRole): string {

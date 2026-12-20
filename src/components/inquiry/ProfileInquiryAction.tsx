@@ -1,32 +1,36 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { InquiryActionId } from "@/lib/inquiry-options";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { SpecialistInquirySheet } from "./SpecialistInquirySheet";
 
 interface ProfileInquiryActionProps {
   specialistId: string;
   specialistName: string;
+  specialistImage?: string;
   specialistProfession?: string;
   /** Optional controlled open (e.g. from a secondary CTA) */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   buttonLabel?: string;
   className?: string;
-  initialAction?: InquiryActionId;
   showButton?: boolean;
+  offersFreeFirstSession?: boolean;
+  preselectTopicId?: string;
 }
 
 export function ProfileInquiryAction({
   specialistId,
   specialistName,
+  specialistImage = "",
   specialistProfession = "",
   open: controlledOpen,
   onOpenChange,
-  buttonLabel = "Contact Specialist",
+  buttonLabel = "Contact this trainer",
   className,
-  initialAction,
   showButton = true,
+  offersFreeFirstSession = false,
+  preselectTopicId,
 }: ProfileInquiryActionProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -41,28 +45,31 @@ export function ProfileInquiryAction({
     [controlledOpen, onOpenChange]
   );
 
-  const profilePath = `/trainers/${encodeURIComponent(specialistId)}`;
-  const onClose = useCallback(() => setOpen(false), [setOpen]);
+  const profilePath =
+    typeof window !== "undefined"
+      ? window.location.pathname
+      : `/trainers/${specialistId}`;
 
   return (
     <>
       {showButton ? (
-        <button
-          type="button"
+        <FastActivateButton
           className={className ?? "smoac-control profile-inquiry-cta"}
-          onClick={() => setOpen(true)}
+          onActivate={() => setOpen(true)}
         >
           {buttonLabel}
-        </button>
+        </FastActivateButton>
       ) : null}
       <SpecialistInquirySheet
         open={open}
-        onClose={onClose}
+        onClose={() => setOpen(false)}
         specialistId={specialistId}
         specialistName={specialistName}
+        specialistImage={specialistImage}
         specialistProfession={specialistProfession}
-        profilePath={profilePath}
-        initialAction={initialAction}
+        profilePath={profilePath || `/trainers/${specialistId}`}
+        offersFreeFirstSession={offersFreeFirstSession}
+        preselectTopicId={preselectTopicId}
       />
     </>
   );

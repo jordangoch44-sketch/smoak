@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-destination";
 import { persistSpecialistInquiry } from "@/lib/inquiry/inquiry-persist";
+import {
+  clientAddress,
+  takeFormRateLimit,
+} from "@/lib/security/form-rate-limit";
+import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
+import { sendNewInquiryPush } from "@/lib/push/inquiry-push";
 import {
   sanitizeInquiryMessage,
   validateInquiryDraft,
@@ -64,6 +71,24 @@ export async function POST(request: Request) {
     );
   }
 
+  const rate = takeFormRateLimit({
+    key: `inquiry:${user.id}:${clientAddress(request)}`,
+    limit: 8,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rate.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Too many messages. Try again later.",
+      } satisfies SubmitInquiryResult,
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      }
+    );
+  }
+
   let body: InquirySubmitBody;
   try {
     body = (await request.json()) as InquirySubmitBody;
@@ -122,8 +147,7 @@ export async function POST(request: Request) {
     typeof profile?.first_name === "string" ? profile.first_name.trim() : "";
   const bodyFirst =
     typeof body.clientFirstName === "string" ? body.clientFirstName.trim() : "";
-  const clientFirstName =
-    profileFirst || bodyFirst || user.email?.split("@")[0] || "Client";
+  const clientFirstName = profileFirst || bodyFirst || "Client";
 
   const profileEmail =
     typeof profile?.email === "string" ? profile.email.trim().toLowerCase() : "";
@@ -156,8 +180,19 @@ export async function POST(request: Request) {
   });
 
   if (!result.ok) {
-    return NextResponse.json(result, { status: 502 });
+    const status =
+      result.message === TRAINER_INQUIRY_UNAVAILABLE_MESSAGE ? 422 : 502;
+    return NextResponse.json(result, { status });
   }
+
+  await sendNewInquiryPush(supabase, {
+    specialistId,
+    senderName: clientFirstName,
+    message: displayInquiryMessageBody(message),
+    conversationId: result.conversationId,
+    title:
+      inquiryAction === "book_consultation" ? "Consultation request" : undefined,
+  });
 
   return NextResponse.json(result);
 }

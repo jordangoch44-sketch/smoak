@@ -9,6 +9,7 @@ import {
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
 import { getAuthSessionSnapshot } from "@/lib/auth-session-store";
+import { getInternalAuthSessionSnapshot } from "@/lib/internal-auth-session-store";
 import {
   DEV_SPECIALIST_APPLICATIONS_KEY,
   DEV_SPECIALIST_ONBOARDING_DRAFT_KEY,
@@ -22,6 +23,7 @@ import {
   type SpecialistApplication,
   type SpecialistOnboardingState,
 } from "@/types/specialist-application";
+import { parseTrainingOptions } from "@/types/specialist-training-options";
 
 function normalizeApplication(app: SpecialistApplication): SpecialistApplication {
   const shaped = normalizeSpecialistApplicationShape(app);
@@ -35,6 +37,17 @@ let cachedApplications: readonly SpecialistApplication[] = EMPTY_APPLICATIONS;
 let hydrated = false;
 let hydrating = false;
 let loadGeneration = 0;
+let hydratePromise: Promise<void> | null = null;
+/** Scope of the in-flight hydrate. A review-queue fetch must not join an own-row fetch. */
+let activeHydrateScope: "own" | "queue" | null = null;
+
+/**
+ * Control (admin) needs every specialist application.
+ * A specialist's own dashboard must stay limited to their user id.
+ */
+function viewerNeedsApplicationQueue(): boolean {
+  return getInternalAuthSessionSnapshot() != null;
+}
 
 function applicationsSignature(apps: readonly SpecialistApplication[]): string {
   if (apps.length === 0) return "";
@@ -119,23 +132,55 @@ function withSessionUserId(
   return { ...application, userId: session.userId };
 }
 
-async function hydrateFromSupabase(): Promise<void> {
+function markHydratedAndNotify(): void {
+  const wasHydrated = hydrated;
+  hydrated = true;
+  if (!wasHydrated) {
+    applicationListeners.forEach((listener) => listener());
+  }
+}
+
+async function hydrateFromSupabase(
+  scope: "own" | "queue" = "own",
+  force = false
+): Promise<void> {
   if (typeof window === "undefined") return;
+  const resolved: "own" | "queue" =
+    scope === "queue" || viewerNeedsApplicationQueue() ? "queue" : "own";
+  if (
+    !force &&
+    hydratePromise &&
+    (resolved === "own" || activeHydrateScope === "queue")
+  ) {
+    return hydratePromise;
+  }
+  activeHydrateScope = resolved;
+  const run = runApplicationsHydrate(resolved).finally(() => {
+    if (hydratePromise === run) {
+      hydratePromise = null;
+      activeHydrateScope = null;
+    }
+  });
+  hydratePromise = run;
+  return run;
+}
+
+async function runApplicationsHydrate(
+  scope: "own" | "queue" = "own"
+): Promise<void> {
   if (!isMarketplaceSupabaseActive()) {
     applyCache(readLocalApplications());
-    hydrated = true;
+    markHydratedAndNotify();
     return;
   }
-  if (hydrating) return;
 
   const generation = ++loadGeneration;
   hydrating = true;
   const HYDRATE_MS = 12_000;
   const timeoutId = window.setTimeout(() => {
     if (generation !== loadGeneration || hydrated) return;
-    hydrated = true;
     hydrating = false;
-    applicationListeners.forEach((listener) => listener());
+    markHydratedAndNotify();
   }, HYDRATE_MS);
 
   const supabase = getMarketplaceAuthClient();
@@ -143,11 +188,31 @@ async function hydrateFromSupabase(): Promise<void> {
     if (!supabase) {
       /* Live mode: empty until remote — never promote stale localStorage */
       applyCache([]);
-      hydrated = true;
+      markHydratedAndNotify();
       return;
     }
 
-    const result = await fetchSpecialistApplications(supabase);
+    const sessionUserId = getAuthSessionSnapshot()?.userId?.trim();
+    let userId = sessionUserId;
+    if (!userId) {
+      const sessionResult = await Promise.race([
+        supabase.auth.getSession().then((result) => result),
+        new Promise<null>((resolve) => {
+          window.setTimeout(() => resolve(null), 2_500);
+        }),
+      ]);
+      userId = sessionResult?.data.session?.user?.id?.trim() || undefined;
+    }
+    /* Queue reads still need a signed-in session so admin RLS applies.
+     * They must not filter to that user's own row — the pending applicant
+     * is a different account, which is why Control showed Pending 1 and an empty queue. */
+    if (!userId) {
+      return;
+    }
+    const result = await fetchSpecialistApplications(
+      supabase,
+      scope === "queue" ? undefined : { userId }
+    );
 
     if (generation !== loadGeneration) return;
 
@@ -157,25 +222,32 @@ async function hydrateFromSupabase(): Promise<void> {
         result.message
       );
       /* Keep memory cache — do not invent queue from stale localStorage */
-      hydrated = true;
+      markHydratedAndNotify();
       return;
     }
 
     applyCache(mergeRemoteApplications(result.applications, cachedApplications));
     writeLocalApplications(cachedApplications);
-    hydrated = true;
+    markHydratedAndNotify();
   } finally {
     window.clearTimeout(timeoutId);
     if (generation === loadGeneration) {
       hydrating = false;
     }
+    /* A hydrate that started before sign-in must not block the real one. */
+    if (
+      generation === loadGeneration &&
+      !hydrated &&
+      getAuthSessionSnapshot()?.userId?.trim()
+    ) {
+      hydratePromise = null;
+      void hydrateFromSupabase(scope);
+    }
   }
 }
 
 function ensureHydrated(): void {
-  if (hydrated || hydrating) return;
-  /* Wait for an app session so this fetch does not race / timeout login. */
-  if (isMarketplaceSupabaseActive() && !getAuthSessionSnapshot()) return;
+  if (hydrated || hydrating || hydratePromise) return;
   void hydrateFromSupabase();
 }
 
@@ -229,33 +301,60 @@ export function getSpecialistApplicationsHydratedServerSnapshot(): boolean {
   return false;
 }
 
-/** DEV ONLY — autosave draft between onboarding steps (stays local until submit) */
-export function persistSpecialistOnboardingDraft(
-  state: SpecialistOnboardingState
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      DEV_SPECIALIST_ONBOARDING_DRAFT_KEY,
-      JSON.stringify({ ...state, savedAt: new Date().toISOString() })
-    );
-  } catch {
-    /* ignore */
-  }
+type SpecialistOnboardingDraftRecord = SpecialistOnboardingState & {
+  savedAt?: string;
+  wizardStep?: number;
+  wizardBeatId?: string;
+};
+
+export interface LoadedSpecialistOnboardingDraft {
+  state: SpecialistOnboardingState;
+  wizardStep: number | null;
+  wizardBeatId: string | null;
 }
 
-export function loadSpecialistOnboardingDraft(): SpecialistOnboardingState | null {
-  if (typeof window === "undefined") return null;
-  const parsed = safeParse<
-    SpecialistOnboardingState & { savedAt?: string }
-  >(window.localStorage.getItem(DEV_SPECIALIST_ONBOARDING_DRAFT_KEY), {
-    ...INITIAL_SPECIALIST_ONBOARDING_STATE,
-  });
-  if (!parsed || typeof parsed !== "object") return null;
+export function parseSpecialistOnboardingDraftRecord(
+  parsed: unknown
+): LoadedSpecialistOnboardingDraft | null {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const record = parsed as SpecialistOnboardingDraftRecord;
+  const wizardStep =
+    typeof record.wizardStep === "number" && Number.isFinite(record.wizardStep)
+      ? record.wizardStep
+      : null;
+  const wizardBeatId =
+    typeof record.wizardBeatId === "string" && record.wizardBeatId.trim()
+      ? record.wizardBeatId.trim()
+      : null;
+  return {
+    state: normalizeOnboardingDraftState(record),
+    wizardStep,
+    wizardBeatId,
+  };
+}
+
+function normalizeOnboardingDraftState(
+  parsed: SpecialistOnboardingDraftRecord
+): SpecialistOnboardingState {
   return {
     ...INITIAL_SPECIALIST_ONBOARDING_STATE,
     ...parsed,
-    pricing: { ...INITIAL_SPECIALIST_ONBOARDING_STATE.pricing, ...parsed.pricing },
+    trainingOptions: parseTrainingOptions(parsed.trainingOptions, {
+      groupTrainingAvailable: Boolean(parsed.pricing?.groupTrainingAvailable),
+      onlineCoachingAvailable: Boolean(parsed.onlineCoachingAvailable),
+    }),
+    pricing: {
+      ...INITIAL_SPECIALIST_ONBOARDING_STATE.pricing,
+      ...parsed.pricing,
+      oneOnOnePriceMin:
+        parsed.pricing?.oneOnOnePriceMin ||
+        parsed.pricing?.oneOnOnePrice ||
+        "",
+      oneOnOnePriceMax:
+        parsed.pricing?.oneOnOnePriceMax ||
+        parsed.pricing?.oneOnOnePrice ||
+        "",
+    },
     availability: {
       ...INITIAL_SPECIALIST_ONBOARDING_STATE.availability,
       ...parsed.availability,
@@ -263,6 +362,58 @@ export function loadSpecialistOnboardingDraft(): SpecialistOnboardingState | nul
     social: { ...INITIAL_SPECIALIST_ONBOARDING_STATE.social, ...parsed.social },
     media: { ...INITIAL_SPECIALIST_ONBOARDING_STATE.media, ...parsed.media },
   };
+}
+
+function isInlineDraftImage(value: string | undefined): boolean {
+  return Boolean(value?.trim().toLowerCase().startsWith("data:"));
+}
+
+/** DEV ONLY — autosave draft between onboarding steps (stays local until submit) */
+export function persistSpecialistOnboardingDraft(
+  state: SpecialistOnboardingState,
+  options?: { wizardStep?: number; wizardBeatId?: string }
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const payload: SpecialistOnboardingDraftRecord = {
+      ...state,
+      password: state.password,
+      media: {
+        ...state.media,
+        /* Original crop source can be a multi-MB data URL — keep the cropped still. */
+        profilePhotoOriginalUrl: isInlineDraftImage(
+          state.media.profilePhotoOriginalUrl
+        )
+          ? ""
+          : state.media.profilePhotoOriginalUrl,
+      },
+      savedAt: new Date().toISOString(),
+    };
+    if (options?.wizardStep != null) {
+      payload.wizardStep = options.wizardStep;
+    }
+    if (options?.wizardBeatId) {
+      payload.wizardBeatId = options.wizardBeatId;
+    }
+    window.localStorage.setItem(
+      DEV_SPECIALIST_ONBOARDING_DRAFT_KEY,
+      JSON.stringify(payload)
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadSpecialistOnboardingDraftRecord(): LoadedSpecialistOnboardingDraft | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(DEV_SPECIALIST_ONBOARDING_DRAFT_KEY);
+  if (!raw) return null;
+  const parsed = safeParse<SpecialistOnboardingDraftRecord | null>(raw, null);
+  return parseSpecialistOnboardingDraftRecord(parsed);
+}
+
+export function loadSpecialistOnboardingDraft(): SpecialistOnboardingState | null {
+  return loadSpecialistOnboardingDraftRecord()?.state ?? null;
 }
 
 export function clearSpecialistOnboardingDraft(): void {
@@ -285,6 +436,7 @@ function cacheApplication(app: SpecialistApplication): void {
   ];
   applyCache(next);
   writeLocalApplications(next);
+  markHydratedAndNotify();
 }
 
 export function saveSpecialistApplication(
@@ -320,7 +472,8 @@ export type SpecialistApplicationSaveResult =
   | { ok: false; message: string };
 
 export async function saveSpecialistApplicationAsync(
-  application: SpecialistApplication
+  application: SpecialistApplication,
+  onUploadProgress?: (percent: number) => void
 ): Promise<SpecialistApplicationSaveResult> {
   if (typeof window === "undefined") {
     return { ok: false, message: "Unavailable on server" };
@@ -338,7 +491,10 @@ export async function saveSpecialistApplicationAsync(
 
   /* Move inline photos to storage first — huge base64 blobs in
    * application_data time out the Postgres upsert. */
-  const prepared = await uploadApplicationMediaToStorage(nextApp);
+  const prepared = await uploadApplicationMediaToStorage(
+    nextApp,
+    onUploadProgress
+  );
   if (!prepared.ok) {
     return prepared;
   }
@@ -558,6 +714,13 @@ export async function deleteSiblingSpecialistApplicationsAsync(
 }
 
 export function refreshSpecialistApplicationsFromRemote(): void {
-  hydrated = false;
-  void hydrateFromSupabase();
+  void hydrateFromSupabase(viewerNeedsApplicationQueue() ? "queue" : "own");
+}
+
+/** Manual refresh: always start a new queue fetch and resolve when it finishes. */
+export function refreshSpecialistApplicationsFromRemoteAsync(): Promise<void> {
+  return hydrateFromSupabase(
+    viewerNeedsApplicationQueue() ? "queue" : "own",
+    true
+  );
 }

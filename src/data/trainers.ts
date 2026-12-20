@@ -6,6 +6,7 @@ import {
 import { trainerCuratedById } from "@/data/trainer-curated";
 import { marketplaceSpecialtyOptions } from "@/data/marketplace-specialties";
 import { MAIN_PROFESSION_CATEGORIES } from "@/data/professions";
+import { defaultTrainingOptionsForProfession } from "@/types/specialist-training-options";
 /** Demo review breakdowns — see `@/constants/trainer-reputation-demo` */
 import { TRAINER_DEMO_REVIEW_SOURCES } from "@/constants/trainer-reputation-demo";
 import { buildTrainerGalleryImages } from "@/lib/trainer-gallery";
@@ -83,7 +84,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "marcus-chen",
     name: "Marcus Chen",
-    profession: "Personal Trainer",
+    profession: "Personal Training",
     title: "Elite performance & HYROX prep",
     ...loc("Los Angeles", "West Hollywood", {
       zipCode: "90046",
@@ -96,6 +97,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Strength Coaching", "HYROX", "Sports Performance"],
     gender: "male",
     pricePerSession: 185,
+    pricePerSessionMin: 150,
+    pricePerSessionMax: 185,
     rating: 4.9,
     reviewCount: 127,
     image: "",
@@ -115,7 +118,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "elena-vasquez",
     name: "Elena Vasquez",
-    profession: "Wellness Coach",
+    profession: "Mental Health & Therapy",
     title: "Mind-body integration & recovery",
     ...loc("New York", "Manhattan", {
       zipCode: "10001",
@@ -127,6 +130,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Mobility", "Recovery", "Yoga"],
     gender: "female",
     pricePerSession: 165,
+    pricePerSessionMin: 130,
+    pricePerSessionMax: 165,
     rating: 5.0,
     reviewCount: 203,
     image: "",
@@ -145,7 +150,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "david-okonkwo",
     name: "David Okonkwo",
-    profession: "Personal Trainer",
+    profession: "Personal Training",
     title: "Combat sports & conditioning",
     ...loc("Miami", "South Beach", {
       zipCode: "33139",
@@ -157,6 +162,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Boxing", "Strength Coaching", "Sports Performance"],
     gender: "male",
     pricePerSession: 150,
+    pricePerSessionMin: 115,
+    pricePerSessionMax: 150,
     rating: 4.8,
     reviewCount: 89,
     image: "",
@@ -175,7 +182,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "sophia-laurent",
     name: "Sophia Laurent",
-    profession: "Nutritionist",
+    profession: "Nutrition & Dietetics",
     title: "Holistic wellness & performance nutrition",
     ...loc("San Francisco", "SoMa", {
       zipCode: "94102",
@@ -187,6 +194,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Nutrition Coaching", "Recovery", "Weight Loss", "Yoga"],
     gender: "female",
     pricePerSession: 195,
+    pricePerSessionMin: 160,
+    pricePerSessionMax: 195,
     rating: 4.9,
     reviewCount: 156,
     image: "",
@@ -205,7 +214,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "james-morrison",
     name: "James Morrison",
-    profession: "Personal Trainer",
+    profession: "Personal Training",
     title: "Endurance & marathon programming",
     ...loc("Chicago", "Loop", {
       zipCode: "60601",
@@ -216,6 +225,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Sports Performance", "Athletic Development"],
     gender: "male",
     pricePerSession: 120,
+    pricePerSessionMin: 90,
+    pricePerSessionMax: 120,
     rating: 4.7,
     reviewCount: 74,
     image: "",
@@ -233,7 +244,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "amara-johnson",
     name: "Amara Johnson",
-    profession: "Personal Trainer",
+    profession: "Personal Training",
     title: "Powerlifting & strength for all levels",
     ...loc("Austin", "Downtown", {
       zipCode: "78701",
@@ -244,6 +255,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Strength Coaching", "Women's Health", "Weight Loss"],
     gender: "female",
     pricePerSession: 140,
+    pricePerSessionMin: 110,
+    pricePerSessionMax: 140,
     rating: 4.9,
     reviewCount: 112,
     image: "",
@@ -262,7 +275,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "kai-nakamura",
     name: "Kai Nakamura",
-    profession: "Wellness Coach",
+    profession: "Mental Health & Therapy",
     title: "Movement quality & pain-free training",
     ...loc("Seattle", "Capitol Hill", {
       zipCode: "98102",
@@ -272,6 +285,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Mobility", "Recovery", "Corrective Exercise", "Yoga"],
     gender: "non-binary",
     pricePerSession: 130,
+    pricePerSessionMin: 100,
+    pricePerSessionMax: 130,
     rating: 4.8,
     reviewCount: 67,
     image: "",
@@ -289,7 +304,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "isabella-romano",
     name: "Isabella Romano",
-    profession: "Personal Trainer",
+    profession: "Personal Training",
     title: "Pilates & postural strength",
     ...loc("Los Angeles", "Santa Monica", {
       zipCode: "90401",
@@ -301,6 +316,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Mobility", "Yoga", "Corrective Exercise"],
     gender: "female",
     pricePerSession: 175,
+    pricePerSessionMin: 140,
+    pricePerSessionMax: 175,
     rating: 5.0,
     reviewCount: 98,
     image: "",
@@ -318,7 +335,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "elena-ramirez",
     name: "Dr. Elena Ramirez",
-    profession: "Physical Therapist",
+    profession: "Physical Therapy",
     title: "Sports rehab & return-to-training",
     ...loc("San Diego", "Mission Valley", {
       zipCode: "92108",
@@ -332,6 +349,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Mobility", "Sports Performance", "Recovery", "Corrective Exercise"],
     gender: "female",
     pricePerSession: 150,
+    pricePerSessionMin: 115,
+    pricePerSessionMax: 150,
     rating: 4.9,
     reviewCount: 84,
     image: "",
@@ -350,7 +369,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "marcus-lee",
     name: "Dr. Marcus Lee",
-    profession: "Chiropractor",
+    profession: "Chiropractic",
     title: "Back pain, posture & athletic recovery",
     ...loc("San Diego", "La Jolla", {
       zipCode: "92037",
@@ -363,6 +382,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Recovery", "Sports Performance", "Mobility", "Corrective Exercise"],
     gender: "male",
     pricePerSession: 120,
+    pricePerSessionMin: 90,
+    pricePerSessionMax: 120,
     rating: 4.8,
     reviewCount: 112,
     image: "",
@@ -380,7 +401,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "sophia-bennett",
     name: "Sophia Bennett",
-    profession: "Nutritionist",
+    profession: "Nutrition & Dietetics",
     title: "Fat loss & performance nutrition",
     ...loc("San Diego", "Encinitas", {
       zipCode: "92024",
@@ -393,6 +414,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Nutrition Coaching", "Weight Loss", "Sports Performance"],
     gender: "female",
     pricePerSession: 95,
+    pricePerSessionMin: 75,
+    pricePerSessionMax: 95,
     rating: 4.9,
     reviewCount: 67,
     image: "",
@@ -410,7 +433,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "jordan-kim",
     name: "Jordan Kim",
-    profession: "Massage Therapist",
+    profession: "Massage Therapy",
     title: "Stretch therapy, mobility & soft tissue",
     ...loc("San Diego", "Carlsbad", {
       zipCode: "92008",
@@ -422,6 +445,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Recovery", "Mobility"],
     gender: "male",
     pricePerSession: 110,
+    pricePerSessionMin: 85,
+    pricePerSessionMax: 110,
     rating: 4.7,
     reviewCount: 51,
     image: "",
@@ -440,7 +465,7 @@ const trainerRecords: TrainerRecord[] = [
   {
     id: "anthony-brooks",
     name: "Anthony Brooks",
-    profession: "Personal Trainer",
+    profession: "Personal Training",
     title: "Speed, strength & athletic development",
     ...loc("San Diego", "Mission Valley", {
       zipCode: "92108",
@@ -454,6 +479,8 @@ const trainerRecords: TrainerRecord[] = [
     specialty: ["Sports Performance", "Strength Coaching", "Athletic Development"],
     gender: "male",
     pricePerSession: 135,
+    pricePerSessionMin: 100,
+    pricePerSessionMax: 135,
     rating: 5.0,
     reviewCount: 93,
     image: "",
@@ -488,7 +515,14 @@ export const trainers: Trainer[] = trainerRecords.map((trainer) => {
     throw new Error(`Missing curated profile for trainer: ${trainer.id}`);
   }
   const heroImage = getTrainerHeroPlaceholder(trainer.id);
-  const gallery = getTrainerGallery(trainer.id);
+  const clientTransformations = getTrainerTransformations(trainer.id);
+  const membershipPlan = (
+    clientTransformations.length > 0 ? "platinum" : "premium"
+  ) as Trainer["membershipPlan"];
+  const isProPlus = membershipPlan === "platinum";
+  const gallery = getTrainerGallery(trainer.id).filter(
+    (item) => isProPlus || item.type !== "video"
+  );
   const reviewSources = TRAINER_DEMO_REVIEW_SOURCES[trainer.id];
   const galleryImages = buildTrainerGalleryImages(gallery, heroImage);
   const pinnedPhotos =
@@ -498,13 +532,27 @@ export const trainers: Trainer[] = trainerRecords.map((trainer) => {
   const enriched = {
     ...trainer,
     ...curated,
+    trainingOptions: defaultTrainingOptionsForProfession(trainer.profession),
     image: getTrainerCardPlaceholder(trainer.id),
     heroImage,
     gallery,
     galleryImages,
     ...(pinnedPhotos?.length ? { pinnedPhotos } : {}),
     reviewSources,
-    clientTransformations: getTrainerTransformations(trainer.id),
+    clientTransformations,
+    membershipPlan,
+    offersFreeFirstSession: true,
+    ...(isProPlus
+      ? {
+          isPremium: true,
+          pinnedPhotos: normalizePinnedPhotos(
+            [
+              gallery.find((item) => item.type === "video")?.src,
+              ...galleryImages,
+            ].filter((url): url is string => Boolean(url))
+          ),
+        }
+      : {}),
   };
 
   return {
@@ -527,10 +575,3 @@ export const specialties = [
   ]),
 ].sort();
 export const genders = ["male", "female"] as const;
-export const priceRanges = [
-  { label: "Any price", value: "" },
-  { label: "Under $130", value: "130" },
-  { label: "Under $150", value: "150" },
-  { label: "Under $175", value: "175" },
-  { label: "Under $200", value: "200" },
-];

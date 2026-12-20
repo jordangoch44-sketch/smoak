@@ -12,8 +12,10 @@
 @import "./atmosphere.css";
 @import "./aurora.css";
 @import "./aurora-atmosphere.css";
+@import "./aurora-light.css";
 @import "./save-button.css";
 @import "./specialty-chips.css";
+@import "./media-shimmer.css";
 @import "./trainer-card-compact.css";
 @import "./trainer-card-details.css";
 @import "./smoac-star-rating.css";
@@ -151,8 +153,10 @@ html {
   max-width: 100%;
   /* auto — smooth fights touch momentum / mid-scroll stalls on iOS Safari */
   scroll-behavior: auto;
-  /* clip does not force overflow-y:auto the way hidden does */
-  overflow-x: clip;
+  /* visible — overflow-x:clip on html traps position:fixed chrome (header +
+     bottom toolbar) so they scroll with the page. Clip page content in
+     .app-frame instead. */
+  overflow-x: visible;
   box-sizing: border-box;
 }
 
@@ -166,13 +170,17 @@ body,
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow-x: clip;
+  /* visible — the fixed header lives here. overflow-x:clip would make it
+     scroll away with Business and every other long page. */
+  overflow-x: visible;
 }
 
 body {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  /* visible — overflow-x:clip on body traps position:fixed chrome on iOS */
+  overflow-x: visible;
   background-color: #050506;
   background-image:
     radial-gradient(
@@ -196,7 +204,6 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: clip;
 }
 
 /* Scroll lock — avoid touch-action:none (blocks taps on iOS Safari) */
@@ -206,14 +213,21 @@ body.explore-search-open,
 body.location-selector-open,
 body.profile-sheet-open,
 body.inquiry-sheet-open,
+body.inquiry-inbox-open,
+body.inquiry-inbox-tab-open,
+body.specialist-edit-profile-open,
+body.specialist-live-profile-open,
 body.review-modal-open,
 html.review-modal-open,
 body.saved-panel-open,
 body.login-gate-open,
 body.site-location-gate-open,
+body.specialist-profile-welcome-open,
 body.complete-account-lock,
 body.client-profile-sheet-open,
-body.admin-review-open {
+body.client-workouts-open,
+body.admin-review-open,
+body.seo-browse-open {
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -226,14 +240,21 @@ body.admin-review-open {
   body.location-selector-open,
   body.profile-sheet-open,
   body.inquiry-sheet-open,
+  body.inquiry-inbox-open,
+  body.inquiry-inbox-tab-open,
+  body.specialist-edit-profile-open,
+  body.specialist-live-profile-open,
   body.review-modal-open,
 html.review-modal-open,
   body.saved-panel-open,
   body.login-gate-open,
   body.site-location-gate-open,
+  body.specialist-profile-welcome-open,
   body.complete-account-lock,
   body.client-profile-sheet-open,
-  body.admin-review-open {
+  body.client-workouts-open,
+  body.admin-review-open,
+  body.seo-browse-open {
     overflow: visible;
     overscroll-behavior: none;
   }
@@ -244,13 +265,20 @@ html.review-modal-open,
   body.location-selector-open .app-main,
   body.profile-sheet-open .app-main,
   body.inquiry-sheet-open .app-main,
+  body.inquiry-inbox-open .app-main,
+  body.inquiry-inbox-tab-open .app-main,
+  body.specialist-edit-profile-open .app-main,
+  body.specialist-live-profile-open .app-main,
   body.review-modal-open .app-main,
   body.saved-panel-open .app-main,
   body.login-gate-open .app-main,
   body.site-location-gate-open .app-main,
+  body.specialist-profile-welcome-open .app-main,
   body.complete-account-lock .app-main,
   body.client-profile-sheet-open .app-main,
-  body.admin-review-open .app-main {
+  body.client-workouts-open .app-main,
+  body.admin-review-open .app-main,
+  body.seo-browse-open .app-main {
     overflow: hidden;
     overscroll-behavior: none;
     touch-action: pan-y;
@@ -258,10 +286,38 @@ html.review-modal-open,
 
   html.login-gate-open,
   html.site-location-gate-open,
+  html.specialist-profile-welcome-open,
   html.complete-account-lock,
-  html.client-profile-sheet-open {
+  html.client-profile-sheet-open,
+  html.client-workouts-open,
+  html.inquiry-inbox-open,
+  html.inquiry-inbox-tab-open,
+  html.specialist-edit-profile-open,
+  html.specialist-live-profile-open {
     overflow: visible;
   }
+}
+
+/*
+ * Inquiries / saved overlay: cover the page behind the frosted header and
+ * freeze document scroll. iOS still pans html when overflow is only hidden
+ * on `.app-main` (that node is not the scrollport).
+ */
+html.inquiry-inbox-open,
+html.client-workouts-open {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+body.inquiry-inbox-open,
+body.client-workouts-open {
+  position: fixed !important;
+  top: var(--overlay-lock-top, 0px) !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
 }
 
 ::selection {

@@ -1,13 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { TapLink } from "@/components/ui/TapLink";
-import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
+import { ProfileSheetLink } from "@/components/trainers/ProfileSheetLink";
 import { TrainerCardDetails } from "@/components/trainers/TrainerCardDetails";
 import { TrainerCardSaveSlot } from "@/components/trainers/TrainerCardSaveSlot";
 import { TrainerVerifiedCheck } from "@/components/trainers/TrainerVerifiedCheck";
 import { SpecialistImpressionBeacon } from "@/components/trainers/SpecialistImpressionBeacon";
-import { warmTrainerProfileNavigation } from "@/lib/warm-trainer-profile-navigation";
+import { HomePortraitCardPhotos } from "@/components/home/HomePortraitCardPhotos";
+import { isFreeFirstSessionBadge } from "@/lib/free-first-session";
 import type { SpecialistEngagementSurface } from "@/lib/specialist-engagement-tracking";
 import type { Trainer } from "@/types";
 
@@ -18,9 +17,14 @@ interface HomePortraitSpecialistCardProps {
   badgeLabel?: string | null;
   avgRating?: number | null;
   reviewCount?: number;
+  /**
+   * Profile-sheet picks: swap the current specialist (replace + no prefetch)
+   * so X / back still returns to Explore / Home / Saved.
+   */
+  replaceCurrentProfile?: boolean;
 }
 
-/** Shared marketplace portrait card — New, Featured, Sponsored, Top rated rails. */
+/** Shared marketplace portrait card — New, Featured, Sponsored rails. */
 export function HomePortraitSpecialistCard({
   trainer,
   priority = false,
@@ -28,13 +32,9 @@ export function HomePortraitSpecialistCard({
   badgeLabel = null,
   avgRating,
   reviewCount,
+  replaceCurrentProfile = false,
 }: HomePortraitSpecialistCardProps) {
-  const router = useRouter();
-  const href = `/trainers/${trainer.id}`;
-
-  function warm() {
-    warmTrainerProfileNavigation(trainer, router);
-  }
+  const promoRibbon = isFreeFirstSessionBadge(badgeLabel);
 
   return (
     <div className="home-portrait-card relative" role="listitem">
@@ -42,32 +42,31 @@ export function HomePortraitSpecialistCard({
         specialistId={trainer.id}
         surface={impressionSurface}
       />
-      <TapLink
-        href={href}
+      <ProfileSheetLink
+        trainer={trainer}
+        replace={replaceCurrentProfile}
+        prefetch={replaceCurrentProfile ? false : undefined}
         className="home-portrait-card__link"
-        onPointerDown={warm}
-        onClick={warm}
       >
         <article className="home-portrait-card__article">
           <div className="home-portrait-card__media">
-            <TrainerThumbnail
-              src={trainer.image}
-              name={trainer.name}
-              size="card"
+            <HomePortraitCardPhotos
+              trainer={trainer}
               priority={priority}
-              className="home-portrait-card__thumb"
-              imageClassName="home-portrait-card__thumb-img"
+              dotsAboveRibbon={promoRibbon}
             />
-            <div className="home-portrait-card__scrim" aria-hidden />
             <div className="home-portrait-card__badges">
               <TrainerVerifiedCheck
                 trainer={trainer}
                 className="home-portrait-card__verified"
               />
-              {badgeLabel ? (
+              {badgeLabel && !promoRibbon ? (
                 <span className="home-portrait-card__chip">{badgeLabel}</span>
               ) : null}
             </div>
+            {promoRibbon && badgeLabel ? (
+              <span className="home-portrait-card__ribbon">{badgeLabel}</span>
+            ) : null}
           </div>
           <div className="home-portrait-card__body">
             <TrainerCardDetails
@@ -83,7 +82,7 @@ export function HomePortraitSpecialistCard({
             />
           </div>
         </article>
-      </TapLink>
+      </ProfileSheetLink>
       <TrainerCardSaveSlot trainerId={trainer.id} />
     </div>
   );

@@ -188,6 +188,21 @@ export function buildDisplayQueryFromSearchFilters(
   return parts.join(" ").trim();
 }
 
+/**
+ * Keep a typed name or business as written. Rebuild the bar only when the
+ * query became chips (profession, specialty, place, gender, or price).
+ */
+export function resolveSearchBarDisplayQuery(
+  typedQuery: string,
+  filters: TrainerFilters,
+  residualQuery = ""
+): string {
+  const built = buildDisplayQueryFromSearchFilters(filters, residualQuery);
+  const typed = typedQuery.trim();
+  if (built && built !== residualQuery.trim()) return built;
+  return typed || built;
+}
+
 /** Free-text leftover after stripping current search-filter chip labels */
 export function residualDisplayQueryAfterSearchFilters(
   displayQuery: string,

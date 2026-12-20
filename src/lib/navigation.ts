@@ -4,7 +4,7 @@
  * Mobile: bottom bar (primary) + utility drawer (secondary).
  */
 
-import { LOGIN_PATH } from "@/lib/auth-routes";
+import { LOGIN_PATH, WORKOUTS_PATH } from "@/lib/auth-routes";
 import { buildJoinFlowHref } from "@/lib/join-flow";
 
 /** Canonical app routes used across chrome */
@@ -13,6 +13,7 @@ export const SITE_ROUTES = {
   explore: "/explore",
   exploreSearchFocus: "/explore?focus=search",
   saved: "/saved",
+  workouts: WORKOUTS_PATH,
   profile: "/profile",
   discover: "/discover",
   rankings: "/rankings",
@@ -36,8 +37,8 @@ export const SITE_ROUTES = {
   findSanDiegoPersonalTrainers: "/find/san-diego/personal-trainers",
   /** Acquisition tool — not primary chrome */
   calorieCalculator: "/calorie-calculator",
-  /** Hidden Founding 50 invite — not linked from public chrome */
-  founding50: "/founding-50",
+  /** Hidden Founding 100 invite — not linked from public chrome */
+  founding50: "/founding-100",
 } as const;
 
 /** Desktop header text links (saved uses heart control) */

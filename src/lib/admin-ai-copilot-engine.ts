@@ -114,9 +114,9 @@ export function generateCopilotTelemetryResponse(
   ) {
     let reply = `### Marketplace Growth Strategy\n\n`;
     reply += `With **${specialistsTotal} active specialists**, **${clientsTotal} clients**, and **${uniqueVisitors.toLocaleString()} weekly visitors**, here are your highest-leverage growth actions:\n\n`;
-    reply += `1. **Founding 50 Campaign**: Invite elite regional trainers via \`/founding-50\` with complimentary 30-day Pro Badges to rapidly deepen local catalog density.\n`;
+    reply += `1. **Founding 100 Campaign**: Invite elite regional trainers via \`/founding-100\` with complimentary 90-day Pro trials to rapidly deepen local catalog density.\n`;
     if (topSource && topSource !== "Direct") {
-      reply += `2. **Channel Amplification**: ${topSource} drives **${topSourceShare}%** of your traffic. Distribute specialist transformation spotlights directly on this channel.\n`;
+      reply += `2. **Channel Amplification**: ${topSource} drives **${topSourceShare}%** of your traffic. Distribute specialist results spotlights directly on this channel.\n`;
     } else {
       reply += `2. **Targeted Inquiries**: Promote curated private trainer collections in affluent metropolitan hubs to capture high-ticket private clients.\n`;
     }
@@ -154,9 +154,9 @@ export function generateCopilotTelemetryResponse(
     reply += `- **Roster**: **${specialistsTotal} approved specialists** on platform.\n\n`;
     reply += `**Recommended Revenue Action**:\n`;
     if (paidCount === 0 && specialistsTotal > 0) {
-      reply += `Offer a 14-day Pro tier trial ($299/mo) to your top 3 most-viewed specialists to initiate recurring software subscription revenue.\n`;
+      reply += `Offer a 14-day Pro trial ($19.99/mo) to your top 3 most-viewed specialists to initiate recurring software subscription revenue.\n`;
     } else {
-      reply += `Encourage specialists with high inquiry volume to upgrade to Platinum ($599/mo) for category exclusivity and homepage spotlight placement.\n`;
+      reply += `Encourage specialists with high inquiry volume to upgrade to PRO+ ($29.99/mo) for analytics plus Featured homepage spotlight.\n`;
     }
 
     return {

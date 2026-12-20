@@ -6,17 +6,71 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type SyntheticEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { PlayIcon, SpeakerIcon, SpeakerOffIcon } from "@/components/ui/icons";
+import { MEDIA_TAP_SLOP_PX, TAP_SLOP_PX } from "@/hooks/useFastActivate";
 import { useCarousel } from "@/hooks/useCarousel";
 import { useHorizontalSwipe } from "@/hooks/useHorizontalSwipe";
 import type { ProfileGalleryMedia } from "@/types/profile-gallery";
+import {
+  formatClipSecondsLabel,
+  formatPlayerClock,
+} from "@/lib/media/video-file";
 import { cn } from "@/lib/utils";
+import {
+  ProfileMediaShimmer,
+  useProfileMediaReady,
+} from "./ProfileMediaShimmer";
+
+function GalleryThumbStill({ src }: { src: string }) {
+  const slotRef = useRef<HTMLSpanElement>(null);
+  const { ready, markReady } = useProfileMediaReady(src);
+
+  useEffect(() => {
+    const img = slotRef.current?.querySelector("img");
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+      markReady();
+    }
+  }, [src, markReady]);
+
+  return (
+    <span ref={slotRef} className="profile-media-slot">
+      {ready ? null : <ProfileMediaShimmer />}
+      <Image
+        src={src}
+        alt=""
+        fill
+        sizes="80px"
+        className={cn("object-cover profile-media-fade", !ready && "profile-media--pending")}
+        loading="lazy"
+        draggable={false}
+        onLoad={markReady}
+        onError={markReady}
+      />
+    </span>
+  );
+}
 
 const CLOSE_MS = 300;
 const OPEN_DISMISS_GRACE_MS = 450;
 const PROTECTED_SELECTOR = "[data-gallery-protected]";
 const CLOSE_SELECTOR = "[data-gallery-close]";
+
+function readMediaAspect(
+  node: HTMLImageElement | HTMLVideoElement | null
+): number | null {
+  if (!node) return null;
+  const width =
+    node instanceof HTMLVideoElement ? node.videoWidth : node.naturalWidth;
+  const height =
+    node instanceof HTMLVideoElement ? node.videoHeight : node.naturalHeight;
+  if (width > 0 && height > 0) return width / height;
+  return null;
+}
 
 interface ProfileGalleryModalProps {
   open: boolean;
@@ -35,24 +89,36 @@ export function ProfileGalleryModal({
 }: ProfileGalleryModalProps) {
   const { index, goTo, count } = useCarousel(media.length);
   const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(true);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
+  const [mediaAspect, setMediaAspect] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const thumbsRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeFinishedRef = useRef(false);
   const openedAtRef = useRef(0);
+  const dismissPressRef = useRef<{
+    x: number;
+    y: number;
+    fromProtected: boolean;
+  } | null>(null);
 
-  const pauseVideo = useCallback(() => {
+  const pauseVideo = useCallback((reset = true) => {
     setVideoPlaying(false);
     const video = videoRef.current;
     if (!video) return;
     try {
       video.pause();
-      video.currentTime = 0;
+      if (reset) {
+        video.currentTime = 0;
+        setVideoTime(0);
+      }
     } catch {
       // Playback may already be stopped or unsupported
     }
@@ -95,6 +161,21 @@ export function ProfileGalleryModal({
     closeTimerRef.current = setTimeout(finishClose, CLOSE_MS);
   }, [finishClose, isClosing, mounted, pauseVideo]);
 
+  const handleDismissPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      const target = event.target as HTMLElement;
+      dismissPressRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        fromProtected: Boolean(
+          target.closest(PROTECTED_SELECTOR) || target.closest(CLOSE_SELECTOR)
+        ),
+      };
+    },
+    []
+  );
+
   const handleDismissPointerUp = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (isClosing || !visible) return;
@@ -103,6 +184,15 @@ export function ProfileGalleryModal({
       const target = event.target as HTMLElement;
       if (target.closest(CLOSE_SELECTOR)) return;
       if (target.closest(PROTECTED_SELECTOR)) return;
+      const press = dismissPressRef.current;
+      dismissPressRef.current = null;
+      if (!press || press.fromProtected) return;
+      if (
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) >
+        TAP_SLOP_PX
+      ) {
+        return;
+      }
       requestClose();
     },
     [isClosing, requestClose, visible]
@@ -137,6 +227,7 @@ export function ProfileGalleryModal({
         setIsClosing(false);
         setVisible(false);
         setMediaReady(false);
+        setMediaAspect(null);
         setMounted(false);
         document.body.classList.remove("gallery-modal-open");
       });
@@ -148,12 +239,20 @@ export function ProfileGalleryModal({
       setMounted(true);
       setIsClosing(false);
       setMediaReady(false);
+      setMediaAspect(null);
+      setVideoMuted(true);
+      setVideoTime(0);
+      setVideoDuration(0);
       goTo(initialIndex);
     });
   }, [open, initialIndex, goTo]);
 
   useEffect(() => {
-    queueMicrotask(() => setMediaReady(false));
+    queueMicrotask(() => {
+      setMediaReady(false);
+      setVideoTime(0);
+      setVideoDuration(0);
+    });
   }, [index]);
 
   useEffect(() => {
@@ -204,17 +303,30 @@ export function ProfileGalleryModal({
   }, [mounted, requestClose, goToSlide, index]);
 
   useEffect(() => {
-    if (!visible || mediaReady || isClosing) return;
-    const fallback = window.setTimeout(() => setMediaReady(true), 480);
-    return () => window.clearTimeout(fallback);
-  }, [visible, mediaReady, isClosing, index]);
-
-  useEffect(() => {
     return () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       document.body.classList.remove("gallery-modal-open");
     };
   }, []);
+
+  useEffect(() => {
+    if (!visible || mediaReady) return;
+    const frame = document.querySelector(".profile-gallery-modal__frame--active");
+    const img = frame?.querySelector("img");
+    const video = frame?.querySelector("video");
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+      const aspect = readMediaAspect(img);
+      if (aspect) setMediaAspect(aspect);
+      setMediaReady(true);
+      return;
+    }
+    if (!(video instanceof HTMLVideoElement)) return;
+    const aspect = readMediaAspect(video);
+    if (aspect) setMediaAspect(aspect);
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      setMediaReady(true);
+    }
+  }, [visible, mediaReady, index]);
 
   useEffect(() => {
     if (!mounted || !thumbsRef.current) return;
@@ -232,15 +344,84 @@ export function ProfileGalleryModal({
     if (!video) return;
 
     try {
+      video.muted = videoMuted;
       await video.play();
       setVideoPlaying(true);
     } catch (error) {
       console.warn("Gallery video playback failed:", error);
       setVideoPlaying(false);
     }
-  }, [index, media]);
+  }, [index, media, videoMuted]);
+
+  const handleTogglePlayback = useCallback(() => {
+    /* The tap that opens the gallery can land on this control and pause it. */
+    if (Date.now() - openedAtRef.current < OPEN_DISMISS_GRACE_MS) return;
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void handlePlayVideo();
+      return;
+    }
+    pauseVideo(false);
+  }, [handlePlayVideo, pauseVideo]);
+
+  const activeVideoUrl =
+    media[index]?.type === "video" ? media[index].url : "";
+
+  useEffect(() => {
+    if (!visible || isClosing || !activeVideoUrl) return;
+    const video = videoRef.current;
+    if (!video) return;
+    video.defaultMuted = true;
+    video.muted = true;
+    const start = () => {
+      if (videoRef.current !== video) return;
+      video.muted = true;
+      const play = video.play();
+      if (!play) return;
+      play
+        .then(() => {
+          video.removeEventListener("canplay", start);
+          if (videoRef.current === video) setVideoPlaying(true);
+        })
+        .catch(() => {});
+    };
+    start();
+    video.addEventListener("canplay", start);
+    return () => video.removeEventListener("canplay", start);
+  }, [activeVideoUrl, isClosing, visible]);
+
+  const handleSeek = useCallback((nextTime: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const clamped = Math.min(Math.max(0, nextTime), Math.max(0, duration));
+    video.currentTime = clamped;
+    setVideoTime(clamped);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    const video = videoRef.current;
+    const next = !videoMuted;
+    setVideoMuted(next);
+    if (video) video.muted = next;
+  }, [videoMuted]);
 
   const handleMediaReady = useCallback(() => {
+    setMediaReady(true);
+  }, []);
+
+  const handleImageReady = useCallback(
+    (event: SyntheticEvent<HTMLImageElement>) => {
+      const aspect = readMediaAspect(event.currentTarget);
+      if (aspect) setMediaAspect(aspect);
+      setMediaReady(true);
+    },
+    []
+  );
+
+  const handleImageError = useCallback(() => {
+    setMediaAspect((current) => current ?? 1);
     setMediaReady(true);
   }, []);
 
@@ -255,11 +436,13 @@ export function ProfileGalleryModal({
         "profile-gallery-modal",
         visible && !isClosing && "profile-gallery-modal--visible",
         isClosing && "profile-gallery-modal--exit",
-        (mediaReady || empty) && "profile-gallery-modal--media-ready"
+        (mediaReady || empty) && "profile-gallery-modal--media-ready",
+        mediaAspect != null && "profile-gallery-modal--sized"
       )}
       role="dialog"
       aria-modal="true"
       aria-label={`${trainerName} gallery`}
+      onPointerDown={handleDismissPointerDown}
       onPointerUp={handleDismissPointerUp}
       onTransitionEnd={handleModalTransitionEnd}
     >
@@ -299,7 +482,18 @@ export function ProfileGalleryModal({
               onTouchStart={onTouchStart}
               onTouchEnd={onTouchEnd}
             >
-              <div className="profile-gallery-modal__stage" data-gallery-protected>
+              <div
+                className="profile-gallery-modal__stage"
+                data-gallery-protected
+                style={
+                  mediaAspect
+                    ? ({
+                        "--gallery-aspect": String(mediaAspect),
+                      } as CSSProperties)
+                    : undefined
+                }
+              >
+                {mediaReady ? null : <ProfileMediaShimmer />}
                 {media.map((item, slideIndex) => (
                   <div
                     key={item.id}
@@ -321,44 +515,132 @@ export function ProfileGalleryModal({
                         loading={slideIndex === index ? "eager" : "lazy"}
                         draggable={false}
                         onLoad={
-                          slideIndex === index ? handleMediaReady : undefined
+                          slideIndex === index ? handleImageReady : undefined
                         }
                         onError={
-                          slideIndex === index ? handleMediaReady : undefined
+                          slideIndex === index ? handleImageError : undefined
                         }
                       />
                     ) : slideIndex === index ? (
-                      <>
+                      <div className="profile-gallery-modal__video-shell">
                         <video
-                          ref={videoRef}
+                          ref={(node) => {
+                            videoRef.current = node;
+                            if (!node) return;
+                            node.defaultMuted = true;
+                            node.muted = true;
+                            node.setAttribute("playsinline", "");
+                            node.setAttribute("webkit-playsinline", "");
+                          }}
                           className="profile-gallery-modal__video"
                           src={item.url}
                           poster={item.thumbnail}
                           playsInline
-                          muted
-                          controls={videoPlaying}
-                          preload="metadata"
-                          onLoadedData={handleMediaReady}
-                          onEnded={() => setVideoPlaying(false)}
-                          onPause={() => setVideoPlaying(false)}
+                          muted={videoMuted}
+                          autoPlay
+                          preload="auto"
+                          disablePictureInPicture
+                          controlsList="nodownload nofullscreen noremoteplayback noplaybackrate"
+                          onLoadedMetadata={(event) => {
+                            const aspect = readMediaAspect(event.currentTarget);
+                            if (aspect) setMediaAspect(aspect);
+                          }}
+                          onLoadedData={() => {
+                            const video = videoRef.current;
+                            if (video && Number.isFinite(video.duration)) {
+                              setVideoDuration(video.duration);
+                            }
+                            const aspect = readMediaAspect(video);
+                            if (aspect) setMediaAspect(aspect);
+                            handleMediaReady();
+                            void handlePlayVideo();
+                          }}
+                          onTimeUpdate={(event) => {
+                            const video = event.currentTarget;
+                            setVideoTime(video.currentTime);
+                            if (Number.isFinite(video.duration)) {
+                              setVideoDuration(video.duration);
+                            }
+                          }}
+                          onPlay={() => setVideoPlaying(true)}
+                          onEnded={() => {
+                            setVideoPlaying(false);
+                            setVideoTime(0);
+                            const video = videoRef.current;
+                            if (video) video.currentTime = 0;
+                          }}
+                          onPause={(event) => {
+                            if (!event.currentTarget.isConnected) return;
+                            if (event.currentTarget.seeking) return;
+                            setVideoPlaying(false);
+                          }}
                         />
-                        {!videoPlaying ? (
-                          <button
-                            type="button"
-                            className="profile-gallery-modal__play"
-                            data-gallery-protected
-                            onClick={handlePlayVideo}
-                            aria-label={`Play ${item.alt ?? "video"}`}
-                          >
+                        <FastActivateButton
+                          className={cn(
+                            "profile-gallery-modal__play",
+                            videoPlaying &&
+                              "profile-gallery-modal__play--playing"
+                          )}
+                          data-gallery-protected
+                          onActivate={handleTogglePlayback}
+                          aria-label={
+                            videoPlaying
+                              ? `Pause ${item.alt ?? "video"}`
+                              : `Play ${item.alt ?? "video"}`
+                          }
+                        >
+                          {videoPlaying ? null : (
                             <span
                               className="profile-gallery-modal__play-icon"
                               aria-hidden
                             >
-                              ▶
+                              <PlayIcon className="profile-gallery-modal__play-glyph" />
                             </span>
-                          </button>
-                        ) : null}
-                      </>
+                          )}
+                        </FastActivateButton>
+                        <div
+                          className="profile-gallery-modal__video-ui"
+                          data-gallery-protected
+                        >
+                          <FastActivateButton
+                            className="profile-gallery-modal__mute"
+                            data-gallery-protected
+                            onActivate={handleToggleMute}
+                            aria-label={
+                              videoMuted ? "Unmute video" : "Mute video"
+                            }
+                          >
+                            {videoMuted ? (
+                              <SpeakerOffIcon className="profile-gallery-modal__mute-icon" />
+                            ) : (
+                              <SpeakerIcon className="profile-gallery-modal__mute-icon" />
+                            )}
+                          </FastActivateButton>
+                          <div className="profile-gallery-modal__scrub">
+                            <input
+                              type="range"
+                              min={0}
+                              max={Math.max(videoDuration, 0.01)}
+                              step={0.05}
+                              value={Math.min(videoTime, videoDuration || 0)}
+                              aria-label="Playback position"
+                              onChange={(event) => {
+                                handleSeek(
+                                  Number.parseFloat(event.target.value)
+                                );
+                              }}
+                              className="profile-gallery-modal__scrub-input"
+                            />
+                            <span className="profile-gallery-modal__time">
+                              {formatPlayerClock(videoTime)}
+                              <span aria-hidden> · </span>
+                              {formatPlayerClock(
+                                videoDuration || item.duration || 0
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     ) : null}
                   </div>
                 ))}
@@ -366,24 +648,22 @@ export function ProfileGalleryModal({
 
               {count > 1 ? (
                 <>
-                  <button
-                    type="button"
+                  <FastActivateButton
                     className="profile-gallery-modal__nav profile-gallery-modal__nav--prev"
                     data-gallery-protected
                     aria-label="Previous"
-                    onClick={() => goToSlide(index - 1)}
+                    onActivate={() => goToSlide(index - 1)}
                   >
                     ‹
-                  </button>
-                  <button
-                    type="button"
+                  </FastActivateButton>
+                  <FastActivateButton
                     className="profile-gallery-modal__nav profile-gallery-modal__nav--next"
                     data-gallery-protected
                     aria-label="Next"
-                    onClick={() => goToSlide(index + 1)}
+                    onActivate={() => goToSlide(index + 1)}
                   >
                     ›
-                  </button>
+                  </FastActivateButton>
                 </>
               ) : null}
             </div>
@@ -397,9 +677,8 @@ export function ProfileGalleryModal({
                 aria-label="Gallery thumbnails"
               >
                 {media.map((item, thumbIndex) => (
-                  <button
+                  <FastActivateButton
                     key={item.id}
-                    type="button"
                     role="tab"
                     data-thumb-index={thumbIndex}
                     aria-selected={thumbIndex === index}
@@ -409,26 +688,23 @@ export function ProfileGalleryModal({
                       thumbIndex === index &&
                         "profile-gallery-modal__thumb--active"
                     )}
-                    onClick={() => goToSlide(thumbIndex)}
+                    slopPx={MEDIA_TAP_SLOP_PX}
+                    onActivate={() => goToSlide(thumbIndex)}
                   >
-                    <Image
-                      src={item.thumbnail ?? item.url}
-                      alt=""
-                      fill
-                      sizes="80px"
-                      className="object-cover"
-                      loading="lazy"
-                      draggable={false}
-                    />
+                    {item.type === "video" && !item.thumbnail ? (
+                      <ProfileMediaShimmer />
+                    ) : (
+                      <GalleryThumbStill src={item.thumbnail ?? item.url} />
+                    )}
                     {item.type === "video" ? (
                       <span
-                        className="profile-gallery-modal__thumb-badge"
+                        className="profile-gallery-modal__thumb-badge profile-gallery-modal__thumb-badge--seconds"
                         aria-hidden
                       >
-                        ▶
+                        {formatClipSecondsLabel(item.duration ?? 0)}
                       </span>
                     ) : null}
-                  </button>
+                  </FastActivateButton>
                 ))}
               </div>
             </footer>

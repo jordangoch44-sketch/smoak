@@ -6,8 +6,8 @@ import {
   signUpWithPassword,
   type AuthResult,
 } from "@/lib/auth/marketplace-auth";
-import { logAuth } from "@/lib/auth/auth-logger";
 import { saveInquiryClientProfile } from "@/lib/profiles/profile-service";
+import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
 import {
   readPendingInquirySignup,
   writePendingInquirySignup,
@@ -19,16 +19,35 @@ import {
   type QuickAccountSource,
 } from "@/lib/inquiry/inquiry-session-flags";
 import type { AuthSession } from "@/types/auth";
+import { getAuthCallbackUrl } from "@/lib/auth/site-origin";
+import { markInquirySignupWelcomePending } from "@/lib/email/send-inquiry-signup-welcome-client";
 import {
-  AUTH_SITE_ORIGIN_ERROR,
-  getAuthCallbackUrl,
-} from "@/lib/auth/site-origin";
-import { buildCompleteAccountNextPath } from "@/lib/auth/account-setup";
+  clearSaveSignupWelcomePending,
+  markSaveSignupWelcomePending,
+} from "@/lib/email/send-save-signup-welcome-client";
+import { peekPendingSaveRecord } from "@/lib/pending-save-storage";
 
 export type QuickClientAuthResult =
   | { ok: true; session: AuthSession; mode: "session" }
   | { ok: "email_sent"; email: string }
   | { ok: false; message: string; code?: "existing_account" };
+
+export const QUICK_CLIENT_PASSWORD_MIN_LENGTH = 8;
+export const QUICK_CLIENT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Shared check for every client quick signup: create a password, then confirm it. */
+export function quickClientSignupPasswordError(
+  password: string,
+  confirmPassword: string
+): string | null {
+  if (password.trim().length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
+    return `Password must be at least ${QUICK_CLIENT_PASSWORD_MIN_LENGTH} characters.`;
+  }
+  if (password !== confirmPassword) {
+    return "Passwords don’t match.";
+  }
+  return null;
+}
 
 function existingAccountMessage(source: QuickAccountSource): string {
   if (source === "saved_specialist") {
@@ -40,45 +59,67 @@ function existingAccountMessage(source: QuickAccountSource): string {
   return "This email already has an account. Sign in to send your message.";
 }
 
-/**
- * Shared low-friction client signup for inquiry + save flows.
- * Prefer magic link / OTP; falls back to ephemeral password when needed.
- */
-export async function startQuickClientAccount(params: {
+function mapPasswordSignupResult(
+  result: AuthResult & { userId?: string },
+  email: string,
+  alreadyMsg: string
+): QuickClientAuthResult {
+  if (result.ok === true) {
+    return { ok: true, session: result.session, mode: "session" };
+  }
+  if (result.ok === "confirm_email") {
+    return { ok: "email_sent", email };
+  }
+  if (/already registered|already exists|already been registered/i.test(result.message)) {
+    return { ok: false, message: alreadyMsg, code: "existing_account" };
+  }
+  return { ok: false, message: result.message };
+}
+
+function writePendingAndResumeFlags(params: {
   firstName: string;
   email: string;
-  returnPath: string;
   accountSource: QuickAccountSource;
-  /** Query flag restored after magic-link callback */
   resumeQuery: "inquiry" | "save" | "account";
-}): Promise<QuickClientAuthResult> {
-  const firstName = params.firstName.trim();
-  const email = params.email.trim().toLowerCase();
-  const alreadyMsg = existingAccountMessage(params.accountSource);
-
-  if (!firstName) {
-    return { ok: false, message: "Enter your first name." };
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { ok: false, message: "Enter a valid email address." };
-  }
-
+}): void {
   writePendingInquirySignup({
-    firstName,
-    email,
+    firstName: params.firstName,
+    email: params.email,
     accountSource: params.accountSource,
   });
 
   if (params.resumeQuery === "inquiry") {
     setInquiryAutoSendFlag(true);
     setSaveAutoApplyFlag(false);
-  } else if (params.resumeQuery === "save") {
+    return;
+  }
+  if (params.resumeQuery === "save") {
     setSaveAutoApplyFlag(true);
     setInquiryAutoSendFlag(false);
-  } else {
-    setSaveAutoApplyFlag(false);
-    setInquiryAutoSendFlag(false);
+    return;
   }
+  setSaveAutoApplyFlag(false);
+  setInquiryAutoSendFlag(false);
+}
+
+async function startQuickClientAccountWithPassword(params: {
+  firstName: string;
+  email: string;
+  password: string;
+  returnPath: string;
+  accountSource: QuickAccountSource;
+  resumeQuery: "inquiry" | "save" | "account";
+  /**
+   * "pending" when the password was generated so the inquiry can send
+   * without waiting on a sign-in email. The person sets their own next.
+   */
+  passwordSetupStatus?: "pending" | "complete";
+}): Promise<QuickClientAuthResult> {
+  const alreadyMsg = existingAccountMessage(params.accountSource);
+  const nextPath = params.returnPath.startsWith("/")
+    ? params.returnPath
+    : `/${params.returnPath}`;
+  const emailRedirectTo = getAuthCallbackUrl(nextPath) ?? undefined;
 
   if (!isMarketplaceSupabaseActive()) {
     if (process.env.NODE_ENV === "production") {
@@ -89,128 +130,176 @@ export async function startQuickClientAccount(params: {
       };
     }
 
-    const result = await signUpWithPassword("client", email, `Smoac!${Date.now()}x9`, {
-      firstName,
+    const result = await signUpWithPassword("client", params.email, params.password, {
+      firstName: params.firstName,
     });
-    if (result.ok === true) {
-      return { ok: true, session: result.session, mode: "session" };
-    }
-    if (result.ok === "confirm_email") {
-      return { ok: "email_sent", email };
-    }
-    if (/already/i.test(result.message)) {
-      return { ok: false, message: alreadyMsg, code: "existing_account" };
-    }
-    return { ok: false, message: result.message };
+    return mapPasswordSignupResult(result, params.email, alreadyMsg);
   }
 
+  const result = await signUpWithPassword("client", params.email, params.password, {
+    firstName: params.firstName,
+    emailRedirectTo,
+  });
+  const mapped = mapPasswordSignupResult(result, params.email, alreadyMsg);
+  if (mapped.ok !== true) {
+    return mapped;
+  }
+
+  const passwordSetupStatus = params.passwordSetupStatus ?? "complete";
   const supabase = getMarketplaceAuthClient();
-  if (!supabase) {
-    return { ok: false, message: "Authentication is not available." };
-  }
+  if (supabase) {
+    const profile = await saveInquiryClientProfile(
+      supabase,
+      mapped.session.userId,
+      {
+        email: params.email,
+        firstName: params.firstName,
+        accountSource: params.accountSource,
+        passwordSetupStatus,
+      }
+    );
+    if (!profile.ok) {
+      return { ok: false, message: profile.message };
+    }
+    void persistSignupAttribution(mapped.session.userId);
 
-  const nextPath = buildCompleteAccountNextPath(params.resumeQuery);
-  const redirectTo = getAuthCallbackUrl(nextPath);
-  if (!redirectTo) {
-    return { ok: false, message: AUTH_SITE_ORIGIN_ERROR };
-  }
+    if (passwordSetupStatus === "pending") {
+      /* Minimal signup marks the generated password complete. This person
+         still needs to choose one. A bookkeeping failure must not discard
+         the session — retrying would then look like an existing account. */
+      try {
+        await supabase.auth.updateUser({
+          data: { password_setup_status: "pending" },
+        });
+        await supabase
+          .from("profiles")
+          .update({ password_setup_status: "pending" })
+          .eq("user_id", mapped.session.userId);
 
-  logAuth("quick_otp.start", {
-    email,
-    source: params.accountSource,
-    redirectTo,
-  });
-
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: {
-      emailRedirectTo: redirectTo,
-      data: {
-        role: "client",
-        first_name: firstName,
-        account_source: params.accountSource,
-        password_setup_status: "pending",
-      },
-      shouldCreateUser: true,
-    },
-  });
-
-  if (error) {
-    logAuth("quick_otp.failed", { message: error.message });
-
-    if (/otp|magic|email|disabled|not allowed/i.test(error.message)) {
-      /* randomUUID is unavailable in non-secure contexts (LAN HTTP) */
-      const randomPart =
-        typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID().slice(0, 10)
-          : Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) =>
-              b.toString(16).padStart(2, "0")
-            ).join("");
-      const generated = `Smoac-${randomPart}!aA1`;
-      const signup = await signUpWithPassword("client", email, generated, {
-        firstName,
-      });
-      if (signup.ok === true) {
-        const profile = await saveInquiryClientProfile(
-          supabase,
-          signup.session.userId,
-          {
-            email,
-            firstName,
-            accountSource: params.accountSource,
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const rebuilt = await buildAuthSessionFromSupabaseUser(supabase, user);
+          if (rebuilt && rebuilt.role === "client") {
+            return {
+              ok: true,
+              session: { ...rebuilt, passwordSetupStatus: "pending" },
+              mode: "session",
+            };
           }
-        );
-        if (!profile.ok) {
-          return { ok: false, message: profile.message };
         }
-        return { ok: true, session: signup.session, mode: "session" };
+      } catch {
+        /* Session already exists. Send the inquiry. */
       }
-      if (signup.ok === "confirm_email") {
-        return { ok: "email_sent", email };
-      }
-      if (/already/i.test(signup.message)) {
-        return { ok: false, message: alreadyMsg, code: "existing_account" };
-      }
-      return { ok: false, message: signup.message };
-    }
 
-    if (/already|registered|exists/i.test(error.message)) {
-      return { ok: false, message: alreadyMsg, code: "existing_account" };
+      return {
+        ok: true,
+        session: { ...mapped.session, passwordSetupStatus: "pending" },
+        mode: "session",
+      };
     }
-
-    return { ok: false, message: error.message };
   }
 
-  return { ok: "email_sent", email };
+  return mapped;
+}
+
+/**
+ * Shared client signup for inquiry, save, reviews, and the account menu.
+ * The person chooses the password before the account exists, so they can
+ * sign back in. Sign-up still creates the session directly: magic-link mail
+ * fails after Auth has already created the user, and the old fallback then
+ * told every new address they already had an account.
+ */
+export async function startQuickClientAccount(params: {
+  firstName?: string;
+  email: string;
+  password: string;
+  returnPath: string;
+  accountSource: QuickAccountSource;
+  /** Query flag restored after magic-link callback */
+  resumeQuery: "inquiry" | "save" | "account";
+}): Promise<QuickClientAuthResult> {
+  const email = params.email.trim().toLowerCase();
+  const password = params.password.trim();
+  const firstName = params.firstName?.trim() ?? "";
+
+  if (!firstName) {
+    return { ok: false, message: "Enter your first name." };
+  }
+  if (!QUICK_CLIENT_EMAIL_PATTERN.test(email)) {
+    return { ok: false, message: "Enter a valid email address." };
+  }
+  if (password.length < QUICK_CLIENT_PASSWORD_MIN_LENGTH) {
+    return {
+      ok: false,
+      message: `Password must be at least ${QUICK_CLIENT_PASSWORD_MIN_LENGTH} characters.`,
+    };
+  }
+
+  writePendingAndResumeFlags({
+    firstName,
+    email,
+    accountSource: params.accountSource,
+    resumeQuery: params.resumeQuery,
+  });
+
+  return startQuickClientAccountWithPassword({
+    firstName,
+    email,
+    password,
+    returnPath: params.returnPath,
+    accountSource: params.accountSource,
+    resumeQuery: params.resumeQuery,
+    passwordSetupStatus: "complete",
+  });
 }
 
 export async function startInquiryQuickAccount(params: {
   firstName: string;
   email: string;
+  password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
-  return startQuickClientAccount({
+  const result = await startQuickClientAccount({
     ...params,
     accountSource: "specialist_inquiry",
     resumeQuery: "inquiry",
   });
+  if (result.ok === true || result.ok === "email_sent") {
+    markInquirySignupWelcomePending(params.email);
+  }
+  return result;
 }
 
 export async function startSaveQuickAccount(params: {
-  firstName: string;
+  firstName?: string;
   email: string;
+  password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
-  return startQuickClientAccount({
+  const saved = peekPendingSaveRecord();
+  /* Before signup, so the generic welcome does not send in its place. */
+  markSaveSignupWelcomePending(params.email, {
+    firstName: params.firstName,
+    specialistId: saved?.specialistId,
+    specialistName: saved?.specialistName,
+  });
+  const result = await startQuickClientAccount({
     ...params,
     accountSource: "saved_specialist",
     resumeQuery: "save",
   });
+  if (result.ok !== true && result.ok !== "email_sent") {
+    clearSaveSignupWelcomePending(params.email);
+  }
+  return result;
 }
 
 export async function startMenuQuickAccount(params: {
-  firstName: string;
+  firstName?: string;
   email: string;
+  password: string;
   returnPath: string;
 }): Promise<QuickClientAuthResult> {
   return startQuickClientAccount({
@@ -284,7 +373,11 @@ export async function ensureInquiryClientProfileAfterAuth(session: AuthSession):
       firstName: firstName || session.firstName,
       email,
       profileCompletionStatus: "incomplete",
-      passwordSetupStatus: "pending",
+      passwordSetupStatus:
+        session.passwordSetupStatus === "complete" ||
+        session.passwordSetupStatus === "skipped"
+          ? session.passwordSetupStatus
+          : "pending",
     },
   };
 }

@@ -3,28 +3,23 @@ import {
   SPECIALIST_AD_ADDON_CATALOG,
   SPECIALIST_TIER_CATALOG,
 } from "@/data/admin-specialist-billing-catalog";
+import {
+  activityRangeStartIso,
+  buildAdminActivityCalendar,
+  type AdminActivityClick,
+  type AdminActivityVisit,
+} from "@/lib/admin-activity-calendar";
 import type {
   AdminEngagementWeek,
   AdminLiveEarnings,
   AdminPlatformPulse,
   AdminTrafficDeviceSplit,
   AdminTrafficWeek,
-  AdminTrafficWindow,
-  AdminTrafficWindowId,
   AdminWeeklyCount,
 } from "@/types/admin-platform-pulse";
 import { buildMarketplaceConversionFunnel } from "@/lib/admin-conversion-funnel-service";
 
-export { smoacRevenueTotalCents } from "@/types/admin-platform-pulse";
-
-const EMPTY_COLLECTED = {
-  collectedThisWeekCents: 0,
-  collectedPrevWeekCents: 0,
-  collectedWeekSeriesCents: [] as number[],
-};
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const WEEK_MS = 7 * DAY_MS;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function percentChange(current: number, baseline: number): number | null {
   if (baseline <= 0) return null;
@@ -149,43 +144,23 @@ async function fetchLiveEarnings(
 ): Promise<AdminLiveEarnings | null> {
   const periodLabel = formatPeriodLabel(new Date());
 
-  const stripeMod = await import("@/lib/stripe/sync-subscription").catch(
-    (err) => {
-      console.warn("[SMOAC admin] Stripe module load failed:", err);
-      return null;
+  /* Prefer live Stripe MRR (server-only — secret key) */
+  try {
+    const { fetchStripeMrrCents } = await import(
+      "@/lib/stripe/sync-subscription"
+    );
+    const stripeMrr = await fetchStripeMrrCents();
+    if (stripeMrr && stripeMrr.dataSource === "stripe") {
+      return {
+        paidSubscriberCount: stripeMrr.payingCount,
+        subscriberRevenueCents: stripeMrr.mrrCents,
+        adRevenueCents: 0,
+        periodLabel,
+        source: "stripe",
+      };
     }
-  );
-
-  const [collected, stripeMrr] = stripeMod
-    ? await Promise.all([
-        stripeMod.fetchStripeCollectedWeek().catch((err) => {
-          console.warn("[SMOAC admin] Stripe collected-week fetch failed:", err);
-          return null;
-        }),
-        stripeMod.fetchStripeMrrCents().catch((err) => {
-          console.warn("[SMOAC admin] Stripe MRR fetch failed:", err);
-          return null;
-        }),
-      ])
-    : [null, null];
-
-  const collectedFields = collected
-    ? {
-        collectedThisWeekCents: collected.thisWeekCents,
-        collectedPrevWeekCents: collected.prevWeekCents,
-        collectedWeekSeriesCents: collected.seriesCents,
-      }
-    : EMPTY_COLLECTED;
-
-  if (stripeMrr && stripeMrr.dataSource === "stripe") {
-    return {
-      paidSubscriberCount: stripeMrr.payingCount,
-      subscriberRevenueCents: stripeMrr.membershipCents,
-      adRevenueCents: stripeMrr.addonCents,
-      periodLabel,
-      source: "stripe",
-      ...collectedFields,
-    };
+  } catch (err) {
+    console.warn("[SMOAC admin] Stripe MRR fetch failed:", err);
   }
 
   /* Fallback: specialist_billing rows synced from Stripe webhooks (not profile flags) */
@@ -202,7 +177,6 @@ async function fetchLiveEarnings(
       adRevenueCents: 0,
       periodLabel,
       source: "none",
-      ...EMPTY_COLLECTED,
     };
   }
 
@@ -245,7 +219,6 @@ async function fetchLiveEarnings(
     adRevenueCents,
     periodLabel,
     source: "billing_table",
-    ...collectedFields,
   };
 }
 
@@ -301,68 +274,22 @@ export function friendlyTrafficSource(raw: string): string {
   return raw.replace(/^www\./i, "").slice(0, 40);
 }
 
-function buildTrafficWindow(
-  visits: readonly {
-    at: number;
-    visitorKey: string;
-    isNew: boolean;
-  }[],
-  now: number,
-  days: number
-): AdminTrafficWindow {
-  const windowMs = days * DAY_MS;
-  const currentStart = now - windowMs;
-  const prevStart = now - 2 * windowMs;
-  const dailyViews = Array.from({ length: days }, () => 0);
-  const visitors = new Set<string>();
-  const prevVisitors = new Set<string>();
-  let views = 0;
-  let prevViews = 0;
-  let newVisitors = 0;
-
-  for (const visit of visits) {
-    if (visit.at >= currentStart) {
-      views += 1;
-      visitors.add(visit.visitorKey);
-      if (visit.isNew) newVisitors += 1;
-      const ageDays = Math.min(
-        days - 1,
-        Math.max(0, Math.floor((now - visit.at) / DAY_MS))
-      );
-      dailyViews[days - 1 - ageDays] += 1;
-    } else if (visit.at >= prevStart) {
-      prevViews += 1;
-      prevVisitors.add(visit.visitorKey);
-    }
-  }
-
-  return {
-    views,
-    uniqueVisitors: visitors.size,
-    prevViews,
-    prevUniqueVisitors: prevVisitors.size,
-    viewsPercentChange: percentChange(views, prevViews),
-    uniqueVisitorsPercentChange: percentChange(
-      visitors.size,
-      prevVisitors.size
-    ),
-    newVisitors,
-    dailyViews,
-  };
-}
-
 async function fetchTrafficWeek(
   supabase: SupabaseClient,
   now: number
-): Promise<AdminTrafficWeek | null> {
-  const lookbackIso = new Date(now - 60 * DAY_MS).toISOString();
+): Promise<{
+  week: AdminTrafficWeek;
+  visits: AdminActivityVisit[];
+} | null> {
+  const rangeStartIso = activityRangeStartIso(new Date(now));
   const { data, error } = await supabase
     .from("site_visits")
     .select(
       "occurred_at, visitor_key, utm_source, referrer_host, path, device, is_new_visitor"
     )
-    .gte("occurred_at", lookbackIso)
-    .limit(50000);
+    .gte("occurred_at", rangeStartIso)
+    .order("occurred_at", { ascending: false })
+    .limit(20000);
 
   if (error) {
     /* Table may not be migrated yet — traffic stays unavailable, totals still load */
@@ -370,23 +297,14 @@ async function fetchTrafficWeek(
     return null;
   }
 
-  const parsed = (data ?? []).map((visit) => ({
-    at: new Date(visit.occurred_at as string).getTime(),
-    visitorKey: String(visit.visitor_key ?? ""),
-    isNew: Boolean(visit.is_new_visitor),
-    utm_source: visit.utm_source as string | null,
-    referrer_host: visit.referrer_host as string | null,
-    path: String(visit.path ?? "/").slice(0, 80) || "/",
-    device: String(visit.device ?? ""),
-  }));
-
-  const windows: Record<AdminTrafficWindowId, AdminTrafficWindow> = {
-    "7d": buildTrafficWindow(parsed, now, 7),
-    "14d": buildTrafficWindow(parsed, now, 14),
-    "30d": buildTrafficWindow(parsed, now, 30),
-  };
-  const week = windows["7d"];
-  const weekStart = now - WEEK_MS;
+  const weekAgo = now - WEEK_MS;
+  const prevWeekStart = now - 2 * WEEK_MS;
+  let views = 0;
+  let prevViews = 0;
+  let newVisitors = 0;
+  const visitors = new Set<string>();
+  const prevVisitors = new Set<string>();
+  const visits: AdminActivityVisit[] = [];
   const sourceViews = new Map<string, number>();
   const pathViews = new Map<string, number>();
   const devices: AdminTrafficDeviceSplit = {
@@ -395,20 +313,43 @@ async function fetchTrafficWeek(
     unknown: 0,
   };
 
-  for (const visit of parsed) {
-    if (visit.at < weekStart) continue;
-    const label = sourceLabel({
-      utm_source: visit.utm_source,
-      referrer_host: visit.referrer_host,
+  for (const visit of data ?? []) {
+    const occurredAt = visit.occurred_at as string;
+    visits.push({
+      occurredAt,
+      visitorKey: String(visit.visitor_key ?? ""),
+      source: sourceLabel(
+        visit as { utm_source: string | null; referrer_host: string | null }
+      ),
+      path: String(visit.path ?? "/").slice(0, 80) || "/",
+      device: visit.device == null ? null : String(visit.device),
+      isNewVisitor: Boolean(visit.is_new_visitor),
     });
-    sourceViews.set(label, (sourceViews.get(label) ?? 0) + 1);
-    pathViews.set(visit.path, (pathViews.get(visit.path) ?? 0) + 1);
-    if (visit.device === "mobile") devices.mobile += 1;
-    else if (visit.device === "desktop") devices.desktop += 1;
-    else devices.unknown += 1;
+    const at = new Date(occurredAt).getTime();
+    if (at >= weekAgo) {
+      views += 1;
+      visitors.add(visit.visitor_key as string);
+      if (visit.is_new_visitor) newVisitors += 1;
+
+      const label = sourceLabel(
+        visit as { utm_source: string | null; referrer_host: string | null }
+      );
+      sourceViews.set(label, (sourceViews.get(label) ?? 0) + 1);
+
+      const path = String(visit.path ?? "/").slice(0, 80) || "/";
+      pathViews.set(path, (pathViews.get(path) ?? 0) + 1);
+
+      const device = String(visit.device ?? "");
+      if (device === "mobile") devices.mobile += 1;
+      else if (device === "desktop") devices.desktop += 1;
+      else devices.unknown += 1;
+    } else if (at >= prevWeekStart) {
+      prevViews += 1;
+      prevVisitors.add(visit.visitor_key as string);
+    }
   }
 
-  const viewTotal = Math.max(week.views, 1);
+  const viewTotal = Math.max(views, 1);
   const topSources = [...sourceViews.entries()]
     .map(([source, count]) => ({
       source,
@@ -424,21 +365,35 @@ async function fetchTrafficWeek(
     .slice(0, 8);
 
   return {
-    ...week,
-    topSources,
-    topPaths,
-    devices,
-    windows,
+    week: {
+      views,
+      uniqueVisitors: visitors.size,
+      prevViews,
+      prevUniqueVisitors: prevVisitors.size,
+      viewsPercentChange: percentChange(views, prevViews),
+      uniqueVisitorsPercentChange: percentChange(
+        visitors.size,
+        prevVisitors.size
+      ),
+      newVisitors,
+      topSources,
+      topPaths,
+      devices,
+    },
+    visits,
   };
 }
 
-function surfaceLabel(raw: string | null): string {
+export function surfaceLabel(raw: string | null): string {
   const key = (raw ?? "unknown").trim() || "unknown";
   const labels: Record<string, string> = {
     explore: "Explore",
     saved: "Saved",
     home_sponsored: "Home sponsored",
+    home_featured: "Home featured",
     home_new: "Home new",
+    home_nearby: "Home nearby",
+    home_free_first: "Home free 1st session",
     home_top50: "Home Top 50",
     profile_rail: "Profile rails",
     profile: "Profile",
@@ -453,12 +408,16 @@ function surfaceLabel(raw: string | null): string {
 async function fetchEngagementWeek(
   supabase: SupabaseClient,
   now: number
-): Promise<AdminEngagementWeek | null> {
-  const twoWeeksAgoIso = new Date(now - 2 * WEEK_MS).toISOString();
+): Promise<{
+  week: AdminEngagementWeek;
+  clicks: AdminActivityClick[];
+} | null> {
+  const rangeStartIso = activityRangeStartIso(new Date(now));
   const { data, error } = await supabase
     .from("specialist_engagement_events")
     .select("occurred_at, event_type, surface")
-    .gte("occurred_at", twoWeeksAgoIso)
+    .gte("occurred_at", rangeStartIso)
+    .order("occurred_at", { ascending: false })
     .limit(30000);
 
   if (error) {
@@ -467,23 +426,35 @@ async function fetchEngagementWeek(
   }
 
   const weekAgo = now - WEEK_MS;
+  const prevWeekStart = now - 2 * WEEK_MS;
   let searchAppearances = 0;
   let prevSearchAppearances = 0;
   let contactClicks = 0;
   let bookingClicks = 0;
   const surfaceCounts = new Map<string, number>();
+  const clicks: AdminActivityClick[] = [];
 
   for (const row of data ?? []) {
-    const at = new Date(row.occurred_at as string).getTime();
+    const occurredAt = row.occurred_at as string;
+    const at = new Date(occurredAt).getTime();
     const type = String(row.event_type ?? "");
     const inCurrentWeek = at >= weekAgo;
+    const inPreviousWeek = at >= prevWeekStart && at < weekAgo;
+
+    if (type === "contact_click" || type === "booking_click") {
+      clicks.push({
+        occurredAt,
+        kind: type === "booking_click" ? "booking" : "contact",
+        surface: surfaceLabel(row.surface as string | null),
+      });
+    }
 
     if (type === "search_appearance") {
       if (inCurrentWeek) {
         searchAppearances += 1;
         const label = surfaceLabel(row.surface as string | null);
         surfaceCounts.set(label, (surfaceCounts.get(label) ?? 0) + 1);
-      } else {
+      } else if (inPreviousWeek) {
         prevSearchAppearances += 1;
       }
     } else if (inCurrentWeek && type === "contact_click") {
@@ -499,15 +470,18 @@ async function fetchEngagementWeek(
     .slice(0, 3);
 
   return {
-    searchAppearances,
-    contactClicks,
-    bookingClicks,
-    prevSearchAppearances,
-    searchAppearancesPercentChange: percentChange(
+    week: {
       searchAppearances,
-      prevSearchAppearances
-    ),
-    topSurfaces,
+      contactClicks,
+      bookingClicks,
+      prevSearchAppearances,
+      searchAppearancesPercentChange: percentChange(
+        searchAppearances,
+        prevSearchAppearances
+      ),
+      topSurfaces,
+    },
+    clicks,
   };
 }
 
@@ -524,6 +498,7 @@ const UNAVAILABLE: AdminPlatformPulse = {
   clients: EMPTY_WEEKLY,
   pendingApplications: 0,
   traffic: null,
+  activity: null,
   earnings: null,
   engagement: null,
   conversionFunnel: null,
@@ -540,9 +515,9 @@ export async function buildAdminPlatformPulse(
     specialists,
     clients,
     pendingApplications,
-    traffic,
+    trafficBundle,
     earnings,
-    engagement,
+    engagementBundle,
     conversionFunnel,
   ] = await Promise.all([
     fetchWeeklySpecialistCount(supabase, weekAgoIso),
@@ -561,13 +536,23 @@ export async function buildAdminPlatformPulse(
     !specialists &&
     !clients &&
     pendingApplications == null &&
-    !traffic &&
+    !trafficBundle &&
     !earnings &&
-    !engagement &&
+    !engagementBundle &&
     !conversionFunnel
   ) {
     return UNAVAILABLE;
   }
+
+  const traffic = trafficBundle?.week ?? null;
+  const engagement = engagementBundle?.week ?? null;
+  const activity = trafficBundle
+    ? buildAdminActivityCalendar({
+        now: new Date(now),
+        visits: trafficBundle.visits,
+        clicks: engagementBundle?.clicks ?? [],
+      })
+    : null;
 
   return {
     dataSource: "live",
@@ -575,6 +560,7 @@ export async function buildAdminPlatformPulse(
     clients: clients ?? EMPTY_WEEKLY,
     pendingApplications: pendingApplications ?? 0,
     traffic,
+    activity,
     earnings,
     engagement,
     conversionFunnel,

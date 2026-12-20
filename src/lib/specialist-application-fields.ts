@@ -1,7 +1,16 @@
 import { parseGender } from "@/lib/gender";
 import { travelToClientsFromLegacyRadius } from "@/lib/specialist-service-area";
 import { parseTravelToClients } from "@/types/specialist-service-area";
+import {
+  groupTrainingAvailableFromOptions,
+  parseTrainingOptions,
+} from "@/types/specialist-training-options";
 import { isValidZipCode, normalizeZipCode } from "@/lib/zip-to-marketplace-city";
+import {
+  sanitizeMarketplaceSpecialties,
+  syncHomepageSpecialties,
+} from "@/lib/specialty-display";
+import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
 import {
   INITIAL_SPECIALIST_ONBOARDING_STATE,
   type SpecialistApplication,
@@ -54,11 +63,19 @@ export function normalizeSpecialistApplicationShape(
       }))
     : defaults.certifications;
 
+  const trainingOptions = parseTrainingOptions(app.trainingOptions, {
+    groupTrainingAvailable: Boolean(
+      pricing?.groupTrainingAvailable ?? defaults.pricing.groupTrainingAvailable
+    ),
+    onlineCoachingAvailable: Boolean(app.onlineCoachingAvailable),
+  });
+
   return {
     ...defaults,
     ...app,
     email: asString(app.email),
     password: asString(app.password),
+    slug: asString(app.slug) || undefined,
     professionalType: asString(app.professionalType),
     fullName: asString(app.fullName),
     displayName: asString(app.displayName),
@@ -76,8 +93,16 @@ export function normalizeSpecialistApplicationShape(
     travelToClients: parseTravelToClients(app.travelToClients),
     serviceAreaDescription: asString(app.serviceAreaDescription),
     gymName: asString(app.gymName),
+    trainingOptions,
     facilityAddress: asString(app.facilityAddress),
-    specialties: asStringArray(app.specialties),
+    specialties: sanitizeMarketplaceSpecialties(asStringArray(app.specialties)),
+    homepageSpecialties: syncHomepageSpecialties(
+      asStringArray(app.specialties),
+      asStringArray(app.homepageSpecialties)
+    ),
+    offersFreeFirstSession: normalizeOffersFreeFirstSession(
+      app.offersFreeFirstSession
+    ),
     certifications,
     collegeAttended: asString(app.collegeAttended),
     degree: asString(app.degree),
@@ -94,6 +119,14 @@ export function normalizeSpecialistApplicationShape(
       oneOnOnePrice: asString(
         pricing?.oneOnOnePrice,
         defaults.pricing.oneOnOnePrice
+      ),
+      oneOnOnePriceMin: asString(
+        pricing?.oneOnOnePriceMin,
+        asString(pricing?.oneOnOnePrice, defaults.pricing.oneOnOnePriceMin)
+      ),
+      oneOnOnePriceMax: asString(
+        pricing?.oneOnOnePriceMax,
+        asString(pricing?.oneOnOnePrice, defaults.pricing.oneOnOnePriceMax)
       ),
       onlineCoachingPrice: asString(
         pricing?.onlineCoachingPrice,
@@ -112,9 +145,7 @@ export function normalizeSpecialistApplicationShape(
         defaults.pricing.subscriptionOptions
       ),
       introOffer: asString(pricing?.introOffer, defaults.pricing.introOffer),
-      groupTrainingAvailable: Boolean(
-        pricing?.groupTrainingAvailable ?? defaults.pricing.groupTrainingAvailable
-      ),
+      groupTrainingAvailable: groupTrainingAvailableFromOptions(trainingOptions),
       freeConsultationAvailable: Boolean(
         pricing?.freeConsultationAvailable ??
           defaults.pricing.freeConsultationAvailable
@@ -184,6 +215,8 @@ export function normalizeSpecialistApplicationShape(
         media?.slideshowFramesJson,
         defaults.media.slideshowFramesJson ?? ""
       ),
+      introVideoUrl: asString(media?.introVideoUrl),
+      profileVideoUrls: asString(media?.profileVideoUrls),
     },
   };
 }

@@ -26,6 +26,8 @@ export interface AuthSession {
   passwordSetupStatus?: "pending" | "complete" | "skipped" | string;
   displayName?: string;
   isPremium?: boolean;
+  /** Specialist billing plan — `platinum` is PRO+ */
+  membershipPlan?: "free" | "premium" | "platinum";
   /** True when Stripe Pro subscription is active (paying) */
   premiumIsPaid?: boolean;
   /** True after the one-time complimentary Pro trial has been started (even if ended) */
@@ -38,5 +40,7 @@ export interface AuthSession {
   premiumTrialDaysRemaining?: number;
   /** Trial ended this session — show continue-Pro prompt once */
   premiumTrialJustEnded?: boolean;
+  /** OTG sample account finished the first-login walkthrough. */
+  specialistTourCompleted?: boolean;
   adminRole?: AdminRoleType;
 }

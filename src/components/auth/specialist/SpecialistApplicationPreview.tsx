@@ -3,6 +3,9 @@
 import type { SpecialistOnboardingState } from "@/types/specialist-application";
 import { applicationToPreviewTrainer } from "@/lib/application-to-trainer";
 import { buildServiceAreaDisplay } from "@/lib/specialist-service-area";
+import { formatTrainingOptionsLabel } from "@/types/specialist-training-options";
+import { formatApplicationSessionPrice } from "@/lib/session-price";
+import { sanitizeHomepageSpecialties } from "@/lib/specialty-display";
 
 interface SpecialistApplicationPreviewProps {
   state: SpecialistOnboardingState;
@@ -72,20 +75,38 @@ export function SpecialistApplicationPreview({
       <div className="wizard-profile-preview__section">
         <p className="wizard-profile-preview__label">Specialties</p>
         <div className="wizard-pill-grid wizard-profile-preview__pills">
-          {preview.specialty.slice(0, 6).map((item) => (
-            <span key={item} className="wizard-pill wizard-pill--active">
-              {item}
-            </span>
-          ))}
+          {preview.specialty.slice(0, 6).map((item) => {
+            const onCard = sanitizeHomepageSpecialties(
+              preview.specialty,
+              preview.homepageSpecialties
+            ).includes(item);
+            return (
+              <span
+                key={item}
+                className={
+                  onCard
+                    ? "wizard-pill wizard-pill--active wizard-pill--card-featured"
+                    : "wizard-pill wizard-pill--active"
+                }
+              >
+                {item}
+              </span>
+            );
+          })}
         </div>
+      </div>
+
+      <div className="wizard-profile-preview__row">
+        <span className="wizard-profile-preview__label">Training options</span>
+        <span className="wizard-profile-preview__value">
+          {formatTrainingOptionsLabel(state.trainingOptions) || "One-on-one"}
+        </span>
       </div>
 
       <div className="wizard-profile-preview__row">
         <span className="wizard-profile-preview__label">1-on-1</span>
         <span className="wizard-profile-preview__value">
-          {state.pricing.oneOnOnePrice.trim()
-            ? state.pricing.oneOnOnePrice
-            : "Add after approval"}
+          {formatApplicationSessionPrice(state.pricing) || "Add after approval"}
         </span>
       </div>
 

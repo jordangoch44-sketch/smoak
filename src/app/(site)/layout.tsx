@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { Cormorant_Garamond, Inter, Outfit, Syne } from "next/font/google";
 import "@/styles/globals.css";
 import "@/styles/site-shell.css";
@@ -6,9 +5,9 @@ import { AppMain } from "@/components/layout/AppMain";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { Footer } from "@/components/layout/Footer";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { PullToRefresh } from "@/components/layout/PullToRefresh";
 import { SiteRouteScrollHygiene } from "@/components/layout/SiteRouteScrollHygiene";
 import { SiteVisitTracker } from "@/components/layout/SiteVisitTracker";
-import { SiteWelcomeIntroGate } from "@/components/layout/SiteWelcomeIntroGate";
 import { SiteLocationGate } from "@/components/layout/SiteLocationGate";
 import { IpLocationHintBoot } from "@/components/layout/IpLocationHintBoot";
 import { AppProviders } from "@/components/providers/AppProviders";
@@ -66,17 +65,17 @@ export default function SiteLayout({
         <AppProviders supabaseConfigured={isSupabaseConfigured()}>
           <SiteVisitTracker />
           <SiteRouteScrollHygiene />
-          <SiteWelcomeIntroGate />
+          <PullToRefresh />
           <IpLocationHintBoot />
           <SiteLocationGate />
           <SiteHeader />
-          <AppMain>{children}</AppMain>
-          {/* Soft-nav profile intercept — previous page stays mounted in AppMain */}
-          {modal}
-          <Footer />
-          <Suspense fallback={null}>
-            <MobileBottomNav />
-          </Suspense>
+          <div className="app-frame">
+            <AppMain>{children}</AppMain>
+            {/* Soft-nav profile intercept — previous page stays mounted in AppMain */}
+            {modal}
+            <Footer />
+          </div>
+          <MobileBottomNav />
         </AppProviders>
       </ToastProvider>
     </div>

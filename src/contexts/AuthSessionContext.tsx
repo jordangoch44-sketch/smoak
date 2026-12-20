@@ -36,6 +36,7 @@ import { clearSavedTrainersActiveSession } from "@/lib/saved-trainers-store";
 import { clearAuthClientState } from "@/lib/auth/clear-auth-client-state";
 import { showToast } from "@/lib/toast-store";
 import { hydrateClientLocationFromSession } from "@/lib/client-profile-location";
+import { isLoggedIn } from "@/lib/auth-session-helpers-core";
 import { clearSavedUserZipLocation } from "@/lib/user-location-storage";
 
 export interface AuthSessionContextValue {
@@ -58,6 +59,7 @@ export interface AuthSessionContextValue {
       specialistProfile?: CreateAccountProfile;
       specialistOnboarding?: SpecialistOnboardingState;
       emailRedirectTo?: string;
+      coachingInviteToken?: string;
     }
   ) => Promise<AuthResult & { userId?: string }>;
   signOut: () => Promise<void>;
@@ -67,6 +69,8 @@ export interface AuthSessionContextValue {
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null);
 
 const AUTH_HYDRATE_ATTEMPTS = 4;
+/** Never leave /profile on "Loading your profile" if getUser stalls. */
+const AUTH_HYDRATE_WATCHDOG_MS = 8_000;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -154,6 +158,9 @@ export function AuthSessionProvider({
     }
 
     let cancelled = false;
+    const watchdog = window.setTimeout(() => {
+      if (!cancelled) setSupabaseHydrated(true);
+    }, AUTH_HYDRATE_WATCHDOG_MS);
 
     async function hydrateAuth() {
       for (let attempt = 0; attempt < AUTH_HYDRATE_ATTEMPTS; attempt += 1) {
@@ -165,10 +172,18 @@ export function AuthSessionProvider({
         const status = applyMarketplaceLookup(result);
         if (status === "ok" || status === "signed_out") {
           setSupabaseHydrated(true);
+          /* Session may have landed after the first applications fetch
+           * returned with no userId — retry so dashboard isn't stuck. */
+          if (status === "ok") {
+            const { ensureSpecialistApplicationsHydrated } = await import(
+              "@/lib/specialist-application-storage"
+            );
+            ensureSpecialistApplicationsHydrated();
+          }
           return;
         }
 
-        await delay(400 * (attempt + 1));
+        await delay(120 * (attempt + 1));
       }
 
       /* Transient errors: still mark ready so the UI can retry without a
@@ -181,6 +196,7 @@ export function AuthSessionProvider({
 
     const supabase = getMarketplaceAuthClient();
     if (!supabase) {
+      window.clearTimeout(watchdog);
       setSupabaseHydrated(true);
       return () => {
         cancelled = true;
@@ -219,7 +235,22 @@ export function AuthSessionProvider({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(watchdog);
       subscription.unsubscribe();
+    };
+  }, [supabaseAuth, refreshSession]);
+
+  useEffect(() => {
+    if (!supabaseAuth) return;
+    function onResume() {
+      if (document.visibilityState === "hidden") return;
+      void refreshSession();
+    }
+    window.addEventListener("focus", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    return () => {
+      window.removeEventListener("focus", onResume);
+      document.removeEventListener("visibilitychange", onResume);
     };
   }, [supabaseAuth, refreshSession]);
 
@@ -358,6 +389,7 @@ export function AuthSessionProvider({
         specialistProfile?: CreateAccountProfile;
         specialistOnboarding?: SpecialistOnboardingState;
         emailRedirectTo?: string;
+        coachingInviteToken?: string;
       }
     ) => {
       const result = await signUpWithPassword(role, email, password, options);
@@ -433,7 +465,7 @@ export function AuthSessionProvider({
     (): AuthSessionContextValue => ({
       isReady,
       session,
-      isSignedIn: Boolean(session),
+      isSignedIn: isLoggedIn(session),
       signInWithPassword: handleSignInWithPassword,
       signUp: handleSignUp,
       signOut,

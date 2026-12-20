@@ -1,6 +1,6 @@
 export { AnalyticsCard } from "./AnalyticsCard";
-export { ProfileCompletionCard } from "./ProfileCompletionCard";
-export { LeadsCard } from "./LeadsCard";
+export { BoostProfileCard } from "./BoostProfileCard";
 export { VisibilityRankingCard } from "./VisibilityRankingCard";
 export { ReviewsCard } from "./ReviewsCard";
+export { GoogleReviewsCard } from "./GoogleReviewsCard";
 export { SubscriptionCard } from "./SubscriptionCard";

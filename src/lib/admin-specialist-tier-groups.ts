@@ -1,11 +1,12 @@
 import { SPECIALIST_TIER_CATALOG } from "@/data/admin-specialist-billing-catalog";
 import type { AdminSpecialistRow } from "@/lib/admin-specialists-service";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import type { SpecialistBillingRecord } from "@/types/admin-specialist-billing";
 
 /** Owner Specialists subcategory — maps to Stripe tier + add-on products later */
 export type SpecialistTierCategory =
   | "free"
-  | "pro_trial"
+  | "trial"
   | "premium"
   | "platinum"
   | "addons";
@@ -27,25 +28,25 @@ export const SPECIALIST_TIER_CATEGORIES: readonly SpecialistTierCategoryMeta[] =
     description: "Free tier specialists",
   },
   {
-    id: "pro_trial",
-    label: "Pro trial",
-    tierLabel: "Complimentary",
-    priceLabel: "30 days free",
-    description: "Specialists on the complimentary 30-day Pro trial",
+    id: "trial",
+    label: "Pro Trial",
+    tierLabel: "Pro Trial",
+    priceLabel: "Complimentary",
+    description: "Specialists on the complimentary Pro trial",
   },
   {
     id: "premium",
     label: "Pro",
-    tierLabel: "Paid Pro",
-    priceLabel: "$9.99/month",
-    description: "Paid Pro specialists",
+    tierLabel: "Pro",
+    priceLabel: "$19.99/month",
+    description: "Pro tier specialists",
   },
   {
     id: "platinum",
-    label: "Platinum",
-    tierLabel: "Platinum",
-    priceLabel: "$19.99/month",
-    description: "Platinum tier specialists",
+    label: "PRO+",
+    tierLabel: "PRO+",
+    priceLabel: "$29.99/month",
+    description: "PRO+ specialists",
   },
   {
     id: "addons",
@@ -56,8 +57,12 @@ export const SPECIALIST_TIER_CATEGORIES: readonly SpecialistTierCategoryMeta[] =
   },
 ] as const;
 
-function isActiveProTrial(row: AdminSpecialistRow): boolean {
-  return Boolean(row.premiumTrialActive) && !row.isPaidPro;
+/** Tier cards shown in admin. While memberships are free, only Pro is listed. */
+export function visibleSpecialistTierCategories(): readonly SpecialistTierCategoryMeta[] {
+  if (!isMonetizationEnabled()) {
+    return SPECIALIST_TIER_CATEGORIES.filter((category) => category.id === "premium");
+  }
+  return SPECIALIST_TIER_CATEGORIES;
 }
 
 export function specialistMatchesTierCategory(
@@ -65,18 +70,17 @@ export function specialistMatchesTierCategory(
   billing: SpecialistBillingRecord | undefined,
   category: SpecialistTierCategory
 ): boolean {
+  if (!isMonetizationEnabled()) return category === "premium";
+  const onTrial = Boolean(row.premiumTrialActive || billing?.isTrialing);
+  if (category === "trial") return onTrial;
   if (category === "addons") {
     return Boolean(
       billing && billing.activeAddOns.length > 0 && billing.addOnMonthlyCents > 0
     );
   }
-
-  if (isActiveProTrial(row)) {
-    return category === "pro_trial";
-  }
-
-  if (category === "pro_trial") return false;
-  if (!billing) return category === "free";
+  if (!billing) return category === "free" && !onTrial;
+  if (category === "premium") return billing.tier === "premium" && !onTrial;
+  if (category === "free") return billing.tier === "free" && !onTrial;
   return billing.tier === category;
 }
 
@@ -97,16 +101,10 @@ export function countSpecialistsByTierCategory(
   return {
     free: filterSpecialistsByTierCategory(specialists, billingById, "free")
       .length,
-    pro_trial: filterSpecialistsByTierCategory(
-      specialists,
-      billingById,
-      "pro_trial"
-    ).length,
-    premium: filterSpecialistsByTierCategory(
-      specialists,
-      billingById,
-      "premium"
-    ).length,
+    trial: filterSpecialistsByTierCategory(specialists, billingById, "trial")
+      .length,
+    premium: filterSpecialistsByTierCategory(specialists, billingById, "premium")
+      .length,
     platinum: filterSpecialistsByTierCategory(
       specialists,
       billingById,
@@ -119,12 +117,9 @@ export function countSpecialistsByTierCategory(
 
 /** Display price for tier cards (catalog-backed, Stripe-ready) */
 export function tierCategoryPriceLabel(category: SpecialistTierCategory): string {
-  if (category === "addons") {
-    return SPECIALIST_TIER_CATEGORIES.find((c) => c.id === "addons")!.priceLabel;
-  }
-  if (category === "pro_trial") {
-    return SPECIALIST_TIER_CATEGORIES.find((c) => c.id === "pro_trial")!
-      .priceLabel;
+  if (!isMonetizationEnabled() && category === "premium") return "$0/month";
+  if (category === "addons" || category === "trial") {
+    return SPECIALIST_TIER_CATEGORIES.find((c) => c.id === category)!.priceLabel;
   }
   const cents = SPECIALIST_TIER_CATALOG[category].monthlyCents;
   if (cents === 0) return "$0/month";

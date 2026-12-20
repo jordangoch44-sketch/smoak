@@ -10,11 +10,10 @@
   --aurora-indigo-accent: #6366f1;
   /* Prefer SMOAC Color spectrum for gradients */
   --aurora-gradient: var(--smoac-color);
-  --aurora-glow: 0 0 24px rgba(139, 92, 246, 0.2);
+  --aurora-glow: var(--smoac-color-glow);
   --toolbar-surface: rgba(12, 10, 18, 0.88);
-  --toolbar-border: rgba(168, 85, 247, 0.3);
 
-  --mobile-bottom-nav-pill-height: 4.75rem;
+  --mobile-bottom-nav-pill-height: 4rem;
   --mobile-bottom-nav-float-gap: 0.75rem;
   --mobile-bottom-nav-offset: calc(
     var(--mobile-bottom-nav-pill-height) + var(--mobile-bottom-nav-float-gap) +
@@ -42,9 +41,10 @@
   padding-inline: max(0.875rem, env(safe-area-inset-left, 0px))
     max(0.875rem, env(safe-area-inset-right, 0px));
   padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
-  transition:
-    opacity 0.22s ease,
-    transform 0.22s ease;
+  /* No translateZ / backface layer. Those resample the icons on every scroll
+     frame and the strokes look like they vibrate. The bar is portaled to
+     body so it stays viewport-fixed without a compositor transform. */
+  transition: opacity 0.22s ease;
 }
 
 @media (max-width: 1023px) {
@@ -53,26 +53,38 @@
   }
 }
 
-.mobile-bottom-nav--hidden {
-  opacity: 0;
-  transform: translateY(calc(100% + 1rem));
-  pointer-events: none !important;
+/* iPhone app only: home-indicator gap. The pill look is shared with the website. */
+html.native-app {
+  --mobile-bottom-nav-pill-height: 4rem;
+  --mobile-bottom-nav-safe-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--native-safe-bottom, 0px)
+  );
+  --mobile-bottom-nav-offset: calc(
+    var(--mobile-bottom-nav-pill-height) + var(--mobile-bottom-nav-safe-bottom) + 0.85rem
+  );
 }
 
-.mobile-bottom-nav__scrim {
-  position: absolute;
-  right: 0.75rem;
-  bottom: calc(max(0.5rem, env(safe-area-inset-bottom, 0px)) + 0.125rem);
-  left: 0.75rem;
-  height: calc(var(--mobile-bottom-nav-pill-height) + 1.5rem);
-  border-radius: 9999px;
-  background: radial-gradient(
-    ellipse 82% 72% at 50% 100%,
-    rgba(0, 0, 0, 0.5) 0%,
-    transparent 74%
-  );
-  opacity: 0.9;
-  pointer-events: none;
+html.native-app .mobile-bottom-nav {
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px))
+    max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(var(--mobile-bottom-nav-safe-bottom) + 0.5rem);
+}
+
+.mobile-bottom-nav--hidden {
+  opacity: 0;
+  transform: translate3d(0, calc(100% + 1rem), 0);
+  pointer-events: none !important;
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s ease;
+}
+
+/* Parent `pointer-events: none` does not hide children with `auto`. */
+.mobile-bottom-nav--hidden .mobile-bottom-nav__float,
+.mobile-bottom-nav--hidden .mobile-bottom-nav__item,
+.mobile-bottom-nav--hidden .smoac-control {
+  pointer-events: none !important;
 }
 
 .mobile-bottom-nav__float {
@@ -87,17 +99,33 @@
   justify-content: center;
   min-height: var(--mobile-bottom-nav-pill-height);
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: none;
   background: var(--toolbar-surface);
   backdrop-filter: blur(20px) saturate(1.35);
   -webkit-backdrop-filter: blur(20px) saturate(1.35);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 0 1px var(--toolbar-border),
-    0 14px 40px rgba(0, 0, 0, 0.55),
-    0 0 24px rgba(139, 92, 246, 0.2);
+    var(--smoac-color-glow),
+    0 8px 24px rgba(0, 0, 0, 0.4);
   overflow: visible;
   isolation: isolate;
+}
+
+/* SMOAC Color (smoke) rim — same technique as marketplace search */
+.mobile-bottom-nav__pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--smoac-color);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
 /* Drop expensive blur compositing while page panels animate (Safari) */
@@ -109,16 +137,18 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
 
 .mobile-bottom-nav__aurora {
   position: absolute;
-  inset: -28% -8%;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
   background:
     radial-gradient(
       ellipse 55% 80% at 18% 110%,
-      rgba(124, 58, 237, 0.22) 0%,
+      rgba(var(--smoac-color-violet-rgb), 0.14) 0%,
       transparent 58%
     ),
     radial-gradient(
       ellipse 50% 75% at 82% 108%,
-      rgba(168, 85, 247, 0.16) 0%,
+      rgba(var(--smoac-color-cool-rgb), 0.1) 0%,
       transparent 55%
     ),
     radial-gradient(
@@ -142,44 +172,60 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   pointer-events: none;
 }
 
+.mobile-bottom-nav__selection {
+  display: none;
+}
+
 .mobile-bottom-nav__list {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: end;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
   width: 100%;
   margin: 0;
-  padding: 0.375rem 0.625rem 0.4rem;
+  padding: 0.25rem 0.35rem 0.3rem;
   list-style: none;
   overflow: visible;
 }
 
 .mobile-bottom-nav__item-wrap {
   display: flex;
-  justify-content: center;
+  justify-content: stretch;
+  min-width: 0;
   overflow: visible;
 }
 
 .mobile-bottom-nav__item {
   position: relative;
   display: inline-flex;
+  flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
   gap: 0.2rem;
-  min-width: 2.875rem;
-  min-height: 2.875rem;
-  padding: 0.125rem 0.125rem 0.0625rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: 0.2rem 0.125rem 0.1rem;
   border-radius: 1rem;
   color: rgba(214, 211, 220, 0.78);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+  pointer-events: auto;
   transition:
     color 0.12s ease,
-    opacity 0.12s ease,
-    transform 0.12s ease;
+    opacity 0.12s ease;
+}
+
+/* Expand the tappable column without covering neighbors */
+.mobile-bottom-nav__item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
 }
 
 .mobile-bottom-nav__item:focus-visible {
@@ -210,22 +256,25 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   border-radius: 9999px;
   border: 1px solid transparent;
   background: transparent;
+  pointer-events: none;
   transition:
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
     background 0.24s ease,
     border-color 0.24s ease,
     box-shadow 0.24s ease;
 }
 
-/* Active circular SMOAC Color button + halo */
+/* Active circular SMOAC Color button + halo.
+   Size the circle directly. scale() lands on fractional pixels and the
+   stroke shimmers while the page scrolls. */
 .mobile-bottom-nav__icon-shell--active {
   z-index: 1;
+  width: 2.625rem;
+  height: 2.625rem;
   background: var(--smoac-color);
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     var(--smoac-color-glow-strong);
-  transform: scale(1.06);
 }
 
 .mobile-bottom-nav__icon-shell--active::before {
@@ -260,9 +309,8 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
 
 .mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
   .mobile-bottom-nav__icon-shell--primary {
-  width: 2.875rem;
-  height: 2.875rem;
-  transform: scale(1.08);
+  width: 3.125rem;
+  height: 3.125rem;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.32),
     0 0 0 1px rgba(196, 181, 253, 0.35),
@@ -276,14 +324,13 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   width: 1.25rem;
   height: 1.25rem;
   color: rgba(214, 211, 220, 0.82);
-  transition:
-    color 0.22s ease,
-    transform 0.22s ease;
+  transition: color 0.22s ease;
 }
 
 .mobile-bottom-nav__icon--active {
+  width: 1.375rem;
+  height: 1.375rem;
   color: #fff;
-  transform: scale(1.06);
 }
 
 .mobile-bottom-nav__icon-shell--primary .mobile-bottom-nav__icon {
@@ -293,8 +340,8 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
 
 .mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
   .mobile-bottom-nav__icon {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.75rem;
+  height: 1.75rem;
   color: #fff;
 }
 
@@ -318,6 +365,7 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   line-height: 1.15;
   text-align: center;
   color: rgba(196, 191, 208, 0.72);
+  pointer-events: none;
   transition: color 0.22s ease;
 }
 
@@ -355,6 +403,23 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   pointer-events: none;
 }
 
+/* Full red count on the glyph's top-right, like an iPhone app badge. */
+.mobile-bottom-nav__badge--alert,
+.mobile-bottom-nav__badge--clients {
+  top: -0.28rem;
+  right: -0.22rem;
+  z-index: 4;
+  min-width: 1rem;
+  height: 1rem;
+  padding-inline: 0.22rem;
+  border: none;
+  background: #ff3b30;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 1.5px #0c0a12;
+}
+
 /* Profile tab — inactive tint only; active uses shared aurora shell */
 .mobile-bottom-nav__item--profile-signed-out:not(.mobile-bottom-nav__item--active)
   .mobile-bottom-nav__icon--profile {
@@ -390,8 +455,7 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   transition:
     border-color 0.22s ease,
     box-shadow 0.22s ease,
-    background-color 0.22s ease,
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 0.22s ease;
 }
 
 .mobile-bottom-nav__icon-shell--avatar::before {
@@ -413,6 +477,8 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
 
 .mobile-bottom-nav__icon-shell--avatar.mobile-bottom-nav__icon-shell--active {
   z-index: 1;
+  width: 2.75rem;
+  height: 2.75rem;
   border-color: rgba(255, 255, 255, 0.94);
   background: rgba(12, 10, 20, 0.72);
   box-shadow:
@@ -420,7 +486,6 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
     0 0 0 1px rgba(168, 85, 247, 0.4),
     0 0 18px rgba(139, 92, 246, 0.48),
     0 0 32px rgba(124, 58, 237, 0.28);
-  transform: scale(1.05);
 }
 
 .mobile-bottom-nav__icon-shell--avatar.mobile-bottom-nav__icon-shell--active::before {
@@ -489,10 +554,11 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
     inset: -4px;
   }
 
+  /* Same as the header frost — blur on the pill delays hit-testing on iOS. */
   .mobile-bottom-nav__pill {
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
-    background: rgba(12, 10, 18, 0.92);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(12, 10, 18, 0.94);
   }
 }
 
@@ -529,4 +595,191 @@ body.bottom-nav-panel-active .mobile-bottom-nav__pill {
   .mobile-bottom-nav__icon--active {
     transform: none;
   }
+}
+
+/*
+ * App tab bar. Website and the iPhone app share this: short pill, line icons,
+ * and a frosted capsule behind the selected tab.
+ */
+.mobile-bottom-nav__pill::before {
+  content: none;
+}
+
+.mobile-bottom-nav__pill {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.mobile-bottom-nav__list {
+  align-items: center;
+  padding: 0.28rem 0.7rem;
+}
+
+.mobile-bottom-nav__item-wrap {
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-bottom-nav__item {
+  position: relative;
+  z-index: 1;
+  width: auto;
+  max-width: 100%;
+  min-height: 0;
+  align-self: center;
+  gap: 0.1rem;
+  justify-content: center;
+  padding-block: 0;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.mobile-bottom-nav__item--primary {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.mobile-bottom-nav__icon-shell,
+.mobile-bottom-nav__icon-shell--primary,
+.mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
+  .mobile-bottom-nav__icon-shell--primary {
+  width: 1.65rem;
+  height: 1.65rem;
+  transform: none;
+}
+
+.mobile-bottom-nav__item--active {
+  box-sizing: border-box;
+  width: calc(100% - 0.45rem);
+  max-width: calc(100% - 0.45rem);
+  margin-inline: auto;
+  padding: 0.2rem 0.12rem 0.22rem;
+  border-radius: 1.05rem;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mobile-bottom-nav__item-wrap:first-child .mobile-bottom-nav__item--active,
+.mobile-bottom-nav__item-wrap:last-child .mobile-bottom-nav__item--active {
+  width: calc(100% - 0.7rem);
+}
+
+.mobile-bottom-nav__item--profile {
+  margin-inline: 0.2rem;
+}
+
+.mobile-bottom-nav__selection {
+  display: block;
+  position: absolute;
+  z-index: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 1.05rem;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: center;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.06) 100%
+    ),
+    linear-gradient(
+      115deg,
+      rgba(var(--smoac-color-warm-rgb), 0.2) 0%,
+      rgba(var(--smoac-color-violet-rgb), 0.16) 50%,
+      rgba(var(--smoac-color-cool-rgb), 0.18) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 0 0 1px rgba(var(--smoac-color-violet-rgb), 0.22),
+    0 0 14px rgba(var(--smoac-color-violet-rgb), 0.12);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+}
+
+.mobile-bottom-nav__selection.is-ready {
+  opacity: 1;
+}
+
+.mobile-bottom-nav__icon-shell--active,
+.mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
+  .mobile-bottom-nav__icon-shell--primary,
+.mobile-bottom-nav__icon-shell--avatar.mobile-bottom-nav__icon-shell--active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+}
+
+/* Signed-in photo uses the same slot as the line icons, selected or not.
+   The older 2.75rem active ring was taller than the other tabs, so the
+   Profile label dropped and the pill grew. */
+.mobile-bottom-nav__icon-shell--avatar,
+.mobile-bottom-nav__icon-shell--avatar.mobile-bottom-nav__icon-shell--active {
+  width: 1.65rem;
+  height: 1.65rem;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  max-width: 1.65rem;
+  max-height: 1.65rem;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.mobile-bottom-nav__icon-shell--active::before,
+.mobile-bottom-nav__icon-shell--avatar.mobile-bottom-nav__icon-shell--active::before {
+  content: none;
+}
+
+.mobile-bottom-nav__avatar,
+.mobile-bottom-nav__avatar-fallback {
+  box-sizing: border-box;
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  min-width: 1.35rem;
+  min-height: 1.35rem;
+  max-width: 1.35rem;
+  max-height: 1.35rem;
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+}
+
+.mobile-bottom-nav__avatar-fallback {
+  font-size: 0.5625rem;
+}
+
+.mobile-bottom-nav__icon,
+.mobile-bottom-nav__icon-shell--primary .mobile-bottom-nav__icon,
+.mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
+  .mobile-bottom-nav__icon,
+.mobile-bottom-nav__icon--active {
+  width: 1.35rem;
+  height: 1.35rem;
+  transform: none;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.mobile-bottom-nav__item--active .mobile-bottom-nav__icon,
+.mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
+  .mobile-bottom-nav__icon {
+  color: #fff;
+}
+
+.mobile-bottom-nav__label {
+  max-width: 100%;
+  font-size: 0.5625rem;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.mobile-bottom-nav__label--active,
+.mobile-bottom-nav__item--primary.mobile-bottom-nav__item--active
+  .mobile-bottom-nav__label--active {
+  color: #fff;
 }

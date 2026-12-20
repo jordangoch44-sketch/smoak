@@ -2,7 +2,9 @@
  * SMOAC specialist Stripe products — membership vs paid placement add-ons.
  *
  * Rules:
- * - Pro (`premium` key) / Platinum set membership only (is_premium). Platinum also includes featured.
+ * - Pro (`premium` key) / PRO+ (`platinum` key) set membership only
+ *   (`is_premium`). PRO+ does not grant Featured — that is a Boost.
+ * - PRO+ perks: up to 5 phone videos (45s), client results, and 20% off Boosts.
  * - Pro membership never grants sponsored placement by itself.
  * - Add-ons set placement flags independently and do not require Pro.
  */
@@ -96,9 +98,23 @@ export function formatListPriceLabel(cents: number): string {
   return `$${fixed}/mo`;
 }
 
+/** Specialist-facing membership name. Stripe/DB key for PRO+ stays `platinum`. */
+export function membershipPlanLabel(
+  plan: "free" | "premium" | "platinum"
+): string {
+  switch (plan) {
+    case "premium":
+      return "SMOAC Pro";
+    case "platinum":
+      return "SMOAC PRO+";
+    default:
+      return "Free";
+  }
+}
+
 export function productLabel(key: SmoacStripeProductKey): string {
   if (isMembershipProduct(key)) {
-    return key === "premium" ? "SMOAC Pro" : SPECIALIST_TIER_CATALOG[key].label;
+    return membershipPlanLabel(key);
   }
   return SPECIALIST_AD_ADDON_CATALOG[key].label;
 }
@@ -106,9 +122,9 @@ export function productLabel(key: SmoacStripeProductKey): string {
 export function productDescription(key: SmoacStripeProductKey): string {
   switch (key) {
     case "premium":
-      return "Full analytics, ranking intelligence, and growth insights.";
+      return "Full analytics, ranking intelligence, growth insights, and the Free 1st session marketplace rail.";
     case "platinum":
-      return "Pro analytics plus Featured homepage spotlight placement.";
+      return "Everything in Pro, plus up to 5 profile videos, client results, and 20% off Boosts.";
     case "boosted_profile":
       return "Homepage Sponsored rail near clients in your area.";
     case "category_spotlight":
@@ -116,7 +132,7 @@ export function productDescription(key: SmoacStripeProductKey): string {
     case "homepage_spotlight":
       return "Featured homepage spotlight rail across SMOAC.";
     case "top_ranking_boost":
-      return "Labeled ranking boost on homepage Top Rated and City Rankings.";
+      return "Labeled ranking boost on City Rankings.";
   }
 }
 
@@ -165,8 +181,7 @@ export function entitlementsFromProducts(
       ? "premium"
       : "free";
 
-  const featured =
-    hasPlatinum || set.has("homepage_spotlight");
+  const featured = set.has("homepage_spotlight");
   const sponsored = set.has("boosted_profile");
   const topRanked = set.has("top_ranking_boost");
   const categorySpotlight = set.has("category_spotlight");

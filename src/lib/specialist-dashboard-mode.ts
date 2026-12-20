@@ -1,10 +1,12 @@
 import type { SpecialistApplication } from "@/types/specialist-application";
 import type { SpecialistSubscription } from "@/types/specialist-dashboard";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { isSpecialistPremium } from "@/lib/specialist-premium";
 import { isDemoSpecialistDashboard } from "@/lib/managed-specialist-profile";
 
 export type SpecialistDashboardMode =
   | "demo-premium"
+  | "onboarding"
   | "pending"
   | "rejected"
   | "approved-free"
@@ -20,9 +22,7 @@ export function resolveSpecialistDashboardMode(input: {
     input.trainerId,
     input.sessionEmail
   );
-  const isPremium =
-    isSpecialistPremium(input.subscription) ||
-    input.application?.membershipTier === "premium";
+  const isPremium = isSpecialistPremium(input.subscription);
 
   if (isDemo && isPremium) {
     return "demo-premium";
@@ -33,19 +33,31 @@ export function resolveSpecialistDashboardMode(input: {
   if (status === "PENDING_APPROVAL") return "pending";
   if (status === "REJECTED") return "rejected";
 
-  if (status === "APPROVED") {
-    return isPremium ? "approved-premium" : "approved-free";
-  }
+  if (status === "APPROVED") return "approved-premium";
 
-  if (isDemo) {
-    return isPremium ? "demo-premium" : "approved-free";
-  }
+  if (isDemo) return "demo-premium";
 
-  return "pending";
+  /* Auth exists but no submitted application — resume onboarding, not admin review. */
+  return "onboarding";
 }
 
 export function showsPremiumDashboard(mode: SpecialistDashboardMode): boolean {
   return mode === "approved-premium" || mode === "demo-premium";
+}
+
+/**
+ * Boost / growth house ads (marketplace ribbon, site promos).
+ * Onboarding, pending review, and rejected specialists stay off these.
+ */
+export function canShowSpecialistGrowthAds(
+  mode: SpecialistDashboardMode
+): boolean {
+  if (!isMonetizationEnabled()) return false;
+  return (
+    mode === "approved-free" ||
+    mode === "approved-premium" ||
+    mode === "demo-premium"
+  );
 }
 
 export function showsProfileFirstDashboard(mode: SpecialistDashboardMode): boolean {

@@ -1,0 +1,721 @@
+/* Signature loader — the S draws itself, then the star sparks. 1.7s cycle. */
+
+.smoac-loader {
+  --smoac-loader-size: 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.95rem;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.smoac-loader--small {
+  --smoac-loader-size: 24px;
+  gap: 0.4rem;
+}
+
+.smoac-loader--medium {
+  --smoac-loader-size: 48px;
+}
+
+.smoac-loader--large {
+  --smoac-loader-size: 80px;
+}
+
+.smoac-loader__svg {
+  display: block;
+  width: var(--smoac-loader-size);
+  height: calc(var(--smoac-loader-size) * 0.841237);
+  overflow: visible;
+  filter: drop-shadow(0 0 0.6px rgba(16, 8, 28, 0.85));
+}
+
+.smoac-loader__cycle {
+  animation: smoac-loader-fade 1.7s linear infinite;
+}
+
+.smoac-loader__ghost {
+  fill: #ffffff;
+  opacity: 0.14;
+}
+
+.smoac-loader__draw,
+.smoac-loader__streak {
+  fill: none;
+  stroke: #ffffff;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.smoac-loader__draw {
+  filter: drop-shadow(0 0 3px rgba(168, 85, 247, 0.32));
+  opacity: 0;
+}
+
+/* Gap is longer than the stroke (see smoac-loader-mark.ts) so a round cap
+   cannot sit on the bottom tip while this stroke is still waiting. */
+.smoac-loader__draw--upper {
+  stroke-dasharray: 957 1217;
+  stroke-dashoffset: 1087;
+  animation: smoac-loader-draw-upper 1.7s linear infinite;
+}
+
+.smoac-loader__draw--lower {
+  stroke-dasharray: 1106 1366;
+  stroke-dashoffset: 1236;
+  animation: smoac-loader-draw-lower 1.7s linear infinite;
+}
+
+.smoac-loader__streak {
+  filter:
+    drop-shadow(0 0 1px rgba(255, 255, 255, 0.95))
+    drop-shadow(0 0 3px rgba(168, 85, 247, 0.9));
+}
+
+.smoac-loader__streak--upper {
+  stroke-dasharray: 80 1400;
+  stroke-dashoffset: 40;
+  opacity: 0;
+  animation:
+    smoac-loader-streak-upper 1.7s linear infinite,
+    smoac-loader-streak-upper-fade 1.7s linear infinite;
+}
+
+.smoac-loader__streak--lower {
+  stroke-dasharray: 80 1400;
+  stroke-dashoffset: 40;
+  opacity: 0;
+  animation:
+    smoac-loader-streak-lower 1.7s linear infinite,
+    smoac-loader-streak-lower-fade 1.7s linear infinite;
+}
+
+.smoac-loader__star {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: smoac-loader-star 1.7s linear infinite;
+}
+
+.smoac-loader__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: 18rem;
+}
+
+.smoac-loader__label {
+  margin: 0;
+  max-width: 16rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1.45;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 0 16px rgba(168, 85, 247, 0.28);
+}
+
+.smoac-loader--small .smoac-loader__copy {
+  gap: 0.28rem;
+}
+
+.smoac-loader--small .smoac-loader__label {
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+}
+
+.smoac-loader__percent {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  color: #ffffff;
+}
+
+.smoac-loader--small .smoac-loader__percent {
+  font-size: 0.625rem;
+}
+
+.smoac-loader--medium .smoac-loader__percent {
+  font-size: 0.8125rem;
+}
+
+/* Real progress fills the S instead of looping the draw. */
+.smoac-loader--metered .smoac-loader__cycle,
+.smoac-loader--metered .smoac-loader__draw,
+.smoac-loader--metered .smoac-loader__streak,
+.smoac-loader--metered .smoac-loader__star {
+  animation: none;
+}
+
+.smoac-loader--metered .smoac-loader__cycle {
+  opacity: 1;
+}
+
+.smoac-loader--metered .smoac-loader__draw {
+  opacity: 1;
+}
+
+.smoac-loader--metered .smoac-loader__streak {
+  display: none;
+}
+
+.smoac-loader--metered .smoac-loader__star {
+  opacity: 0;
+}
+
+.smoac-loader--metered .smoac-loader__star--on {
+  opacity: 1;
+}
+
+@keyframes smoac-loader-fade {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes smoac-loader-draw-upper {
+  0% {
+    stroke-dashoffset: 1087;
+    opacity: 0;
+  }
+  8% {
+    stroke-dashoffset: 1087;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.2, 1);
+  }
+  33%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes smoac-loader-draw-lower {
+  0%,
+  33% {
+    stroke-dashoffset: 1236;
+    opacity: 0;
+  }
+  33.4% {
+    stroke-dashoffset: 1216;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.2, 1);
+  }
+  62%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes smoac-loader-streak-upper {
+  0%,
+  8% {
+    stroke-dashoffset: 40;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.2, 1);
+  }
+  33%,
+  100% {
+    stroke-dashoffset: -917;
+  }
+}
+
+@keyframes smoac-loader-streak-upper-fade {
+  0%,
+  12% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 1;
+  }
+  36% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes smoac-loader-streak-lower {
+  0%,
+  33% {
+    stroke-dashoffset: 40;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.2, 1);
+  }
+  62%,
+  100% {
+    stroke-dashoffset: -1066;
+  }
+}
+
+@keyframes smoac-loader-streak-lower-fade {
+  0%,
+  38% {
+    opacity: 0;
+  }
+  46% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 1;
+  }
+  66% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes smoac-loader-star {
+  0%,
+  64% {
+    opacity: 0;
+    transform: scale(0.62);
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+  74% {
+    opacity: 1;
+    transform: scale(1.12);
+    filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
+  }
+  80% {
+    opacity: 0.92;
+    transform: scale(0.98);
+    filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.55));
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1);
+    filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+}
+
+/* Native cold start — hidden on the website. The phone app class is set
+   by a blocking head script before first paint. Critical cover styles are
+   also inlined in the root layout so Marketplace cannot flash first. */
+#app-boot-splash {
+  display: none;
+}
+
+html.native-app #app-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #020203;
+  pointer-events: auto;
+}
+
+/* Ribbons travel in first. The S stays hidden until `.is-drawn`. */
+html.native-app #app-boot-splash .app-boot-splash__field {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+  background: #020203;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave {
+  position: absolute;
+  left: -80%;
+  width: 260%;
+  height: 26rem;
+  opacity: 0.9;
+  /* Screen blend lets a ribbon paint over the S on iPhone. */
+  mix-blend-mode: normal;
+  transform: translateY(-50%) rotate(-38deg);
+  transform-origin: center center;
+  /* The shared ribbon mask pinches the stroke to a hairline. Open it so
+     the diagonal bands stay thick. */
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.45) 6%,
+      #000 16%,
+      #000 84%,
+      rgba(0, 0, 0, 0.45) 94%,
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.45) 6%,
+      #000 16%,
+      #000 84%,
+      rgba(0, 0, 0, 0.45) 94%,
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+/* The motion box is half the on-screen ribbon. scale(2) in the keyframes
+   enlarges that bitmap on the GPU. The blur lives on the child, so WebKit
+   does not redraw it while the box moves. */
+html.native-app #app-boot-splash .app-boot-splash__wave-motion {
+  position: absolute;
+  left: 25%;
+  top: 50%;
+  width: 50%;
+  height: 12rem;
+  opacity: 0;
+  transform-origin: center center;
+  will-change: transform;
+  animation:
+    app-boot-wave-enter 1.05s cubic-bezier(0.16, 0.84, 0.32, 1) forwards,
+    app-boot-wave-drift 16s ease-in-out 1.05s infinite alternate;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--mid .app-boot-splash__wave-motion {
+  animation-delay: 0.16s, 1.21s;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--low .app-boot-splash__wave-motion {
+  animation-delay: 0.3s, 1.35s;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave-blur {
+  position: absolute;
+  inset: -18%;
+  filter: blur(22px);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__ribbon {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  opacity: 1;
+  mix-blend-mode: normal;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__ribbon .aurora-light__svg {
+  position: absolute;
+  inset: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  overflow: hidden;
+  transform: none;
+  animation: none;
+  will-change: auto;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave .aurora-light__ribbon {
+  stroke-width: 210;
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--high {
+  top: 22%;
+  transform: translateY(-50%) rotate(-42deg);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--mid {
+  top: 50%;
+  opacity: 1;
+  transform: translateY(-50%) rotate(-36deg);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__wave--low {
+  top: 78%;
+  transform: translateY(-50%) rotate(-40deg);
+}
+
+html.native-app #app-boot-splash .app-boot-splash__mark {
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
+  opacity: 0;
+  transform: translateZ(0);
+}
+
+/* Glow filters repaint with the dash offset. On the phone that stutter
+   reads as a choppy S. The stroke is already white on black. */
+html.native-app #app-boot-splash .smoac-loader__svg,
+html.native-app #app-boot-splash .smoac-loader__draw,
+html.native-app #app-boot-splash .smoac-loader__streak,
+html.native-app #app-boot-splash .smoac-loader__star {
+  filter: none;
+}
+
+/* No faint S while the ribbons are still arriving. */
+html.native-app #app-boot-splash .smoac-loader__ghost {
+  opacity: 0;
+}
+
+html.native-app #app-boot-splash .smoac-loader__cycle,
+html.native-app #app-boot-splash .smoac-loader__draw--upper,
+html.native-app #app-boot-splash .smoac-loader__draw--lower,
+html.native-app #app-boot-splash .smoac-loader__streak--upper,
+html.native-app #app-boot-splash .smoac-loader__streak--lower,
+html.native-app #app-boot-splash .smoac-loader__star {
+  animation: none;
+}
+
+html.native-app #app-boot-splash.is-drawn .app-boot-splash__mark,
+html.native-app #app-boot-splash.is-zoom .app-boot-splash__mark {
+  opacity: 1;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__cycle {
+  animation: smoac-loader-fade 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--upper {
+  animation: smoac-loader-draw-upper 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--lower {
+  animation: smoac-loader-draw-lower 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--upper {
+  animation:
+    smoac-loader-streak-upper 1.7s linear infinite,
+    smoac-loader-streak-upper-fade 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--lower {
+  animation:
+    smoac-loader-streak-lower 1.7s linear infinite,
+    smoac-loader-streak-lower-fade 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash.is-drawn .smoac-loader__star {
+  animation: app-boot-loader-star 1.7s linear infinite;
+}
+
+html.native-app #app-boot-splash .smoac-loader--boot {
+  --smoac-loader-size: 148px;
+}
+
+html.native-app #app-boot-splash.is-zoom {
+  pointer-events: none;
+  background: transparent;
+  transition: background 0.45s ease;
+}
+
+html.native-app #app-boot-splash.is-zoom .app-boot-splash__field {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+html.native-app #app-boot-splash.is-zoom .app-boot-splash__mark {
+  animation: app-boot-splash-zoom 0.72s cubic-bezier(0.16, 0.84, 0.28, 1) forwards;
+}
+
+html.native-app #app-boot-splash.is-zoom .smoac-loader__cycle,
+html.native-app #app-boot-splash.is-zoom .smoac-loader__draw,
+html.native-app #app-boot-splash.is-zoom .smoac-loader__streak,
+html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
+  animation: none;
+}
+
+html.native-app #app-boot-splash.is-zoom .smoac-loader__cycle {
+  opacity: 1;
+}
+
+html.native-app #app-boot-splash.is-zoom .smoac-loader__draw--upper,
+html.native-app #app-boot-splash.is-zoom .smoac-loader__draw--lower {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+html.native-app #app-boot-splash.is-zoom .smoac-loader__streak {
+  opacity: 0;
+}
+
+html.native-app #app-boot-splash.is-zoom .smoac-loader__star {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes app-boot-wave-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(-68%, -34%, 0) scale(2);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-14%, -50%, 0) scale(2);
+  }
+}
+
+@keyframes app-boot-wave-drift {
+  from {
+    transform: translate3d(-14%, -50%, 0) scale(2);
+  }
+  to {
+    transform: translate3d(16%, -38%, 0) scale(2);
+  }
+}
+
+@keyframes app-boot-loader-star {
+  0%,
+  64% {
+    opacity: 0;
+    transform: scale(0.62);
+  }
+  74% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  80% {
+    opacity: 0.92;
+    transform: scale(0.98);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes app-boot-splash-zoom {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.85);
+    opacity: 0;
+  }
+}
+
+/* The hero ribbon morphs a live blur. Hide it while the cover is up so it
+   does not steal the phone's GPU from the opening S. */
+html.native-app:has(#app-boot-splash) .home-hero__aurora-light {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.native-app #app-boot-splash .app-boot-splash__wave-motion {
+    animation: none;
+    will-change: auto;
+    opacity: 1;
+    transform: translateY(-50%) scale(2);
+  }
+
+  html.native-app #app-boot-splash .app-boot-splash__mark {
+    opacity: 1;
+  }
+
+  html.native-app #app-boot-splash .smoac-loader__cycle,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__cycle,
+  html.native-app #app-boot-splash .smoac-loader__draw--upper,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--upper,
+  html.native-app #app-boot-splash .smoac-loader__draw--lower,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__draw--lower,
+  html.native-app #app-boot-splash .smoac-loader__streak--upper,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--upper,
+  html.native-app #app-boot-splash .smoac-loader__streak--lower,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__streak--lower,
+  html.native-app #app-boot-splash .smoac-loader__star,
+  html.native-app #app-boot-splash.is-drawn .smoac-loader__star {
+    animation: none;
+  }
+
+  html.native-app #app-boot-splash .smoac-loader__draw--upper,
+  html.native-app #app-boot-splash .smoac-loader__draw--lower {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  html.native-app #app-boot-splash .smoac-loader__star {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+
+  html.native-app #app-boot-splash.is-zoom .app-boot-splash__field {
+    transition: none;
+  }
+
+  html.native-app #app-boot-splash.is-zoom .app-boot-splash__mark {
+    animation: none;
+    opacity: 0;
+    transition: opacity 0.2s linear;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smoac-loader__cycle,
+  .smoac-loader__draw--upper,
+  .smoac-loader__draw--lower,
+  .smoac-loader__streak--upper,
+  .smoac-loader__streak--lower,
+  .smoac-loader__star {
+    animation: none;
+  }
+
+  .smoac-loader__cycle {
+    opacity: 1;
+  }
+
+  .smoac-loader__ghost {
+    opacity: 0;
+  }
+
+  .smoac-loader__draw--upper,
+  .smoac-loader__draw--lower {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  .smoac-loader:not(.smoac-loader--metered) .smoac-loader__percent {
+    display: none;
+  }
+
+  .smoac-loader__streak--upper,
+  .smoac-loader__streak--lower {
+    opacity: 0;
+  }
+
+  .smoac-loader__star {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}

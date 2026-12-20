@@ -1,40 +1,73 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Logo } from "@/components/ui/Logo";
+
+const INTERVIEW_SLIDE_EASE = [0.22, 1, 0.36, 1] as const;
+
+const interviewCardSlide = {
+  enter: (direction: number) => ({
+    x: direction >= 0 ? "100%" : "-100%",
+    opacity: 0,
+  }),
+  center: { x: 0, opacity: 1 },
+  exit: (direction: number) => ({
+    x: direction >= 0 ? "-100%" : "100%",
+    opacity: 0,
+    pointerEvents: "none" as const,
+  }),
+};
+import {
+  AGE_CONFIRMATION_ERROR,
+  LegalAgreementNotice,
+} from "@/components/legal/LegalAgreementNotice";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { useToast } from "@/components/ui/toast";
 import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useProfilePhotoCropSession } from "@/hooks/useProfilePhotoCropSession";
-import {
-  SPECIALIST_ONBOARDING_STEP_LABELS,
-  SPECIALIST_ONBOARDING_TOTAL_STEPS,
-} from "@/constants/specialist-onboarding-options";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { SPECIALIST_ONBOARDING_TOTAL_STEPS } from "@/constants/specialist-onboarding-options";
 import { LOGIN_PATH, SPECIALIST_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { getAuthSessionSnapshot } from "@/lib/auth-session-store";
 import { ApplicationSubmitError } from "@/lib/specialist-application-validation";
 import { submitSpecialistApplication } from "@/lib/specialist-application-submit";
 import {
+  clearSpecialistOnboardingDraft,
   findSpecialistApplicationByEmail,
   findSpecialistApplicationByUserId,
-  loadSpecialistOnboardingDraft,
+  loadSpecialistOnboardingDraftRecord,
+  parseSpecialistOnboardingDraftRecord,
   persistSpecialistOnboardingDraft,
 } from "@/lib/specialist-application-storage";
 import { patchAuthSessionAvatarUrl } from "@/lib/profiles/update-profile-avatar";
 import {
   getSpecialistOnboardingAuthGaps,
-  getSpecialistOnboardingMissingFields,
+  type SpecialistOnboardingStep,
 } from "@/lib/specialist-onboarding-validation";
-import { isValidEmail } from "@/lib/validation/email";
+import {
+  firstBeatIdForSection,
+  getSpecialistInterviewBeatError,
+  getSpecialistInterviewResumeBeatId,
+  isLastAccountInterviewBeat,
+  isSpecialistInterviewBeatRequired,
+  listSpecialistInterviewBeats,
+  resolveSpecialistInterviewBeatId,
+  type SpecialistInterviewBeatId,
+} from "@/lib/specialist-onboarding-interview";
+import { scrollDocumentToTop } from "@/lib/scroll-document-top";
+import { cn } from "@/lib/utils";
 import {
   INITIAL_SPECIALIST_ONBOARDING_STATE,
   type SpecialistOnboardingState,
 } from "@/types/specialist-application";
+import { SpecialistInterviewTrailIcon } from "@/components/auth/specialist/SpecialistInterviewTrailIcon";
 import { SpecialistOnboardingSteps } from "@/components/auth/specialist/SpecialistOnboardingSteps";
 import {
+  abandonUnconfirmedSpecialistSignupClient,
   sendSpecialistEmailVerificationCode,
   verifySpecialistEmailVerificationCode,
 } from "@/lib/auth/specialist-email-verify";
@@ -43,11 +76,75 @@ import {
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
 import { saveSpecialistSignupProfile } from "@/lib/profiles/profile-service";
+import {
+  trackCompleteRegistration,
+  trackSignupStarted,
+  trackSpecialistProfileCompleted,
+} from "@/lib/analytics/meta";
+import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
 
-type OnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
+type OnboardingStep = SpecialistOnboardingStep;
 
-function stepProgressPercent(step: OnboardingStep): number {
-  return Math.round(((step - 1) / SPECIALIST_ONBOARDING_TOTAL_STEPS) * 100);
+const INTERVIEW_KEYBOARD_CLASS = "specialist-interview-keyboard-open";
+const INTERVIEW_KEYBOARD_INSET_PX = 80;
+
+function isInterviewEditableField(target: EventTarget | null): target is HTMLElement {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement) return true;
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLSelectElement) return true;
+  return target.isContentEditable;
+}
+
+function readInterviewKeyboardInset(): number {
+  const viewport = window.visualViewport;
+  const height = viewport?.height ?? window.innerHeight;
+  const top = viewport?.offsetTop ?? 0;
+  const inset = Math.max(0, window.innerHeight - height - top);
+  return inset > INTERVIEW_KEYBOARD_INSET_PX ? inset : 0;
+}
+
+function specialistSessionMatchesEmail(email: string): boolean {
+  const session = getAuthSessionSnapshot();
+  const trimmed = email.trim().toLowerCase();
+  return Boolean(
+    session &&
+      session.role === "specialist" &&
+      trimmed.length > 0 &&
+      session.email.trim().toLowerCase() === trimmed
+  );
+}
+
+async function loadRemoteSpecialistOnboardingDraft(userId: string) {
+  const supabase = getMarketplaceAuthClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("onboarding_data")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return parseSpecialistOnboardingDraftRecord(data.onboarding_data);
+  } catch {
+    return null;
+  }
+}
+
+async function persistVerifiedOnboardingProgress(
+  state: SpecialistOnboardingState,
+  wizardStep: OnboardingStep,
+  wizardBeatId: SpecialistInterviewBeatId
+) {
+  persistSpecialistOnboardingDraft(state, { wizardStep, wizardBeatId });
+  if (!isMarketplaceSupabaseActive()) return;
+  const session = getAuthSessionSnapshot();
+  const supabase = getMarketplaceAuthClient();
+  if (!supabase || !session?.userId) return;
+  await saveSpecialistSignupProfile(supabase, session.userId, state, {
+    wizardStep,
+    wizardBeatId,
+  });
 }
 
 interface SpecialistOnboardingWizardProps {
@@ -58,27 +155,54 @@ export function SpecialistOnboardingWizard({
   onBackToRole,
 }: SpecialistOnboardingWizardProps) {
   const router = useRouter();
-  const { signInWithPassword, refreshSession } = useAuthSession();
+  const { signInWithPassword, refreshSession, isReady } = useAuthSession();
   const { showToast } = useToast();
-  const [step, setStep] = useState<OnboardingStep>(1);
-  const [state, setState] = useState<SpecialistOnboardingState>(() => {
-    if (typeof window === "undefined") {
-      return INITIAL_SPECIALIST_ONBOARDING_STATE;
-    }
-    return loadSpecialistOnboardingDraft() ?? INITIAL_SPECIALIST_ONBOARDING_STATE;
-  });
+  const [state, setState] = useState<SpecialistOnboardingState>(
+    INITIAL_SPECIALIST_ONBOARDING_STATE
+  );
+  const [beatId, setBeatId] = useState<SpecialistInterviewBeatId>(
+    "professional-type"
+  );
+  const [draftReady, setDraftReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitProgress, setSubmitProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [awaitingEmailConfirm, setAwaitingEmailConfirm] = useState<string | null>(
     null
   );
+  const awaitingEmailConfirmRef = useRef(false);
   const [emailOtpCode, setEmailOtpCode] = useState("");
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const [resendingConfirm, setResendingConfirm] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordFieldsError, setPasswordFieldsError] = useState(false);
   const [shakePasswordFields, setShakePasswordFields] = useState(false);
+  const [invalidFieldLabels, setInvalidFieldLabels] = useState<string[]>([]);
   const profilePhotoCrop = useProfilePhotoCropSession();
+  const pageRef = useRef<HTMLDivElement>(null);
+  const verifiedRef = useRef(false);
+  const credentialsRef = useRef({ email: "", password: "" });
+  const abandonTimerRef = useRef<number | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [ofAge, setOfAge] = useState(false);
+  const [stackMotion, setStackMotion] = useState<"forward" | "back">("forward");
+  const [cardPhase, setCardPhase] = useState<"idle" | "enter-pop" | "from-back">(
+    "idle"
+  );
+  const [slideDirection, setSlideDirection] = useState(1);
+  const lastAdvanceAtRef = useRef(0);
+  const stateRef = useRef(state);
+  const remoteSyncInFlightRef = useRef(false);
+  const remoteSyncQueuedRef = useRef(false);
+  const holdCompactRef = useRef(false);
+  const keyboardOpenRef = useRef(false);
+  const cardPhaseRef = useRef(cardPhase);
+  const compactReleaseTimerRef = useRef<number | null>(null);
+  const scheduleCompactReleaseRef = useRef<() => void>(() => {});
+  const reducedMotion = usePrefersReducedMotion();
+  cardPhaseRef.current = cardPhase;
+  awaitingEmailConfirmRef.current = Boolean(awaitingEmailConfirm);
+  stateRef.current = state;
 
   function flagPasswordFieldsError(message: string) {
     setError(message);
@@ -91,17 +215,413 @@ export function SpecialistOnboardingWizard({
     setError(null);
   }
 
-  const progressPercent = stepProgressPercent(step);
+  const accountAlreadyCreated = specialistSessionMatchesEmail(state.email);
 
   useEffect(() => {
-    persistSpecialistOnboardingDraft(state);
-  }, [state]);
+    if (accountAlreadyCreated) return;
+    trackSignupStarted("specialist");
+  }, [accountAlreadyCreated]);
+  const interviewContext = useMemo(
+    () => ({
+      skipPassword: accountAlreadyCreated,
+      serviceType: state.serviceType,
+    }),
+    [accountAlreadyCreated, state.serviceType]
+  );
+  const beats = useMemo(
+    () => listSpecialistInterviewBeats(interviewContext),
+    [interviewContext]
+  );
+  const beatIndex = Math.max(
+    0,
+    beats.findIndex((beat) => beat.id === beatId)
+  );
+  const beat = beats[beatIndex] ?? beats[0];
+  const currentBeatId = beat?.id ?? "professional-type";
+  const step: OnboardingStep = beat?.section ?? 1;
+  const upcomingBeats = beats.slice(beatIndex + 1);
+  const progressPercent =
+    beats.length <= 1
+      ? 0
+      : Math.round((beatIndex / (beats.length - 1)) * 100);
+  const missingFieldOptions = { skipPassword: accountAlreadyCreated };
+  verifiedRef.current = Boolean(verifiedEmail || accountAlreadyCreated);
+  credentialsRef.current = {
+    email: state.email,
+    password: state.password,
+  };
 
-  /* Each Continue / Back question should land the user at the top of the step. */
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
-  }, [step]);
+    if (beats.some((item) => item.id === beatId)) return;
+    const resolved = resolveSpecialistInterviewBeatId(beatId);
+    if (resolved && beats.some((item) => item.id === resolved)) {
+      setBeatId(resolved);
+      return;
+    }
+    setBeatId(beats[0]?.id ?? "professional-type");
+  }, [beats, beatId]);
+
+  useEffect(() => {
+    try {
+      const local = loadSpecialistOnboardingDraftRecord();
+      const session = getAuthSessionSnapshot();
+      const localState = local?.state ?? INITIAL_SPECIALIST_ONBOARDING_STATE;
+      const merged: SpecialistOnboardingState = {
+        ...localState,
+        email: localState.email.trim() || session?.email || "",
+        fullName: localState.fullName.trim() || session?.firstName?.trim() || "",
+      };
+      setState(merged);
+      setBeatId(
+        getSpecialistInterviewResumeBeatId(merged, {
+          skipPassword: specialistSessionMatchesEmail(merged.email),
+          savedBeatId: local?.wizardBeatId ?? null,
+          savedStep: local?.wizardStep ?? null,
+        })
+      );
+      if (specialistSessionMatchesEmail(merged.email)) {
+        setVerifiedEmail(merged.email.trim().toLowerCase());
+      }
+    } finally {
+      setDraftReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isReady || !draftReady) return;
+    const session = getAuthSessionSnapshot();
+    if (
+      session?.role !== "specialist" ||
+      !session.userId ||
+      !isMarketplaceSupabaseActive()
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void loadRemoteSpecialistOnboardingDraft(session.userId).then((remote) => {
+      if (cancelled || !remote?.state) return;
+      const remoteState = remote.state;
+      const hasProgress = Boolean(
+        remoteState.professionalType ||
+          remoteState.fullName.trim() ||
+          remoteState.displayName.trim() ||
+          remoteState.specialties.length > 0 ||
+          remoteState.bio.trim()
+      );
+      if (!hasProgress) return;
+      setState((localState) => ({
+        ...remoteState,
+        email: remoteState.email.trim() || session.email || localState.email,
+        fullName:
+          remoteState.fullName.trim() ||
+          session.firstName?.trim() ||
+          localState.fullName,
+        password: localState.password || remoteState.password,
+      }));
+      setBeatId(
+        getSpecialistInterviewResumeBeatId(remoteState, {
+          skipPassword: true,
+          savedBeatId: remote.wizardBeatId,
+          savedStep: remote.wizardStep,
+        })
+      );
+      setVerifiedEmail(session.email.trim().toLowerCase());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isReady, draftReady]);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    persistSpecialistOnboardingDraft(stateRef.current, {
+      wizardStep: step,
+      wizardBeatId: currentBeatId,
+    });
+  }, [draftReady, currentBeatId, step]);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const handle = window.setTimeout(() => {
+      persistSpecialistOnboardingDraft(state, {
+        wizardStep: step,
+        wizardBeatId: currentBeatId,
+      });
+    }, 400);
+    return () => window.clearTimeout(handle);
+  }, [draftReady, state, step, currentBeatId]);
+
+  useEffect(() => {
+    function flushDraft() {
+      if (!draftReady) return;
+      persistSpecialistOnboardingDraft(stateRef.current, {
+        wizardStep: step,
+        wizardBeatId: currentBeatId,
+      });
+    }
+    window.addEventListener("pagehide", flushDraft);
+    document.addEventListener("visibilitychange", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      document.removeEventListener("visibilitychange", flushDraft);
+    };
+  }, [draftReady, step, currentBeatId]);
+
+  const flushRemoteProgressSync = useCallback(async () => {
+    if (remoteSyncInFlightRef.current) return;
+    if (!remoteSyncQueuedRef.current) return;
+    if (!specialistSessionMatchesEmail(stateRef.current.email)) return;
+    remoteSyncQueuedRef.current = false;
+    remoteSyncInFlightRef.current = true;
+    try {
+      await persistVerifiedOnboardingProgress(
+        stateRef.current,
+        step,
+        currentBeatId
+      );
+    } finally {
+      remoteSyncInFlightRef.current = false;
+      if (remoteSyncQueuedRef.current) {
+        void flushRemoteProgressSync();
+      }
+    }
+  }, [step, currentBeatId]);
+
+  useEffect(() => {
+    if (!draftReady || !accountAlreadyCreated) return;
+    remoteSyncQueuedRef.current = true;
+    void flushRemoteProgressSync();
+  }, [draftReady, accountAlreadyCreated, currentBeatId, step, flushRemoteProgressSync]);
+
+  useEffect(() => {
+    if (abandonTimerRef.current) {
+      window.clearTimeout(abandonTimerRef.current);
+      abandonTimerRef.current = null;
+    }
+
+    function abandonUnverifiedProgress() {
+      if (verifiedRef.current) return;
+      /* Checking Mail for the 6-digit code must not delete the Auth user. */
+      if (awaitingEmailConfirmRef.current) return;
+      clearSpecialistOnboardingDraft();
+      const { email, password } = credentialsRef.current;
+      void abandonUnconfirmedSpecialistSignupClient({ email, password });
+    }
+
+    return () => {
+      if (verifiedRef.current) return;
+      if (awaitingEmailConfirmRef.current) return;
+      abandonTimerRef.current = window.setTimeout(() => {
+        if (window.location.pathname.startsWith("/create-account")) {
+          abandonTimerRef.current = null;
+          return;
+        }
+        abandonUnverifiedProgress();
+        abandonTimerRef.current = null;
+      }, 400);
+    };
+  }, []);
+
+  useEffect(() => {
+    const page = pageRef.current;
+
+    function setKeyboardCompact(active: boolean) {
+      document.body.classList.toggle(INTERVIEW_KEYBOARD_CLASS, active);
+      keyboardOpenRef.current = active;
+      setKeyboardOpen((prev) => (prev === active ? prev : active));
+    }
+
+    function keyboardIsOpen() {
+      if (readInterviewKeyboardInset() <= 0) return false;
+      const active = document.activeElement;
+      if (!page || !isInterviewEditableField(active) || !page.contains(active)) {
+        return false;
+      }
+      const rect = active.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const visibleBottom =
+        (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+      return rect.bottom > visibleBottom - 8;
+    }
+
+    function scheduleCompactRelease() {
+      if (holdCompactRef.current || cardPhaseRef.current !== "idle") return;
+      if (compactReleaseTimerRef.current != null) return;
+      compactReleaseTimerRef.current = window.setTimeout(() => {
+        compactReleaseTimerRef.current = null;
+        if (holdCompactRef.current || cardPhaseRef.current !== "idle") return;
+        if (keyboardIsOpen()) {
+          setKeyboardCompact(true);
+          return;
+        }
+        setKeyboardCompact(false);
+      }, 400);
+    }
+    scheduleCompactReleaseRef.current = scheduleCompactRelease;
+
+    function syncKeyboard() {
+      const active = keyboardIsOpen();
+      if (active) {
+        if (compactReleaseTimerRef.current != null) {
+          window.clearTimeout(compactReleaseTimerRef.current);
+          compactReleaseTimerRef.current = null;
+        }
+        setKeyboardCompact(true);
+        return;
+      }
+      scheduleCompactRelease();
+    }
+
+    function textEntryFrom(target: EventTarget | null) {
+      if (!(target instanceof Element) || !page?.contains(target)) return null;
+      const node =
+        target.closest("input, textarea") ??
+        target.closest("label")?.querySelector("input, textarea") ??
+        null;
+      if (node instanceof HTMLTextAreaElement) {
+        return node.disabled || node.readOnly ? null : node;
+      }
+      if (!(node instanceof HTMLInputElement)) return null;
+      if (node.disabled || node.readOnly) return null;
+      const type = node.type;
+      if (
+        type === "button" ||
+        type === "submit" ||
+        type === "checkbox" ||
+        type === "radio" ||
+        type === "file" ||
+        type === "range" ||
+        type === "color" ||
+        type === "hidden" ||
+        type === "reset" ||
+        type === "image"
+      ) {
+        return null;
+      }
+      return node;
+    }
+
+    function releaseLockedFields(focus: boolean) {
+      page?.querySelectorAll("[data-smoac-unlock]").forEach((node) => {
+        if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) return;
+        node.readOnly = false;
+        delete node.dataset.smoacUnlock;
+        if (!focus) return;
+        if (document.activeElement === node) node.blur();
+        try {
+          node.focus({ preventScroll: true });
+        } catch {
+          node.focus();
+        }
+      });
+    }
+
+    function onTouchStart(event: TouchEvent) {
+      const field = textEntryFrom(event.target);
+      if (!field || document.activeElement === field) return;
+      /* Locking an email field hides the keyboard’s address suggestion. */
+      if (field instanceof HTMLInputElement && field.type === "email") return;
+      /* Readonly at the moment of focus stops iOS from scrolling the page. */
+      field.dataset.smoacUnlock = "1";
+      field.readOnly = true;
+    }
+
+    function onTouchEnd(event: TouchEvent) {
+      if (!page?.querySelector("[data-smoac-unlock]")) return;
+      event.preventDefault();
+      releaseLockedFields(true);
+    }
+
+    function onTouchCancel() {
+      releaseLockedFields(false);
+    }
+
+    function onFocusIn(event: FocusEvent) {
+      if (!page?.contains(event.target as Node)) return;
+      if (!isInterviewEditableField(event.target)) return;
+      window.setTimeout(syncKeyboard, 60);
+    }
+
+    function onFocusOut() {
+      window.requestAnimationFrame(() => {
+        syncKeyboard();
+      });
+    }
+
+    syncKeyboard();
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", syncKeyboard);
+    window.addEventListener("focusin", onFocusIn);
+    window.addEventListener("focusout", onFocusOut);
+    page?.addEventListener("touchstart", onTouchStart, { capture: true });
+    page?.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
+    page?.addEventListener("touchcancel", onTouchCancel, { capture: true });
+    return () => {
+      viewport?.removeEventListener("resize", syncKeyboard);
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("focusout", onFocusOut);
+      page?.removeEventListener("touchstart", onTouchStart, true);
+      page?.removeEventListener("touchend", onTouchEnd, true);
+      page?.removeEventListener("touchcancel", onTouchCancel, true);
+      releaseLockedFields(false);
+      if (compactReleaseTimerRef.current != null) {
+        window.clearTimeout(compactReleaseTimerRef.current);
+        compactReleaseTimerRef.current = null;
+      }
+      document.body.classList.remove(INTERVIEW_KEYBOARD_CLASS);
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = pageRef.current;
+    if (!root) return;
+    const fields = [
+      ...root.querySelectorAll(
+        "input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]), textarea"
+      ),
+    ];
+    fields.forEach((el, index) => {
+      if (el instanceof HTMLTextAreaElement) {
+        el.enterKeyHint = "enter";
+        return;
+      }
+      if (!(el instanceof HTMLInputElement)) return;
+      el.enterKeyHint = index === fields.length - 1 ? "go" : "next";
+    });
+  }, [currentBeatId]);
+
+  /* Drop the slide transform once the card is resting, or iOS scrolls it on tap. */
+  useLayoutEffect(() => {
+    const root = pageRef.current;
+    root?.querySelectorAll(".interview-card").forEach((card) => {
+      card.removeAttribute("data-settled");
+    });
+    const timer = window.setTimeout(() => {
+      const card = pageRef.current?.querySelector(
+        ".interview-card-viewport > .interview-card"
+      );
+      card?.setAttribute("data-settled", "true");
+    }, 520);
+    return () => window.clearTimeout(timer);
+  }, [currentBeatId]);
+
+  /* Each Continue / Back question should land at the heading — not the CTA. */
+  useLayoutEffect(() => {
+    if (!draftReady || keyboardOpenRef.current) return;
+    const run = () => {
+      scrollDocumentToTop();
+    };
+    run();
+    const frame = window.requestAnimationFrame(run);
+    const retrySoon = window.setTimeout(run, 60);
+    const retryAfterPaint = window.setTimeout(run, 360);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(retrySoon);
+      window.clearTimeout(retryAfterPaint);
+    };
+  }, [currentBeatId, draftReady]);
 
   const goToPendingApplicationPortal = useCallback(async () => {
     const priorAvatar = getAuthSessionSnapshot()?.avatarUrl?.trim() || "";
@@ -152,19 +672,94 @@ export function SpecialistOnboardingWizard({
       };
     });
     setError(null);
+    setInvalidFieldLabels([]);
   }, []);
 
-  function handleBack() {
-    if (submitting) return;
-    if (step === 1) {
-      onBackToRole();
+  useEffect(() => {
+    if (cardPhase !== "enter-pop" && cardPhase !== "from-back") return;
+    const timeoutId = window.setTimeout(() => {
+      cardPhaseRef.current = "idle";
+      setCardPhase("idle");
+      holdCompactRef.current = false;
+      scheduleCompactReleaseRef.current();
+    }, 240);
+    return () => window.clearTimeout(timeoutId);
+  }, [cardPhase]);
+
+  function holdCompactThroughAdvance() {
+    if (!keyboardOpenRef.current) return;
+    holdCompactRef.current = true;
+    if (compactReleaseTimerRef.current != null) {
+      window.clearTimeout(compactReleaseTimerRef.current);
+      compactReleaseTimerRef.current = null;
+    }
+  }
+
+  function goToBeat(
+    nextId: SpecialistInterviewBeatId,
+    motion: "forward" | "back" = "forward"
+  ) {
+    const resolved = resolveSpecialistInterviewBeatId(nextId) ?? nextId;
+    holdCompactThroughAdvance();
+    if (resolved === beatId) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) focused.blur();
+    lastAdvanceAtRef.current = performance.now();
+    setError(null);
+    setInvalidFieldLabels([]);
+    setStackMotion(motion);
+    setSlideDirection(motion === "back" ? -1 : 1);
+    setBeatId(resolved);
+    if (reducedMotion) {
+      setCardPhase("idle");
+      cardPhaseRef.current = "idle";
+      holdCompactRef.current = false;
+      scheduleCompactReleaseRef.current();
       return;
     }
-    setStep((prev) => (prev - 1) as OnboardingStep);
-    setError(null);
+    setCardPhase(motion === "back" ? "from-back" : "enter-pop");
+  }
+
+  function isAdvanceLocked(): boolean {
+    return performance.now() - lastAdvanceAtRef.current < (reducedMotion ? 90 : 480);
+  }
+
+  function goToNextBeat() {
+    const next = beats[beatIndex + 1];
+    if (!next) return;
+    goToBeat(next.id, "forward");
+  }
+
+  function handleExit() {
+    if (accountAlreadyCreated) {
+      router.push("/");
+      return;
+    }
+    onBackToRole();
+  }
+
+  function handleBack() {
+    if (submitting || isAdvanceLocked()) return;
+    holdCompactThroughAdvance();
+    if (beatIndex <= 0) {
+      handleExit();
+      return;
+    }
+    const previous = beats[beatIndex - 1];
+    if (previous) goToBeat(previous.id, "back");
+  }
+
+  function handleSkip() {
+    if (submitting || isAdvanceLocked() || !beat) return;
+    if (isSpecialistInterviewBeatRequired(beat, state, interviewContext)) return;
+    goToNextBeat();
   }
 
   async function verifyEmailBeforeContinue(): Promise<boolean> {
+    if (!ofAge) {
+      setError(AGE_CONFIRMATION_ERROR);
+      return false;
+    }
     const trimmedEmail = state.email.trim().toLowerCase();
     const firstName = state.fullName.trim().split(/\s+/)[0] ?? "";
 
@@ -184,6 +779,11 @@ export function SpecialistOnboardingWizard({
         /* Local/dev without Supabase — allow continue after password checks. */
         setVerifiedEmail(trimmedEmail);
         setAwaitingEmailConfirm(null);
+        trackCompleteRegistration({
+          user_type: "specialist",
+          registration_method: "email",
+          userId: `dev-${trimmedEmail}`,
+        });
         return true;
       }
 
@@ -220,10 +820,18 @@ export function SpecialistOnboardingWizard({
         setVerifiedEmail(trimmedEmail);
         setAwaitingEmailConfirm(null);
         setEmailOtpCode("");
+        void persistVerifiedOnboardingProgress(
+          state,
+          3,
+          firstBeatIdForSection(3, interviewContext)
+        );
         return true;
       }
 
-      persistSpecialistOnboardingDraft(state);
+      persistSpecialistOnboardingDraft(state, {
+        wizardStep: step,
+        wizardBeatId: currentBeatId,
+      });
       setAwaitingEmailConfirm(trimmedEmail);
       setEmailOtpCode("");
       showToast({
@@ -237,56 +845,60 @@ export function SpecialistOnboardingWizard({
   }
 
   async function handleContinue() {
-    if (submitting) return;
+    if (submitting || isAdvanceLocked() || !beat) return;
+    holdCompactThroughAdvance();
 
-    if (step >= 1 && step <= 5) {
-      const stepGaps = getSpecialistOnboardingMissingFields(state).filter(
-        (field) => field.step === step
+    if (beat.id !== "preview") {
+      const beatError = getSpecialistInterviewBeatError(
+        beat,
+        state,
+        interviewContext,
+        confirmPassword
       );
-      if (step === 2) {
-        if (!isValidEmail(state.email)) {
-          setPasswordFieldsError(false);
-          setError("Enter a valid email — you’ll use it to sign in.");
-          return;
-        }
-        if (state.password.trim().length < 8) {
-          flagPasswordFieldsError("Create a password with at least 8 characters.");
-          return;
-        }
-        if (state.password !== confirmPassword) {
-          flagPasswordFieldsError("Passwords do not match.");
+      if (beatError) {
+        if (
+          (beat.id === "email" || beat.id === "password") &&
+          /password|match/i.test(beatError)
+        ) {
+          flagPasswordFieldsError(beatError);
           return;
         }
         setPasswordFieldsError(false);
-      }
-      if (stepGaps.length > 0) {
-        setError(`Complete required fields: ${stepGaps.map((g) => g.label).join(", ")}`);
+        setError(beatError);
+        if (beat.id === "service-type" || beat.id === "location") {
+          setInvalidFieldLabels(
+            beat.id === "service-type" ? ["Service type"] : ["Primary ZIP code"]
+          );
+        }
         return;
       }
+      setPasswordFieldsError(false);
+      setInvalidFieldLabels([]);
     }
 
-    if (step === 2) {
-      const verified = await verifyEmailBeforeContinue();
-      if (!verified) return;
-      setStep(3);
-      setError(null);
-      return;
-    }
-
-    if (step === 6) {
+    if (beat.id === "preview") {
       void handleSubmitApplication();
       return;
     }
 
-    if (step < SPECIALIST_ONBOARDING_TOTAL_STEPS) {
-      setStep((prev) => (prev + 1) as OnboardingStep);
-      setError(null);
+    if (isLastAccountInterviewBeat(beat.id, interviewContext)) {
+      if (accountAlreadyCreated) {
+        setVerifiedEmail(state.email.trim().toLowerCase());
+        goToNextBeat();
+        return;
+      }
+      const verified = await verifyEmailBeforeContinue();
+      if (!verified) return;
+      goToBeat(firstBeatIdForSection(3, interviewContext));
+      return;
     }
+
+    goToNextBeat();
   }
 
-  async function handleVerifyEmailCode() {
+  async function handleVerifyEmailCode(rawCode?: string) {
     if (!awaitingEmailConfirm) return;
-    const code = emailOtpCode.replace(/\s+/g, "").trim();
+    const code = (rawCode ?? emailOtpCode).replace(/\s+/g, "").trim();
     if (!/^\d{6}$/.test(code)) {
       setError("Enter the 6-digit code from your email.");
       return;
@@ -324,7 +936,18 @@ export function SpecialistOnboardingWizard({
       setVerifiedEmail(awaitingEmailConfirm.toLowerCase());
       setAwaitingEmailConfirm(null);
       setEmailOtpCode("");
-      setStep(3);
+      trackCompleteRegistration({
+        user_type: "specialist",
+        registration_method: "email",
+        userId: signInResult.session.userId,
+      });
+      void persistSignupAttribution(signInResult.session.userId);
+      goToBeat(firstBeatIdForSection(3, interviewContext));
+      void persistVerifiedOnboardingProgress(
+        state,
+        3,
+        firstBeatIdForSection(3, interviewContext)
+      );
       showToast({
         type: "success",
         message: "Email verified — continue your application.",
@@ -359,7 +982,12 @@ export function SpecialistOnboardingWizard({
           setVerifiedEmail(awaitingEmailConfirm.toLowerCase());
           setAwaitingEmailConfirm(null);
           setEmailOtpCode("");
-          setStep(3);
+          goToBeat(firstBeatIdForSection(3, interviewContext));
+          void persistVerifiedOnboardingProgress(
+            state,
+            3,
+            firstBeatIdForSection(3, interviewContext)
+          );
           showToast({
             type: "success",
             message: "Email already verified — continue your application.",
@@ -379,10 +1007,17 @@ export function SpecialistOnboardingWizard({
   async function handleSubmitApplication() {
     if (submitting) return;
 
-    const authGaps = getSpecialistOnboardingAuthGaps(state);
-    if (authGaps.length > 0 || state.password !== confirmPassword) {
-      setStep(2);
-      if (state.password !== confirmPassword && state.password.trim().length >= 8) {
+    const authGaps = getSpecialistOnboardingAuthGaps(state, missingFieldOptions);
+    if (
+      authGaps.length > 0 ||
+      (!accountAlreadyCreated && state.password !== confirmPassword)
+    ) {
+      goToBeat("email");
+      if (
+        !accountAlreadyCreated &&
+        state.password !== confirmPassword &&
+        state.password.trim().length >= 8
+      ) {
         flagPasswordFieldsError("Passwords do not match.");
       } else if (authGaps.some((g) => g.label.startsWith("Password"))) {
         flagPasswordFieldsError(
@@ -396,6 +1031,7 @@ export function SpecialistOnboardingWizard({
     }
 
     setSubmitting(true);
+    setSubmitProgress(null);
     setError(null);
 
     try {
@@ -406,7 +1042,7 @@ export function SpecialistOnboardingWizard({
         getAuthSessionSnapshot()?.email?.toLowerCase() !== trimmedEmail
       ) {
         setSubmitting(false);
-        setStep(2);
+        goToBeat("email");
         setError("Verify your email with the code we sent before submitting.");
         const gated = await verifyEmailBeforeContinue();
         if (!gated) return;
@@ -455,7 +1091,17 @@ export function SpecialistOnboardingWizard({
         }
       }
 
-      const submitResult = await submitSpecialistApplication(state, { userId });
+      const submitResult = await submitSpecialistApplication(state, {
+        userId,
+        onUploadProgress: setSubmitProgress,
+      });
+
+      trackSpecialistProfileCompleted({
+        city: state.city,
+        zip: state.zipCode,
+        userId,
+      });
+      void persistSignupAttribution(userId);
 
       showToast({
         type: "success",
@@ -482,22 +1128,51 @@ export function SpecialistOnboardingWizard({
       setError(message);
     } finally {
       setSubmitting(false);
+      setSubmitProgress(null);
     }
   }
 
   function continueLabel(): string {
-    if (submitting) return step === 2 ? "Verifying email…" : "Submitting…";
-    if (step === 6) return "Submit Application";
-    if (step === 2) return "Verify email & continue";
+    if (submitting) {
+      if (beat?.id === "preview") return "Submitting…";
+      if (
+        beat &&
+        isLastAccountInterviewBeat(beat.id, interviewContext) &&
+        !accountAlreadyCreated
+      ) {
+        return "Verifying email…";
+      }
+      return "Continue";
+    }
+    if (beat?.id === "preview") return "Submit Application";
+    if (
+      beat &&
+      isLastAccountInterviewBeat(beat.id, interviewContext) &&
+      !accountAlreadyCreated
+    ) {
+      return "Verify email & continue";
+    }
     return "Continue";
   }
 
-  const stepLabel = SPECIALIST_ONBOARDING_STEP_LABELS[step - 1];
+  const beatRequired = beat
+    ? isSpecialistInterviewBeatRequired(beat, state, interviewContext)
+    : true;
+  const verifyingEmail =
+    submitting &&
+    Boolean(beat) &&
+    beat.id !== "preview" &&
+    isLastAccountInterviewBeat(beat.id, interviewContext) &&
+    !accountAlreadyCreated;
 
   return (
     <>
       <div
-        className="login-page login-page--wizard login-page--specialist-onboarding"
+        ref={pageRef}
+        className={cn(
+          "login-page login-page--wizard login-page--specialist-onboarding login-page--interview-flow",
+          keyboardOpen && "login-page--interview-keyboard"
+        )}
         data-login-role="specialist"
       >
         <div className="login-page__canvas" aria-hidden>
@@ -516,39 +1191,98 @@ export function SpecialistOnboardingWizard({
           <div className="atmosphere-grain" />
         </div>
 
-        <div className="login-page__shell">
-          <header className="login-page__brand wizard-page-brand">
-            <Logo href="/" size="lg" priority className="wizard-page-brand__logo" />
-          </header>
+        <div className="login-page__shell interview-shell">
+          <div className="interview-stage">
+          <div className="interview-intro">
+            <h1 className="interview-intro__title">
+              {accountAlreadyCreated
+                ? "Let’s finish your specialist account"
+                : "Let’s create your specialist account"}
+            </h1>
+            <p className="interview-intro__sub">
+              {accountAlreadyCreated
+                ? "Saved on this device — pick up where you left off."
+                : "Just a few quick questions to get started."}
+            </p>
+          </div>
 
-          <div className="login-card wizard-card">
-            <div className="wizard-progress">
-              <div className="wizard-signup-reassure">
-                <p className="wizard-signup-reassure__title">Quick &amp; easy signup</p>
-                <p className="wizard-signup-reassure__sub">
-                  About 5 minutes — short steps, then you&apos;re in.
+          <div className="interview-card-viewport">
+          <AnimatePresence initial={false} custom={slideDirection} mode="popLayout">
+          <motion.form
+            key={currentBeatId}
+            custom={slideDirection}
+            variants={interviewCardSlide}
+            initial={reducedMotion ? false : "enter"}
+            animate="center"
+            exit="exit"
+            transition={
+              reducedMotion
+                ? { duration: 0 }
+                : { duration: 0.46, ease: INTERVIEW_SLIDE_EASE }
+            }
+            className={cn(
+              "login-card wizard-card interview-card",
+              currentBeatId === "preview" && "interview-card--preview",
+              beat &&
+                isLastAccountInterviewBeat(beat.id, interviewContext) &&
+                !accountAlreadyCreated &&
+                "interview-card--account-gate"
+            )}
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleContinue();
+            }}
+          >
+            <div className="interview-card__chrome">
+              <div className="interview-card__meta">
+                <span className="interview-card__icon-btn interview-card__icon-btn--spacer" />
+                <p className="interview-card__count">
+                  {progressPercent}% COMPLETE
                 </p>
+                <span className="interview-card__icon-btn interview-card__icon-btn--spacer" />
               </div>
-              <div className="wizard-progress__header">
-                <p className="wizard-progress__step">
-                  Step {step} of {SPECIALIST_ONBOARDING_TOTAL_STEPS}
-                </p>
-                <p className="wizard-progress__complete">
-                  {progressPercent}% complete
-                </p>
-              </div>
-              <p className="wizard-progress__label">{stepLabel}</p>
-              <div className="wizard-progress__track">
-                <div
-                  className="wizard-progress__fill"
-                  style={{ width: `${progressPercent}%` }}
-                />
+              <div
+                className="interview-progress"
+                role="img"
+                aria-label={`Section ${step} of ${SPECIALIST_ONBOARDING_TOTAL_STEPS}`}
+              >
+                {Array.from({ length: SPECIALIST_ONBOARDING_TOTAL_STEPS }, (_, index) => {
+                  const section = index + 1;
+                  return (
+                    <span
+                      key={section}
+                      className={
+                        section < step
+                          ? "interview-progress__seg interview-progress__seg--done"
+                          : section === step
+                            ? "interview-progress__seg interview-progress__seg--current"
+                            : "interview-progress__seg"
+                      }
+                    />
+                  );
+                })}
               </div>
             </div>
 
-            <div className="login-card__form">
+            {beat ? (
+              <>
+                <h2 className="interview-card__title">
+                  {currentBeatId === "email" && accountAlreadyCreated
+                    ? "Your sign-in email"
+                    : beat.title}
+                </h2>
+                <p className="interview-card__subtitle">
+                  {currentBeatId === "email" && accountAlreadyCreated
+                    ? "This email is verified. Continue to finish your application."
+                    : beat.subtitle}
+                </p>
+              </>
+            ) : null}
+
+            <div className="interview-card__field">
               <SpecialistOnboardingSteps
-                step={step}
+                beatId={currentBeatId}
                 state={state}
                 onPatch={(partial) => {
                   if (partial.password !== undefined) {
@@ -556,12 +1290,18 @@ export function SpecialistOnboardingWizard({
                   }
                   patchState(partial);
                 }}
-                onEditStep={(editStep) => setStep(editStep as OnboardingStep)}
+                onEditBeat={(nextBeat) => {
+                  const nextIndex = beats.findIndex((item) => item.id === nextBeat);
+                  goToBeat(nextBeat, nextIndex < beatIndex ? "back" : "forward");
+                }}
                 profilePhotoCrop={profilePhotoCrop}
                 confirmPassword={confirmPassword}
                 passwordFieldsError={passwordFieldsError}
                 shakePasswordFields={shakePasswordFields}
+                hidePasswordFields={accountAlreadyCreated}
+                emailLocked={accountAlreadyCreated}
                 onPasswordShakeEnd={() => setShakePasswordFields(false)}
+                invalidFieldLabels={invalidFieldLabels}
                 onConfirmPasswordChange={(value) => {
                   setConfirmPassword(value);
                   clearPasswordFieldsError();
@@ -569,40 +1309,120 @@ export function SpecialistOnboardingWizard({
               />
             </div>
 
-            <div className="login-form__section login-form__section--cta">
-              {error ? (
-                <p
-                  className="login-card__message login-card__message--error login-card__message--error-visible"
-                  role="alert"
-                >
-                  {error}
-                </p>
-              ) : null}
+            {error ? (
+              <p
+                className="login-card__message login-card__message--error login-card__message--error-visible"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
 
-              <div className="wizard-nav">
-                <button
+            <div className="interview-card__footer">
+              <div className="interview-card__actions">
+                <FastActivateButton
                   type="button"
-                  className="wizard-nav__back"
-                  onClick={handleBack}
+                  className="interview-back smoac-control"
+                  onActivate={handleBack}
                   disabled={submitting}
+                  aria-label={
+                    beatIndex <= 0
+                      ? "Back to account type"
+                      : "Back"
+                  }
                 >
-                  {step === 1 ? "Change role" : "Back"}
-                </button>
-                <button
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path
+                      d="M15 5 8 12l7 7"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </FastActivateButton>
+                <FastActivateButton
                   type="button"
-                  className="login-submit wizard-nav__continue"
-                  onClick={() => void handleContinue()}
-                  disabled={submitting}
+                  className="interview-continue smoac-control"
+                  disabled={
+                    submitting ||
+                    Boolean(
+                      beat &&
+                        isLastAccountInterviewBeat(beat.id, interviewContext) &&
+                        !ofAge
+                    )
+                  }
+                  onPointerDown={holdCompactThroughAdvance}
+                  onActivate={() => void handleContinue()}
                 >
-                  {continueLabel()}
-                </button>
+                  <span>{continueLabel()}</span>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+                    <path
+                      d="M5 12h14M13 6l6 6-6 6"
+                      stroke="currentColor"
+                      strokeWidth="1.85"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </FastActivateButton>
               </div>
+              {accountAlreadyCreated ? null : (
+                <p className="interview-signin">
+                  <span>Already have an account?</span>
+                  <Link href={LOGIN_PATH}>Sign in</Link>
+                </p>
+              )}
+              {!beatRequired ? (
+                <FastActivateButton
+                  type="button"
+                  className="interview-skip"
+                  onActivate={handleSkip}
+                  disabled={submitting}
+                >
+                  Skip
+                </FastActivateButton>
+              ) : null}
+              {accountAlreadyCreated ? null : (
+                <LegalAgreementNotice
+                  className="interview-legal"
+                  ofAge={ofAge}
+                  onOfAgeChange={setOfAge}
+                />
+              )}
             </div>
+          </motion.form>
+          </AnimatePresence>
+          </div>
 
-            <p className="wizard-footer-link">
-              <span>Already have an account?</span>
-              <Link href={LOGIN_PATH}>Log in</Link>
-            </p>
+          {upcomingBeats.length > 0 ? (
+            <ol
+              key={`${currentBeatId}-trail`}
+              className={cn(
+                "interview-trail",
+                stackMotion === "back"
+                  ? "interview-trail--from-back"
+                  : "interview-trail--from-ahead"
+              )}
+            >
+              {upcomingBeats.map((item, index) => (
+                <li
+                  key={item.id}
+                  className={`interview-trail__item interview-trail__item--${index + 1}`}
+                >
+                  <span className="interview-trail__icon">
+                    <SpecialistInterviewTrailIcon name={item.trailIcon} />
+                  </span>
+                  <span className="interview-trail__copy">
+                    <span className="interview-trail__title">{item.trailTitle}</span>
+                    <span className="interview-trail__hint">{item.trailHint}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+
+          <p className="interview-footnote">You can always edit this later.</p>
           </div>
         </div>
 
@@ -614,7 +1434,7 @@ export function SpecialistOnboardingWizard({
                 aria-live="polite"
                 aria-busy="true"
                 aria-label={
-                  step === 2
+                  verifyingEmail
                     ? "Verifying email"
                     : "Submitting profile to SMOAC admin"
                 }
@@ -622,10 +1442,11 @@ export function SpecialistOnboardingWizard({
                 <div className="wizard-submitting-overlay__panel">
                   <SmoacSavingMark
                     label={
-                      step === 2
+                      verifyingEmail
                         ? "Verifying your email"
                         : "Submitting profile to SMOAC admin"
                     }
+                    progress={verifyingEmail ? null : submitProgress}
                   />
                 </div>
               </div>,
@@ -642,8 +1463,6 @@ export function SpecialistOnboardingWizard({
               >
                 <div className="wizard-incomplete-modal__backdrop" aria-hidden />
                 <div className="wizard-email-otp-panel">
-                  <div className="wizard-email-otp-panel__glow" aria-hidden />
-                  <div className="wizard-email-otp-panel__sheen" aria-hidden />
                   <header className="wizard-email-otp-panel__header">
                     <h2
                       id="wizard-confirm-email-title"
@@ -665,10 +1484,12 @@ export function SpecialistOnboardingWizard({
                     aria-label="6-digit verification code"
                     value={emailOtpCode}
                     onChange={(e) => {
-                      setEmailOtpCode(
-                        e.target.value.replace(/[^\d]/g, "").slice(0, 6)
-                      );
+                      const next = e.target.value.replace(/[^\d]/g, "").slice(0, 6);
+                      setEmailOtpCode(next);
                       setError(null);
+                      if (next.length === 6) {
+                        void handleVerifyEmailCode(next);
+                      }
                     }}
                     placeholder="000000"
                     maxLength={6}
@@ -683,37 +1504,37 @@ export function SpecialistOnboardingWizard({
                       {error}
                     </p>
                   ) : null}
-                  <button
+                  <FastActivateButton
                     type="button"
                     className="login-submit wizard-email-otp-panel__verify"
-                    onClick={() => void handleVerifyEmailCode()}
+                    onActivate={() => void handleVerifyEmailCode()}
                     disabled={
                       submitting || emailOtpCode.replace(/\s+/g, "").length !== 6
                     }
                   >
                     {submitting ? "Verifying…" : "Verify"}
-                  </button>
+                  </FastActivateButton>
                   <p className="wizard-email-otp-panel__links">
-                    <button
+                    <FastActivateButton
                       type="button"
-                      onClick={() => void handleResendConfirmEmail()}
+                      onActivate={() => void handleResendConfirmEmail()}
                       disabled={resendingConfirm || submitting}
                     >
                       {resendingConfirm ? "Sending…" : "Resend code"}
-                    </button>
+                    </FastActivateButton>
                     <span aria-hidden>·</span>
-                    <button
+                    <FastActivateButton
                       type="button"
-                      onClick={() => {
+                      onActivate={() => {
                         setAwaitingEmailConfirm(null);
                         setEmailOtpCode("");
-                        setStep(2);
+                        goToBeat("email");
                         setError(null);
                       }}
                       disabled={submitting}
                     >
                       Change email
-                    </button>
+                    </FastActivateButton>
                   </p>
                 </div>
               </div>,

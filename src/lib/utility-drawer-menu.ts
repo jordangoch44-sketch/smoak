@@ -5,6 +5,7 @@ import {
   SPECIALIST_DASHBOARD_PATH,
 } from "@/lib/auth-routes";
 import { SITE_ROUTES } from "@/lib/navigation";
+import { clientProfileHeadingName } from "@/lib/profiles/client-profile-form";
 import type { PublicAuthRole } from "@/types/auth-roles";
 
 export const UTILITY_DRAWER_APP_VERSION = "0.1.0";
@@ -90,7 +91,16 @@ export function getUtilityDrawerAccountCard(options: {
   avatarUrl?: string | null;
 }): UtilityDrawerAccountCard {
   const { signedIn, role, firstName, displayName, email, avatarUrl } = options;
-  const initials = initialsFrom(firstName, displayName, email);
+  const name = signedIn
+    ? role === "specialist"
+      ? displayFirstName(firstName, displayName)
+      : clientProfileHeadingName({ firstName, displayName, email })
+    : "";
+  const initials = !signedIn
+    ? "SM"
+    : role === "specialist"
+      ? initialsFrom(firstName, displayName, email)
+      : initialsFrom(name, "", "") || "SM";
 
   if (!signedIn) {
     return {
@@ -104,7 +114,6 @@ export function getUtilityDrawerAccountCard(options: {
     };
   }
 
-  const name = displayFirstName(firstName, displayName);
   const profileHref =
     role === "specialist"
       ? `${SPECIALIST_DASHBOARD_PATH}/edit-profile`

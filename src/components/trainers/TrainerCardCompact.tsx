@@ -11,6 +11,7 @@ interface TrainerCardCompactProps {
   trainer: Trainer;
   priority?: boolean;
   layout?: TrainerCardCompactLayout;
+  sponsored?: boolean;
 }
 
 /** Horizontal list row — visible only below md (768px). */
@@ -18,12 +19,14 @@ export function TrainerCardCompact({
   trainer,
   priority = false,
   layout = "default",
+  sponsored = false,
 }: TrainerCardCompactProps) {
   return (
     <article
       className={cn(
         "trainer-card-compact md:hidden",
-        layout === "featured" && "trainer-card-compact--featured"
+        layout === "featured" && "trainer-card-compact--featured",
+        sponsored && "smoac-sponsored-ring"
       )}
     >
       <TrainerThumbnail

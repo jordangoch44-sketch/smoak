@@ -1,13 +1,17 @@
-import { isAdminDemoApplicationId } from "@/lib/admin-applications-seed";
+import { isMonetizationEnabled } from "@/lib/monetization";
+import { trainerProfilePath } from "@/lib/trainer-profile-path";
+import { trainers } from "@/data/trainers";
 import {
   getAdminSpecialistMeta,
   getAdminSpecialistMetaSnapshot,
   patchAdminSpecialistMeta,
 } from "@/lib/admin-specialist-meta-store";
+import { applySpecialistMembershipEntitlements } from "@/lib/admin-plan-override";
 import {
   getApprovedSpecialistProfileById,
   getApprovedSpecialistProfilesSnapshot,
   hideApprovedSpecialistProfileAsync,
+  patchApprovedSpecialistProfileFields,
   refreshApprovedSpecialistProfilesFromRemoteAsync,
   restoreApprovedSpecialistProfileAsync,
 } from "@/lib/approved-specialist-profiles-store";
@@ -15,8 +19,10 @@ import {
   getMarketplaceAuthClient,
   isMarketplaceSupabaseActive,
 } from "@/lib/auth/marketplace-auth";
+import { requestPublicCatalogRevalidate } from "@/lib/profiles/request-catalog-revalidate";
 import {
   fetchAdminSpecialistDirectory,
+  listingMembershipFromRow,
   setSpecialistProfileFlags,
   setSpecialistProfileOpsFields,
   updateSpecialistProfileBasics,
@@ -27,12 +33,17 @@ import {
   hideTrainerId,
   unhideTrainerId,
 } from "@/lib/hidden-trainers-store";
+import { isLivePublicCatalogMode } from "@/lib/public-catalog-mode";
 import {
   applySpecialistProfileOverrides,
   loadAllSpecialistOverrides,
 } from "@/lib/specialist-profile-overrides";
 import { saveTrainerProfileOverrides } from "@/lib/specialist-profile-store";
 import { parseTravelRadiusMiles } from "@/lib/specialist-service-area";
+import {
+  complimentaryProTrialDaysRemaining,
+  isComplimentaryProTrialActive,
+} from "@/lib/specialist-premium-trial";
 import {
   getSpecialistApplicationById,
   listSpecialistApplications,
@@ -58,17 +69,15 @@ export interface AdminSpecialistRow {
   sponsored: boolean;
   topRanked: boolean;
   isPremium: boolean;
+  membershipPlan?: "free" | "premium" | "platinum";
+  /** Complimentary Pro trial currently active. */
+  premiumTrialActive: boolean;
+  premiumTrialEndsAt: string | null;
+  premiumTrialDaysRemaining: number | null;
   isProtected: boolean;
   accountKind: "real" | "test";
   inSeedCatalog: boolean;
   profileHref: string;
-  /** Complimentary 30-day Pro trial started (ISO). */
-  premiumTrialStartedAt?: string | null;
-  premiumTrialEndsAt?: string | null;
-  premiumTrialActive?: boolean;
-  premiumTrialDaysRemaining?: number | null;
-  /** Paid Stripe Pro / Platinum (active or Stripe-trialing). */
-  isPaidPro?: boolean;
 }
 
 const EMPTY_DIRECTORY: Record<string, AdminSpecialistDirectoryEntry> =
@@ -84,7 +93,7 @@ function directorySignature(
     .sort()
     .map(
       (id) =>
-        `${id}:${map[id]?.status}:${map[id]?.trainer.name}:${map[id]?.trainer.featured}:${map[id]?.email ?? ""}`
+        `${id}:${map[id]?.status}:${map[id]?.trainer.name}:${map[id]?.trainer.featured}:${map[id]?.trainer.sponsored}:${map[id]?.trainer.topRanked}:${map[id]?.trainer.isPremium}:${map[id]?.trainer.membershipPlan ?? ""}:${map[id]?.email ?? ""}:${map[id]?.trial?.trialEndsAt ?? ""}:${map[id]?.trial?.isPaid ?? ""}:${map[id]?.trial?.adminOverrideActive ?? ""}`
     )
     .join("|");
 }
@@ -158,6 +167,10 @@ export async function refreshAdminSpecialistDirectoryFromRemote(): Promise<void>
   setAdminSpecialistDirectoryFromRemote(result.entries);
 }
 
+function mergeTrainerBase(base: Trainer, id: string): Trainer {
+  return applySpecialistProfileOverrides(base, loadAllSpecialistOverrides()[id]);
+}
+
 function statusToVisibility(
   status: string | undefined
 ): AdminSpecialistVisibility | null {
@@ -165,6 +178,28 @@ function statusToVisibility(
   if (status === "hidden") return "hidden";
   if (status === "archived") return "hidden";
   return null;
+}
+
+function trialFieldsFromDirectory(
+  id: string,
+  membershipPlan?: string | null
+): {
+  premiumTrialActive: boolean;
+  premiumTrialEndsAt: string | null;
+  premiumTrialDaysRemaining: number | null;
+} {
+  const trial = directoryById[id]?.trial ?? null;
+  const premiumTrialActive =
+    isMonetizationEnabled() &&
+    membershipPlan !== "platinum" &&
+    isComplimentaryProTrialActive(trial);
+  return {
+    premiumTrialActive,
+    premiumTrialEndsAt: trial?.trialEndsAt ?? null,
+    premiumTrialDaysRemaining: premiumTrialActive
+      ? complimentaryProTrialDaysRemaining(trial)
+      : null,
+  };
 }
 
 function applicationAsTrainerRow(
@@ -176,6 +211,11 @@ function applicationAsTrainerRow(
   const meta = getAdminSpecialistMeta(id);
   const approved = getApprovedSpecialistProfileById(id);
   const directory = directoryById[id]?.trainer;
+  const membershipPlan =
+    meta.membershipPlan ??
+    approved?.membershipPlan ??
+    directory?.membershipPlan ??
+    "free";
   return {
     id,
     name: app.displayName.trim() || app.fullName.trim() || id,
@@ -195,11 +235,18 @@ function applicationAsTrainerRow(
     topRanked:
       approved?.topRanked ?? directory?.topRanked ?? meta.topRanked ?? false,
     isPremium:
-      approved?.isPremium ?? directory?.isPremium ?? meta.isPremium ?? false,
+      typeof meta.isPremium === "boolean"
+        ? meta.isPremium
+        : (approved?.isPremium ?? directory?.isPremium ?? false),
+    membershipPlan,
+    ...trialFieldsFromDirectory(id, membershipPlan),
     isProtected: meta.isProtected ?? false,
     accountKind: meta.accountKind ?? "test",
     inSeedCatalog: false,
-    profileHref: `/trainers/${id}`,
+    profileHref: trainerProfilePath({
+      id,
+      slug: approved?.slug ?? directory?.slug ?? app.slug,
+    }),
   };
 }
 
@@ -210,6 +257,10 @@ function rowFromTrainer(
   directoryEmail?: string | null
 ): AdminSpecialistRow {
   const meta = getAdminSpecialistMeta(trainer.id);
+  const membershipPlan =
+    meta.membershipPlan ??
+    trainer.membershipPlan ??
+    (trainer.isPremium ? "premium" : "free");
   return {
     id: trainer.id,
     name: trainer.name,
@@ -226,11 +277,16 @@ function rowFromTrainer(
     featured: trainer.featured ?? meta.featured ?? false,
     sponsored: Boolean(trainer.sponsored) || Boolean(meta.sponsored),
     topRanked: Boolean(trainer.topRanked) || Boolean(meta.topRanked),
-    isPremium: Boolean(trainer.isPremium) || Boolean(meta.isPremium),
+    isPremium:
+      typeof meta.isPremium === "boolean"
+        ? meta.isPremium
+        : Boolean(trainer.isPremium),
+    membershipPlan,
+    ...trialFieldsFromDirectory(trainer.id, membershipPlan),
     isProtected: meta.isProtected ?? false,
     accountKind: meta.accountKind ?? (inSeedCatalog ? "test" : "real"),
     inSeedCatalog,
-    profileHref: `/trainers/${trainer.id}`,
+    profileHref: trainerProfilePath(trainer),
   };
 }
 
@@ -249,69 +305,105 @@ function resolveVisibility(
   return "active";
 }
 
+function usesLiveAdminRoster(): boolean {
+  return isLivePublicCatalogMode() || isMarketplaceSupabaseActive();
+}
+
 /**
- * Admin specialists table — live specialist_profiles directory + pending
- * applications only. Never the public seed catalog.
+ * Admin specialists table.
+ * Live: specialist_profiles directory + pending applications (never seed).
+ * Seed mode: demo trainers + local applications.
  */
 export function listAdminSpecialists(): AdminSpecialistRow[] {
   const hiddenIds = getHiddenTrainersSnapshot();
   const rows: AdminSpecialistRow[] = [];
   const seen = new Set<string>();
 
-  for (const [id, entry] of Object.entries(directoryById)) {
-    if (isAdminDemoApplicationId(id)) continue;
-    seen.add(id);
-    const visibility = resolveVisibility(id, hiddenIds);
-    const approved = getApprovedSpecialistProfileById(id);
-    rows.push(
-      rowFromTrainer(
-        approved ?? entry.trainer,
-        visibility,
-        false,
-        entry.email
-      )
-    );
-  }
-
-  /* Approved cache may be ahead of directory briefly after approve */
-  for (const [id, trainer] of Object.entries(
-    getApprovedSpecialistProfilesSnapshot()
-  )) {
-    if (isAdminDemoApplicationId(id)) continue;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    rows.push(
-      rowFromTrainer(
-        trainer,
-        resolveVisibility(id, hiddenIds),
-        false,
-        directoryById[id]?.email
-      )
-    );
-  }
-
-  for (const app of listSpecialistApplications()) {
-    /* Only pending apps appear here — approved live as profiles; rejected/archived are gone. */
-    if (isAdminDemoApplicationId(app.id)) continue;
-    if (app.profileStatus !== "PENDING_APPROVAL") continue;
-    if (seen.has(app.id)) continue;
-    seen.add(app.id);
-    const visibility = resolveVisibility(app.id, hiddenIds);
-    const fromApp = applicationAsTrainerRow(app.id, visibility);
-    if (fromApp) rows.push(fromApp);
-  }
-
-  /* Meta-only stubs (ops flags) without a profile row yet */
-  for (const id of Object.keys(getAdminSpecialistMetaSnapshot())) {
-    if (isAdminDemoApplicationId(id)) continue;
-    if (seen.has(id)) continue;
-    const fromApp = applicationAsTrainerRow(
-      id,
-      resolveVisibility(id, hiddenIds)
-    );
-    if (fromApp) {
+  if (usesLiveAdminRoster()) {
+    for (const [id, entry] of Object.entries(directoryById)) {
       seen.add(id);
-      rows.push(fromApp);
+      const visibility = resolveVisibility(id, hiddenIds);
+      const approved = getApprovedSpecialistProfileById(id);
+      rows.push(
+        rowFromTrainer(
+          approved ?? entry.trainer,
+          visibility,
+          false,
+          entry.email
+        )
+      );
+    }
+
+    /* Approved cache may be ahead of directory briefly after approve */
+    for (const [id, trainer] of Object.entries(
+      getApprovedSpecialistProfilesSnapshot()
+    )) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      rows.push(
+        rowFromTrainer(
+          trainer,
+          resolveVisibility(id, hiddenIds),
+          false,
+          directoryById[id]?.email
+        )
+      );
+    }
+
+    for (const app of listSpecialistApplications()) {
+      /* Only pending apps appear here — approved live as profiles; rejected/archived are gone. */
+      if (app.profileStatus !== "PENDING_APPROVAL") continue;
+      if (seen.has(app.id)) continue;
+      seen.add(app.id);
+      const visibility = resolveVisibility(app.id, hiddenIds);
+      const fromApp = applicationAsTrainerRow(app.id, visibility);
+      if (fromApp) rows.push(fromApp);
+    }
+
+    /* Meta-only stubs (ops flags) without a profile row yet */
+    for (const id of Object.keys(getAdminSpecialistMetaSnapshot())) {
+      if (seen.has(id)) continue;
+      const fromApp = applicationAsTrainerRow(
+        id,
+        resolveVisibility(id, hiddenIds)
+      );
+      if (fromApp) {
+        seen.add(id);
+        rows.push(fromApp);
+      }
+    }
+
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  const ids = new Set<string>(trainers.map((t) => t.id));
+  listSpecialistApplications().forEach((a) => ids.add(a.id));
+
+  for (const id of ids) {
+    const visibility = resolveVisibility(id, hiddenIds);
+    const seed = trainers.find((t) => t.id === id);
+
+    if (seed) {
+      const merged = mergeTrainerBase(seed, id);
+      const approved = getApprovedSpecialistProfileById(id);
+      rows.push(
+        rowFromTrainer(
+          {
+            ...merged,
+            featured: approved?.featured ?? merged.featured,
+            sponsored: approved?.sponsored ?? merged.sponsored,
+            topRanked: approved?.topRanked ?? false,
+            isPremium: approved?.isPremium ?? false,
+            membershipPlan: approved?.membershipPlan ?? merged.membershipPlan,
+          },
+          visibility,
+          true,
+          directoryById[id]?.email
+        )
+      );
+    } else {
+      const fromApp = applicationAsTrainerRow(id, visibility);
+      if (fromApp) rows.push(fromApp);
     }
   }
 
@@ -395,22 +487,6 @@ export async function setAdminSpecialistAccountKindAsync(
   return { ok: true };
 }
 
-/** @deprecated Prefer setAdminSpecialistProtectedAsync */
-export function setAdminSpecialistProtected(
-  trainerId: string,
-  isProtected: boolean
-): void {
-  void setAdminSpecialistProtectedAsync(trainerId, isProtected);
-}
-
-/** @deprecated Prefer setAdminSpecialistAccountKindAsync */
-export function setAdminSpecialistAccountKind(
-  trainerId: string,
-  accountKind: "real" | "test"
-): void {
-  void setAdminSpecialistAccountKindAsync(trainerId, accountKind);
-}
-
 export type AdminSpecialistFlag =
   | "featured"
   | "sponsored"
@@ -427,7 +503,21 @@ export async function setAdminSpecialistFlagAsync(
   flag: AdminSpecialistFlag,
   value: boolean
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  patchAdminSpecialistMeta(trainerId, { [flag]: value });
+  const premiumPlan = value ? "premium" : "free";
+  if (flag === "isPremium") {
+    patchAdminSpecialistMeta(trainerId, {
+      isPremium: value,
+      membershipPlan: premiumPlan,
+    });
+    patchApprovedSpecialistProfileFields(trainerId, {
+      isPremium: value,
+      membershipPlan: premiumPlan,
+      verified: value,
+    });
+  } else {
+    patchAdminSpecialistMeta(trainerId, { [flag]: value });
+    patchApprovedSpecialistProfileFields(trainerId, { [flag]: value });
+  }
 
   if (!isMarketplaceSupabaseActive()) return { ok: true };
 
@@ -436,34 +526,72 @@ export async function setAdminSpecialistFlagAsync(
     return { ok: false, message: "Authentication is not available." };
   }
 
-  const result = await setSpecialistProfileFlags(supabase, trainerId, {
-    [flag]: value,
-  });
-  if (!result.ok) {
-    console.warn(
-      "[SMOAC admin] specialist_profiles flag update failed:",
-      result.message
-    );
-    return result;
-  }
-
   if (flag === "isPremium") {
+    const { data: profileRow } = await supabase
+      .from("specialist_profiles")
+      .select("user_id, is_premium, profile_data")
+      .eq("id", trainerId)
+      .maybeSingle();
+    const currentPlan = listingMembershipFromRow(profileRow ?? {}).plan;
+    const plan = value
+      ? currentPlan === "platinum"
+        ? "platinum"
+        : "premium"
+      : "free";
     const userId =
-      getSpecialistApplicationById(trainerId)?.userId?.trim() || null;
-    if (userId) {
-      const { error } = await supabase
-        .from("user_roles")
-        .update({ is_premium: value, updated_at: new Date().toISOString() })
-        .eq("user_id", userId);
-      if (error) {
-        console.warn(
-          "[SMOAC admin] user_roles is_premium update failed:",
-          error.message
-        );
+      (typeof profileRow?.user_id === "string" && profileRow.user_id.trim()) ||
+      getSpecialistApplicationById(trainerId)?.userId?.trim() ||
+      null;
+
+    patchAdminSpecialistMeta(trainerId, {
+      isPremium: value,
+      membershipPlan: plan,
+    });
+    patchApprovedSpecialistProfileFields(trainerId, {
+      isPremium: value,
+      membershipPlan: plan,
+      verified: value,
+    });
+
+    if (value) {
+      /* Service-role override so trial expiry / Stripe sync cannot wipe Pro. */
+      const { changeAdminSpecialistPlan } = await import(
+        "@/lib/admin-specialist-plan-change-client"
+      );
+      const result = await changeAdminSpecialistPlan({
+        specialistId: trainerId,
+        plan,
+        method: "admin_override",
+        duration: { kind: "indefinite" },
+      });
+      if (!result.ok) {
+        return { ok: false, message: result.message };
       }
+      return { ok: true };
+    }
+
+    const entitlements = await applySpecialistMembershipEntitlements(supabase, {
+      userId,
+      specialistProfileId: trainerId,
+      plan,
+    });
+    if (!entitlements.ok) {
+      return entitlements;
+    }
+  } else {
+    const result = await setSpecialistProfileFlags(supabase, trainerId, {
+      [flag]: value,
+    });
+    if (!result.ok) {
+      console.warn(
+        "[SMOAC admin] specialist_profiles flag update failed:",
+        result.message
+      );
+      return result;
     }
   }
 
+  requestPublicCatalogRevalidate();
   await refreshApprovedSpecialistProfilesFromRemoteAsync();
   await refreshAdminSpecialistDirectoryFromRemote();
   return { ok: true };
@@ -523,21 +651,4 @@ export async function updateAdminSpecialistBasicsAsync(
   await refreshApprovedSpecialistProfilesFromRemoteAsync();
   await refreshAdminSpecialistDirectoryFromRemote();
   return { ok: true };
-}
-
-/** @deprecated Prefer updateAdminSpecialistBasicsAsync */
-export function updateAdminSpecialistBasics(
-  trainerId: string,
-  basics: {
-    profession?: string;
-    specialty?: string[];
-    city?: string;
-    state?: string;
-    neighborhood?: string;
-    zipCode?: string;
-    serviceType?: "in-person" | "virtual" | "both";
-    travelRadius?: string;
-  }
-): void {
-  void updateAdminSpecialistBasicsAsync(trainerId, basics);
 }

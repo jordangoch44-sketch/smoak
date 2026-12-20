@@ -24,7 +24,7 @@ src/
 │   ├── ui/                     # Primitives: Button, SaveButton, Logo, icons
 │   ├── layout/                 # SiteHeader, Footer, overlays, page transition
 │   ├── providers/              # AppProviders wrapper
-│   ├── home/                   # Hero, Sponsored, Top50, Categories, New
+│   ├── home/                   # Hero, Sponsored, Featured, Categories, New
 │   ├── explore/                # Explore page client + filters
 │   ├── trainers/               # Cards + SaveTrainerButton
 │   ├── profile/                # Trainer profile sections
@@ -32,7 +32,7 @@ src/
 │   ├── auth/                   # Login, create-account, onboarding
 │   ├── dashboard/              # Client + specialist dashboards
 │   ├── admin/                  # Owner/Staff admin UI only
-│   ├── brand/                  # SmoacWelcomeIntro, wordmark
+│   ├── brand/                  # Wordmark, saving mark
 │   ├── rankings/
 │   └── dev/                    # Dev-only utilities (SW cleanup)
 ├── contexts/                   # Auth, saved trainers, save toast
@@ -87,6 +87,20 @@ SaveTrainerButton (trainers/)
 
 Hearts sit in `TrainerCardSaveSlot` **outside** the card link. Nav badges use `formatSavedCountBadge` from `lib/saved-ui.ts`.
 
+### Inquiry thread
+
+```
+Contact Specialist (profile sheet)
+  → POST /api/inquiry/submit     first message (client)
+  → POST /api/inquiry/reply      later messages (client or specialist)
+  → inquiry_conversations / inquiry_messages
+  → Resend notify to the recipient only (Open conversation CTA)
+  → Client Inquiries tab / Specialist Inquiries card
+       list (avatar + name) → iMessage-style thread
+```
+
+Email is a ping, not the inbox. Deep links: `/client-dashboard?tab=messages&c=…` and `/specialist-dashboard?c=…`.
+
 ### Mobile chrome
 
 ```
@@ -106,12 +120,31 @@ Hearts sit in `TrainerCardSaveSlot` **outside** the card link. Nav badges use `f
         └── LegalDocumentPage   pricing, contact, faq, safety, privacy, terms, …
 ```
 
+### Specialist photos (dashboard → public profile)
+
+```
+SpecialistProfileMediaEditor          Pics/vids/slideshow (photos + PRO+ clips)
+  ├── ProfileMediaUploadField         avatar crop
+  ├── slideshow crop queue           4:5 baked JPEG
+  ├── phone clips                    PRO+ videos, 45s, signed upload
+  └── SpecialistTransformationsEditor PRO+ client results photos
+lib/media/specialist-media-upload.ts
+      photos: POST /api/media/specialist-application
+      videos:  POST /api/media/specialist-video → signed PUT to bucket
+saveManagedSpecialistProfileEdits → application media URLs + specialist_profiles
+Public hero: ProfileHeroCoverGallery + slideshow-frame.ts
+```
+
+Do not persist data-URL photos when a specialist id is available — `isUrl()` strips them on save.
+
+Name mapping (do not rename): `photoNotes` ↔ `media.trainingVideoUrls` (slideshow photos, not videos). Real videos: `videoNotes` (PRO+ phone clips, 45s max). `videoPostersJson` is the chosen pin thumbnail still + duration. `slideshowFramesJson` is leftover framing for older listings.
+
 ### Specialist profile reviews (separate sources)
 
 ```
 ProfileReviewMeta          ★ rating + total + source tags (catalog/demo)
 SmoacReviewsSection        live SMOAC reviews (Supabase via useSpecialistReviews)
-Reviews                    Google / seed review list (never merged with SMOAC)
+ProfileGoogleReviewsLink   Google / seed review link (never merged with SMOAC)
 ```
 
 Submit path: `lib/reviews/specialist-reviews-client.ts` → RPC `submit_specialist_review`.  
@@ -136,16 +169,9 @@ Explore: ExploreSearchToolbar + ExploreFiltersDrawer
 
 Search entry on mobile is bottom-nav Search → `/explore?focus=search`.
 
-### Welcome intro
+### City Rankings
 
-```
-SiteIntroBoot (root layout, pre-paint) → SiteWelcomeIntroGate → SmoacWelcomeIntro + WelcomeHyperspaceField
-```
-
-- First visit only (`localStorage` `smoac_site_intro_seen`). Replay: `/?replay-intro=1`.
-- Boot script covers `/` before paint so the homepage never peeks under the warp.
-- Cover z-index sits below `--z-welcome-intro` (10050) so the hyperspace layer is visible.
-- Do not lock document scroll for the site intro; do not add full-screen `pointer-events: none` on `.app-main`.
+`/rankings` — `RankingsHero` (navy fade into the selected metro skyline; default **San Diego** when no ZIP/geo) + SMOAC review board. Skyline map: `lib/ranking-hero.ts`.
 
 ## Mobile vs desktop patterns
 
@@ -167,7 +193,6 @@ Use these instead of magic numbers:
 - `--z-profile-sheet` (header + 40)
 - `--z-profile-gallery` (header + 200) — above sheet + toolbar
 - `--z-modal` (1000000) — login gate, inquiry, review modal
-- `--z-welcome-intro` (10050) — homepage light-speed splash (above header)
 
 ## Imports
 

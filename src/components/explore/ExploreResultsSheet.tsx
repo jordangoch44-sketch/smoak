@@ -9,11 +9,13 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { CloseIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 /** Results panel height as % of the map shell */
 const RESULTS_HEIGHT_PCT = 88;
-/** Drag down this far (px) from open to return to map */
+/** Drag down this far (px) from the chrome to return to map */
 const DISMISS_DRAG_PX = 72;
 /** Fast downward flick also dismisses */
 const DISMISS_VELOCITY = 0.85;
@@ -22,9 +24,9 @@ interface ExploreResultsSheetProps {
   children: ReactNode;
   resultCount: number;
   className?: string;
-  showSearchHere?: boolean;
-  searchHereLoading?: boolean;
-  onSearchHere?: () => void;
+  searchLoading?: boolean;
+  /** Catalog has not arrived — keep the results bar, without a zero count. */
+  catalogPending?: boolean;
 }
 
 function seeResultsLabel(count: number): string {
@@ -35,15 +37,15 @@ function seeResultsLabel(count: number): string {
 
 /**
  * Split Search views: map-first + compact “See results” CTA,
- * then a fly-up list panel. Drag down (chrome or list-at-top) returns to map.
+ * then a fly-up list panel. Drag the handle (or tap X) returns to the map;
+ * the list itself only scrolls so card taps are not stolen.
  */
 export function ExploreResultsSheet({
   children,
   resultCount,
   className,
-  showSearchHere = false,
-  searchHereLoading = false,
-  onSearchHere,
+  searchLoading = false,
+  catalogPending = false,
 }: ExploreResultsSheetProps) {
   const [open, setOpen] = useState(false);
   const [dragOffset, setDragOffset] = useState(0);
@@ -55,8 +57,6 @@ export function ExploreResultsSheet({
     lastY: number;
     lastT: number;
     velocity: number;
-    active: boolean;
-    fromBody: boolean;
   } | null>(null);
 
   const closeToMap = useCallback(() => {
@@ -77,14 +77,10 @@ export function ExploreResultsSheet({
   }, [open]);
 
   const beginDrag = useCallback(
-    (
-      event: ReactPointerEvent<HTMLElement>,
-      options: { fromBody: boolean; captureTarget: HTMLElement }
-    ) => {
+    (event: ReactPointerEvent<HTMLElement>) => {
       if (!open || event.button !== 0) return;
-      if (options.fromBody) {
-        const body = bodyRef.current;
-        if (!body || body.scrollTop > 1) return;
+      if ((event.target as HTMLElement).closest(".explore-split__close")) {
+        return;
       }
 
       dragRef.current = {
@@ -93,14 +89,10 @@ export function ExploreResultsSheet({
         lastY: event.clientY,
         lastT: performance.now(),
         velocity: 0,
-        active: !options.fromBody,
-        fromBody: options.fromBody,
       };
 
-      if (!options.fromBody) {
-        event.preventDefault();
-        options.captureTarget.setPointerCapture(event.pointerId);
-      }
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
     },
     [open]
   );
@@ -116,31 +108,14 @@ export function ExploreResultsSheet({
     drag.lastY = event.clientY;
     drag.lastT = now;
 
-    const delta = event.clientY - drag.startY;
-
-    if (drag.fromBody && !drag.active) {
-      const body = bodyRef.current;
-      if (!body) return;
-      /* Only take over once the user pulls down while already at top */
-      if (delta <= 8 || body.scrollTop > 1) return;
-      drag.active = true;
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        /* ignore */
-      }
-    }
-
-    if (!drag.active) return;
     event.preventDefault();
-    setDragOffset(Math.max(0, delta));
+    setDragOffset(Math.max(0, event.clientY - drag.startY));
   }, []);
 
   const endDrag = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
-      const wasActive = drag.active;
       const delta = Math.max(0, event.clientY - drag.startY);
       const velocity = drag.velocity;
       dragRef.current = null;
@@ -149,11 +124,6 @@ export function ExploreResultsSheet({
         event.currentTarget.releasePointerCapture(event.pointerId);
       } catch {
         /* already released */
-      }
-
-      if (!wasActive) {
-        setDragOffset(0);
-        return;
       }
 
       if (delta >= DISMISS_DRAG_PX || velocity >= DISMISS_VELOCITY) {
@@ -175,30 +145,27 @@ export function ExploreResultsSheet({
     >
       {!open ? (
         <div className="explore-split__cta-dock">
-          {showSearchHere ? (
-            <button
-              type="button"
-              className="smoac-control explore-split__search-here"
-              onClick={onSearchHere}
-              disabled={searchHereLoading || !onSearchHere}
-            >
-              <span className="explore-split__search-here__label">
-                {searchHereLoading ? "Searching…" : "Search here"}
-              </span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="smoac-control explore-split__cta"
-            onClick={openResults}
+          <FastActivateButton
+            className={cn(
+              "smoac-control explore-split__cta",
+              searchLoading && "explore-split__cta--searching"
+            )}
+            onActivate={openResults}
+            aria-busy={searchLoading}
           >
             <span className="explore-split__cta-label">
-              {seeResultsLabel(resultCount)}
+              {catalogPending
+                ? "See results"
+                : searchLoading
+                  ? "Searching…"
+                  : seeResultsLabel(resultCount)}
             </span>
-            <span className="explore-split__cta-chevron" aria-hidden>
-              ⌃
-            </span>
-          </button>
+            {searchLoading ? null : (
+              <span className="explore-split__cta-chevron" aria-hidden>
+                ⌃
+              </span>
+            )}
+          </FastActivateButton>
         </div>
       ) : null}
 
@@ -212,7 +179,9 @@ export function ExploreResultsSheet({
           open
             ? {
                 height: `${RESULTS_HEIGHT_PCT}%`,
-                transform: `translateY(${dragOffset}px)`,
+                ...(dragOffset > 0
+                  ? { transform: `translateY(${dragOffset}px)` }
+                  : {}),
               }
             : undefined
         }
@@ -222,17 +191,7 @@ export function ExploreResultsSheet({
       >
         <div
           className="explore-split__chrome"
-          onPointerDown={(event) => {
-            if (
-              (event.target as HTMLElement).closest(".explore-split__map-btn")
-            ) {
-              return;
-            }
-            beginDrag(event, {
-              fromBody: false,
-              captureTarget: event.currentTarget,
-            });
-          }}
+          onPointerDown={beginDrag}
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
@@ -247,28 +206,16 @@ export function ExploreResultsSheet({
               </h2>
               <p className="explore-split__hint">Drag down for map</p>
             </div>
-            <button
-              type="button"
-              className="smoac-control explore-split__map-btn"
-              onClick={closeToMap}
+            <FastActivateButton
+              className="smoac-control explore-split__close"
+              onActivate={closeToMap}
+              aria-label="Close results"
             >
-              Map
-            </button>
+              <CloseIcon className="h-5 w-5" />
+            </FastActivateButton>
           </div>
         </div>
-        <div
-          ref={bodyRef}
-          className="explore-split__body"
-          onPointerDown={(event) =>
-            beginDrag(event, {
-              fromBody: true,
-              captureTarget: event.currentTarget,
-            })
-          }
-          onPointerMove={moveDrag}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-        >
+        <div ref={bodyRef} className="explore-split__body">
           {children}
         </div>
       </section>

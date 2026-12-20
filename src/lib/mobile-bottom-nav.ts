@@ -2,11 +2,11 @@ import {
   CLIENT_DASHBOARD_PATH,
   getDashboardPathForRole,
   LOGIN_PATH,
+  SPECIALIST_DASHBOARD_INQUIRIES_HREF,
   SPECIALIST_DASHBOARD_OVERVIEW_HREF,
   SPECIALIST_DASHBOARD_PATH,
   SPECIALIST_DASHBOARD_PROFILE_TAB_HREF,
 } from "@/lib/auth-routes";
-import { JOIN_FLOW_PATH } from "@/lib/join-flow";
 import { SITE_ROUTES } from "@/lib/navigation";
 import type { AuthSession } from "@/types/auth";
 import { getUserRole, isLoggedIn } from "@/lib/specialist-saves";
@@ -15,10 +15,26 @@ import { getInitials } from "@/lib/utils";
 export type MobileBottomNavItemId =
   | "home"
   | "search"
+  | "clients"
   | "saved"
   | "profile";
 
-export type MobileBottomNavGlyph = "home" | "search" | "heart" | "chart" | "user";
+export type MobileBottomNavGlyph =
+  | "home"
+  | "search"
+  | "heart"
+  | "dumbbell"
+  | "chart"
+  | "user";
+
+/** Tab order — drives panel slide direction. Clients only appears for specialists. */
+export const MOBILE_BOTTOM_NAV_ORDER: readonly MobileBottomNavItemId[] = [
+  "home",
+  "search",
+  "clients",
+  "saved",
+  "profile",
+];
 
 export interface MobileBottomNavItem {
   id: MobileBottomNavItemId;
@@ -33,7 +49,6 @@ const PROFILE_NAV_PATHS = [
   SITE_ROUTES.profile,
   LOGIN_PATH,
   "/signin",
-  JOIN_FLOW_PATH,
   CLIENT_DASHBOARD_PATH,
 ] as const;
 
@@ -76,11 +91,33 @@ export function isSpecialistDashboardProfileTab(
     return true;
   }
   if (pathname !== SPECIALIST_DASHBOARD_PATH) return false;
+  if (isSpecialistInquiriesTab(pathname, searchParams)) return false;
   const tab = specialistDashboardTab(searchParams);
-  return tab !== "overview" && tab !== "plan";
+  return tab !== "overview" && tab !== "plan" && tab !== "clients";
 }
 
-/** Specialist dashboard overview / plan tab — Favorites slot when logged in. */
+/** Specialist Inquiries tab. `tab=clients` is the old roster URL. */
+export function isSpecialistInquiriesTab(
+  pathname: string,
+  searchParams?: URLSearchParams | null
+): boolean {
+  if (pathname !== SPECIALIST_DASHBOARD_PATH) return false;
+  const view = searchParams?.get("view")?.trim().toLowerCase() ?? "";
+  if (view === "inquiries" || Boolean(searchParams?.get("c")?.trim())) {
+    return true;
+  }
+  return specialistDashboardTab(searchParams) === "clients";
+}
+
+/** @deprecated Use isSpecialistInquiriesTab. */
+export function isSpecialistDashboardClientsTab(
+  pathname: string,
+  searchParams?: URLSearchParams | null
+): boolean {
+  return isSpecialistInquiriesTab(pathname, searchParams);
+}
+
+/** Specialist dashboard overview / plan tab — Overview slot when logged in. */
 export function isSpecialistDashboardOverviewTab(
   pathname: string,
   searchParams?: URLSearchParams | null
@@ -107,6 +144,14 @@ export function isExploreNavPath(pathname: string): boolean {
   return isExplorePath(pathname);
 }
 
+/** Workouts tab — client training carousel. Slot id stays `saved` so tab order is unchanged. */
+export function isWorkoutsNavPath(pathname: string): boolean {
+  return (
+    pathname === SITE_ROUTES.workouts ||
+    pathname.startsWith(`${SITE_ROUTES.workouts}/`)
+  );
+}
+
 export function getMobileBottomNavItems(
   session: AuthSession | null
 ): MobileBottomNavItem[] {
@@ -127,14 +172,28 @@ export function getMobileBottomNavItems(
       href: SITE_ROUTES.exploreSearchFocus,
       label: "Search",
     },
+    ...(isSpecialist
+      ? [
+          {
+            id: "clients" as const,
+            href: SPECIALIST_DASHBOARD_INQUIRIES_HREF,
+            label: "Inquiries",
+          },
+        ]
+      : []),
     isSpecialist
       ? {
           id: "saved",
           href: SPECIALIST_DASHBOARD_OVERVIEW_HREF,
-          label: "Overview",
+          label: "Business",
           glyph: "chart",
         }
-      : { id: "saved", href: SITE_ROUTES.saved, label: "Favorites", glyph: "heart" },
+      : {
+          id: "saved",
+          href: SITE_ROUTES.workouts,
+          label: "Workouts",
+          glyph: "dumbbell",
+        },
     { id: "profile", href: profileHref, label: "Profile" },
   ];
 }
@@ -196,7 +255,7 @@ export function getMobileBottomNavProfilePresentation(
 /**
  * Single source of truth for bottom-nav active state.
  * Search owns all `/explore` routes (Specialists tab removed).
- * Specialists: Favorites slot = dashboard overview; Profile = edit-profile tab.
+ * Specialists: Overview slot = dashboard overview; Profile = live marketplace view.
  */
 export function isActiveNavItem(
   itemId: MobileBottomNavItemId,
@@ -208,10 +267,11 @@ export function isActiveNavItem(
       return pathname === SITE_ROUTES.home;
     case "search":
       return isExplorePath(pathname);
+    case "clients":
+      return isSpecialistInquiriesTab(pathname, searchParams);
     case "saved":
       return (
-        pathname === SITE_ROUTES.saved ||
-        pathname.startsWith(`${SITE_ROUTES.saved}/`) ||
+        isWorkoutsNavPath(pathname) ||
         isSpecialistDashboardOverviewTab(pathname, searchParams)
       );
     case "profile":
@@ -229,14 +289,7 @@ export function getActiveMobileBottomNavItemId(
   pathname: string,
   searchParams?: URLSearchParams
 ): MobileBottomNavItemId | null {
-  const ids: MobileBottomNavItemId[] = [
-    "home",
-    "search",
-    "saved",
-    "profile",
-  ];
-
-  for (const id of ids) {
+  for (const id of MOBILE_BOTTOM_NAV_ORDER) {
     if (isActiveNavItem(id, pathname, searchParams)) {
       return id;
     }

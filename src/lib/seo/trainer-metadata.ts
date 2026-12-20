@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
-import { formatProviderLocation } from "@/lib/provider-location";
+import { formatIndexableProviderLocation } from "@/lib/seo/specialist-search-places";
 import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
+import { SPECIALIST_SHARE_IMAGE } from "@/lib/seo/specialist-share-image";
 import { absoluteUrl } from "@/lib/seo/site-url";
+import {
+  publicTrainerSlug,
+  trainerProfilePath,
+  type TrainerPublicIdentity,
+} from "@/lib/trainer-profile-path";
 import type { Trainer } from "@/types/trainer";
 
 function truncate(text: string, max: number): string {
@@ -10,28 +16,25 @@ function truncate(text: string, max: number): string {
   return `${trimmed.slice(0, max - 1).trimEnd()}…`;
 }
 
-function pickTrainerOgImage(trainer: Trainer): string | undefined {
-  const candidates = [
-    trainer.heroImage,
-    trainer.image,
-    trainer.galleryImages?.[0],
-    trainer.pinnedPhotos?.[0],
-  ];
-  for (const raw of candidates) {
-    const url = raw?.trim() ?? "";
-    if (!url) continue;
-    if (/^(https?:\/\/|\/)/i.test(url)) return url;
-  }
-  return undefined;
+export function specialistShareImageUrl(
+  origin: string,
+  trainer: TrainerPublicIdentity
+): string {
+  const base = origin.replace(/\/$/, "");
+  const key = encodeURIComponent(publicTrainerSlug(trainer));
+  return `${base}/api/og/specialist/${key}?v=2`;
 }
 
-export function buildTrainerPageMetadata(trainer: Trainer): Metadata {
+export function buildTrainerPageMetadata(
+  trainer: Trainer,
+  shareImageUrl: string
+): Metadata {
   const profession =
     resolveTrainerProfessionCategory(trainer) ||
     trainer.profession?.trim() ||
     "Wellness Specialist";
   const location =
-    formatProviderLocation(trainer) ||
+    formatIndexableProviderLocation(trainer) ||
     trainer.city?.trim() ||
     trainer.location?.trim() ||
     "";
@@ -46,12 +49,12 @@ export function buildTrainerPageMetadata(trainer: Trainer): Metadata {
       `${trainer.name} is a ${profession}${location ? ` in ${location}` : ""}. View session rates, reviews, and specialties on SMOAC.`,
     160
   );
-  const canonical = absoluteUrl(`/trainers/${encodeURIComponent(trainer.id)}`);
-  const image = pickTrainerOgImage(trainer);
+  const canonical = absoluteUrl(trainerProfilePath(trainer));
 
   return {
     title,
     description,
+    robots: { index: true, follow: true },
     alternates: { canonical },
     openGraph: {
       title: trainer.name,
@@ -59,13 +62,20 @@ export function buildTrainerPageMetadata(trainer: Trainer): Metadata {
       url: canonical,
       type: "website",
       siteName: "SMOAC",
-      ...(image ? { images: [{ url: image, alt: trainer.name }] } : {}),
+      images: [
+        {
+          url: shareImageUrl,
+          width: SPECIALIST_SHARE_IMAGE.width,
+          height: SPECIALIST_SHARE_IMAGE.height,
+          alt: `${trainer.name} on SMOAC`,
+        },
+      ],
     },
     twitter: {
-      card: image ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title: trainer.name,
       description,
-      ...(image ? { images: [image] } : {}),
+      images: [shareImageUrl],
     },
   };
 }

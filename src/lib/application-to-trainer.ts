@@ -1,8 +1,13 @@
+import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
 import { getDefaultZipForMarketplaceCity } from "@/lib/marketplace-city-default-zip";
 import { zipCodeToCoordinates } from "@/lib/geo/zip-centroids";
 import { enrichSpecialistApplicationFields } from "@/lib/specialist-application-fields";
-import { firstNameFromPersonName } from "@/lib/specialist-display-name";
+import {
+  firstNameFromPersonName,
+  specialistPersonNameForSearch,
+} from "@/lib/specialist-display-name";
 import { parseTravelToClients } from "@/types/specialist-service-area";
+import { parseTrainingOptions } from "@/types/specialist-training-options";
 import {
   parseTravelRadiusMiles,
   travelToClientsFromLegacyRadius,
@@ -10,30 +15,20 @@ import {
 import { normalizeProfileStyle } from "@/lib/specialist-profile-style";
 import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
 import { parseGender } from "@/lib/gender";
+import {
+  resolveApplicationSessionPriceRange,
+  withSyncedSessionPrices,
+} from "@/lib/session-price";
+import {
+  sanitizeMarketplaceSpecialties,
+  syncHomepageSpecialties,
+} from "@/lib/specialty-display";
 import type {
   SpecialistApplication,
   SpecialistOnboardingState,
 } from "@/types/specialist-application";
 import type { SpecialistProfileOverrides } from "@/types/specialist-profile-edit";
 import type { Trainer } from "@/types/trainer";
-
-function parsePrice(value: unknown): number {
-  if (typeof value === "number") {
-    return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-  }
-  if (typeof value !== "string") return 0;
-  const digits = value.replace(/[^\d.]/g, "");
-  const parsed = Number.parseFloat(digits);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
-}
-
-function resolveApplicationSessionPrice(
-  app: SpecialistOnboardingState | SpecialistApplication
-): number {
-  const oneOnOne = parsePrice(app.pricing?.oneOnOnePrice);
-  if (oneOnOne > 0) return oneOnOne;
-  return parsePrice(app.pricing?.onlineCoachingPrice);
-}
 
 function linesToUrls(raw: string): string[] {
   return raw
@@ -58,7 +53,6 @@ function buildSessionExperience(
     : [];
   items.push(...days);
   items.push(...blocks);
-  if (state.pricing?.groupTrainingAvailable) items.push("Small group training");
   if (state.pricing?.freeConsultationAvailable) items.push("Free consultation");
   return [...new Set(items)];
 }
@@ -70,7 +64,7 @@ export function applicationToTrainer(
 ): Trainer {
   const enriched = enrichSpecialistApplicationFields(app);
   /* Never invent a marketplace price — go-live gate requires a real session rate. */
-  const pricePerSession = resolveApplicationSessionPrice(app);
+  const sessionPrice = resolveApplicationSessionPriceRange(app.pricing);
   const city = app.city?.trim() ?? "";
   const neighborhood = app.neighborhood?.trim() ?? "";
   const location = [neighborhood, city, app.state]
@@ -105,7 +99,13 @@ export function applicationToTrainer(
     app.media?.profilePhotoUrl?.trim() || "/trainers/placeholder.jpg";
   const mediaUrls = linesToUrls(app.media?.trainingVideoUrls ?? "");
   const headline = app.headline?.trim() ?? "";
-  const specialties = Array.isArray(app.specialties) ? app.specialties : [];
+  const specialties = sanitizeMarketplaceSpecialties(
+    Array.isArray(app.specialties) ? app.specialties : []
+  );
+  const homepageSpecialties = syncHomepageSpecialties(
+    specialties,
+    app.homepageSpecialties
+  );
   const certifications = Array.isArray(app.certifications)
     ? app.certifications.filter((c) => c?.name?.trim())
     : [];
@@ -116,13 +116,18 @@ export function applicationToTrainer(
       specialty: specialties,
     }) ||
     app.professionalType?.trim() ||
-    "Personal Trainer";
+    "Personal Training";
   const coachingPhilosophy = app.coachingPhilosophy?.trim() ?? "";
   const bestClientTypes = app.bestClientTypes ?? "";
 
   return {
     id,
+    slug: app.slug?.trim() || undefined,
     name: app.displayName?.trim() || app.fullName?.trim() || "Specialist",
+    specialistPersonName: specialistPersonNameForSearch(
+      app.fullName?.trim() ?? "",
+      app.displayName?.trim() ?? ""
+    ),
     specialistFirstName: (() => {
       const full = app.fullName?.trim() ?? "";
       const display = app.displayName?.trim() ?? "";
@@ -163,22 +168,31 @@ export function applicationToTrainer(
     travelRadius: app.travelRadius ?? "",
     travelToClients,
     serviceType,
+    trainingOptions: parseTrainingOptions(app.trainingOptions, {
+      groupTrainingAvailable: Boolean(app.pricing?.groupTrainingAvailable),
+      onlineCoachingAvailable: Boolean(app.onlineCoachingAvailable),
+      sessionExperience: buildSessionExperience(app),
+    }),
     sponsored: false,
     verified: app.profileStatus === "APPROVED",
     specialty: specialties,
+    homepageSpecialties,
     gender: parseGender(app.gender),
-    pricePerSession,
+    ...withSyncedSessionPrices({
+      pricePerSession: sessionPrice.max,
+      pricePerSessionMin: sessionPrice.min,
+      pricePerSessionMax: sessionPrice.max,
+    }),
+    offersFreeFirstSession: normalizeOffersFreeFirstSession(
+      app.offersFreeFirstSession
+    ),
     rating: 0,
     reviewCount: 0,
     galleryImages: mediaUrls.length > 0 ? mediaUrls : [photo],
     image: photo,
     heroImage: mediaUrls[0] || photo,
     bio: app.bio?.trim() || "",
-    bestFor: bestClientTypes
-      .split(/[,;\n]/)
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .slice(0, 8),
+    bestFor: bestClientTypes.trim() ? [bestClientTypes.trim()] : [],
     coachingStyle: coachingPhilosophy
       ? coachingPhilosophy
           .split(/[,;\n·]+/)
@@ -203,7 +217,7 @@ export function applicationToTrainer(
     ).map((src, index) => ({
       id: `t-${index}`,
       src,
-      alt: "Client transformation",
+      alt: "Client result",
     })),
     featured: false,
     certifications,
@@ -253,7 +267,7 @@ export function applicationToPreviewTrainer(
 export function applicationToProfileOverrides(
   app: SpecialistApplication
 ): SpecialistProfileOverrides {
-  const pricePerSession = resolveApplicationSessionPrice(app);
+  const priceRange = resolveApplicationSessionPriceRange(app.pricing);
   const zip = app.zipCode?.trim() ?? "";
   const neighborhood = app.neighborhood?.trim() ?? "";
   const coords =
@@ -261,6 +275,9 @@ export function applicationToProfileOverrides(
       ? { latitude: app.latitude, longitude: app.longitude }
       : zipCodeToCoordinates(zip);
 
+  const specialties = sanitizeMarketplaceSpecialties(
+    Array.isArray(app.specialties) ? app.specialties : []
+  );
   const trainingStyle = [
     app.coachingPhilosophy?.trim() ?? "",
     app.communicationStyle?.trim() ?? "",
@@ -277,15 +294,23 @@ export function applicationToProfileOverrides(
       resolveTrainerProfessionCategory({
         profession: app.professionalType,
         title: app.headline?.trim() ?? "",
-        specialty: Array.isArray(app.specialties) ? app.specialties : [],
+        specialty: specialties,
       }) || app.professionalType,
-    specialty: Array.isArray(app.specialties) ? app.specialties : [],
+    specialty: specialties,
+    homepageSpecialties: syncHomepageSpecialties(
+      specialties,
+      app.homepageSpecialties
+    ),
     certifications: Array.isArray(app.certifications) ? app.certifications : [],
     city: app.city?.trim() ?? "",
     state: app.state?.trim() ?? "",
     neighborhood,
     zipCode: zip,
     serviceType: app.serviceType || undefined,
+    trainingOptions: parseTrainingOptions(app.trainingOptions, {
+      groupTrainingAvailable: Boolean(app.pricing?.groupTrainingAvailable),
+      onlineCoachingAvailable: Boolean(app.onlineCoachingAvailable),
+    }),
     travelRadius: app.travelRadius ?? "",
     travelToClients:
       parseTravelToClients(app.travelToClients) ||
@@ -302,7 +327,12 @@ export function applicationToProfileOverrides(
     serviceArea: neighborhood ? [neighborhood] : [],
     serviceAreaDescription: app.serviceAreaDescription?.trim() ?? "",
     /* Keep 0 when unset — go-live gate / dashboard checklist should stay honest. */
-    pricePerSession,
+    pricePerSession: priceRange.max,
+    pricePerSessionMin: priceRange.min,
+    pricePerSessionMax: priceRange.max,
+    offersFreeFirstSession: normalizeOffersFreeFirstSession(
+      app.offersFreeFirstSession
+    ),
     bio: app.bio?.trim() ?? "",
     profilePhotoUrl: app.media?.profilePhotoUrl?.trim() ?? "",
     phone: app.phone?.trim() ?? "",
@@ -316,7 +346,15 @@ export function applicationToProfileOverrides(
     trainingStyle,
     servicesOffered: app.bestClientTypes?.trim() ?? "",
     transformationNotes: app.media?.transformationPhotoUrls?.trim() ?? "",
-    photoNotes: app.media?.trainingVideoUrls?.trim() ?? "",
+    ...(app.media?.trainingVideoUrls?.trim()
+      ? { photoNotes: app.media.trainingVideoUrls.trim() }
+      : {}),
+    ...(app.media?.introVideoUrl?.trim()
+      ? { introVideoUrl: app.media.introVideoUrl.trim() }
+      : {}),
+    ...(app.media?.profileVideoUrls?.trim()
+      ? { videoNotes: app.media.profileVideoUrls.trim() }
+      : {}),
     slideshowFramesJson: app.media?.slideshowFramesJson?.trim() ?? "",
     bookingAvailability: buildSessionExperience(app).join(", "),
     profileStyle: app.profileStyle

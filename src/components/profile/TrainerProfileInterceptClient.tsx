@@ -1,77 +1,82 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 import { TrainerProfilePageClient } from "@/components/profile/TrainerProfilePageClient";
 import { useTrainerWithOverrides } from "@/hooks/useTrainerWithOverrides";
-import { refreshApprovedSpecialistProfilesFromRemote } from "@/lib/approved-specialist-profiles-store";
-import { getMarketplaceAuthClient } from "@/lib/auth/marketplace-auth";
+import {
+  mergeApprovedSpecialistProfileLocal,
+  refreshApprovedSpecialistProfilesFromRemote,
+} from "@/lib/approved-specialist-profiles-store";
+import { fetchApprovedSpecialistFromApp } from "@/lib/profiles/fetch-approved-catalog-client";
 import {
   clearPrimedTrainer,
   peekPrimedTrainer,
 } from "@/lib/primed-trainer-profile";
-import { specialistProfileFromRow, enrichTrainersWithSpecialistFirstNames } from "@/lib/profiles/specialist-profiles-db";
-import type { SpecialistProfileRow } from "@/types/database";
+import { overlayTrainerMembership } from "@/lib/trainer-sponsorship";
 import type { Trainer } from "@/types/trainer";
 
 /**
  * Soft-nav profile sheet — opens from primed card / in-memory catalog
  * immediately, then slides up with the full profile.
+ *
+ * Reads `useParams()` so Picks replace-navigations swap the specialist
+ * without waiting on the intercept server page, and without stacking history.
  */
 export function TrainerProfileInterceptClient({
   trainerId,
 }: {
   trainerId: string;
 }) {
-  const fromCatalog = useTrainerWithOverrides(trainerId);
-  const [primed] = useState(() => peekPrimedTrainer(trainerId));
+  const params = useParams();
+  const routeId =
+    typeof params?.id === "string" && params.id.length > 0
+      ? params.id
+      : trainerId;
+
+  const fromCatalog = useTrainerWithOverrides(routeId);
+  const [handoff, setHandoff] = useState<Trainer | null>(() =>
+    peekPrimedTrainer(routeId)
+  );
   const [fetched, setFetched] = useState<Trainer | null>(null);
 
   useEffect(() => {
-    clearPrimedTrainer(trainerId);
-  }, [trainerId]);
+    const next = peekPrimedTrainer(routeId);
+    setHandoff(next);
+    setFetched(null);
+    clearPrimedTrainer(routeId);
+  }, [routeId]);
+
+  const primed = handoff;
 
   useEffect(() => {
-    if (fromCatalog || primed) return;
-
     let cancelled = false;
 
     void (async () => {
       refreshApprovedSpecialistProfilesFromRemote();
 
-      const supabase = getMarketplaceAuthClient();
-      if (!supabase) return;
-
-      const { data, error } = await supabase
-        .from("specialist_profiles")
-        .select("*")
-        .eq("id", trainerId)
-        .eq("status", "approved")
-        .maybeSingle();
-
-      if (cancelled) return;
-
-      if (!error && data) {
-        const mapped = specialistProfileFromRow(data as SpecialistProfileRow);
-        const [enriched] = await enrichTrainersWithSpecialistFirstNames(
-          supabase,
-          [data as SpecialistProfileRow],
-          [mapped.trainer]
-        );
-        setFetched(enriched);
+      const resolved = await fetchApprovedSpecialistFromApp(routeId);
+      if (!cancelled && resolved) {
+        mergeApprovedSpecialistProfileLocal(resolved);
+        setFetched(resolved);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [fromCatalog, primed, trainerId]);
+  }, [routeId]);
 
-  const trainer = fromCatalog ?? primed ?? fetched;
+  const trainer = fetched
+    ? overlayTrainerMembership(fromCatalog ?? primed ?? fetched, fetched)
+    : fromCatalog ?? primed ?? fetched;
+  const resolvedId = trainer?.id ?? routeId;
 
   return (
     <TrainerProfilePageClient
-      trainerId={trainerId}
+      trainerId={resolvedId}
       initialTrainer={trainer ?? null}
+      intercept
     />
   );
 }

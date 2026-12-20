@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { buildWeekOverWeekTrend } from "@/lib/specialist-live-analytics";
+import { visitPathsFromSpecialistProfile } from "@/lib/specialist-profile-visits";
 
 const ANALYTICS_WINDOW_DAYS = 30;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -12,6 +13,7 @@ const SURFACE_LABELS: Record<string, string> = {
   home_sponsored: "Homepage sponsored",
   home_featured: "Homepage spotlight",
   home_new: "Homepage new",
+  home_nearby: "Homepage nearby",
   home_top50: "Homepage Top 50",
   home_ranking_boost: "Homepage ranking boost",
   profile_rail: "Profile discovery",
@@ -61,14 +63,15 @@ async function countEngagement(
 
 async function countProfileVisits(
   service: ServiceClient,
-  profilePath: string,
+  profilePaths: string[],
   sinceIso: string,
   untilIso?: string
 ): Promise<number> {
+  if (profilePaths.length === 0) return 0;
   let query = service
     .from("site_visits")
     .select("*", { count: "exact", head: true })
-    .eq("path", profilePath)
+    .in("path", profilePaths)
     .gte("occurred_at", sinceIso);
 
   if (untilIso) {
@@ -173,7 +176,7 @@ export async function GET() {
 
   const { data: profile, error: profileError } = await service
     .from("specialist_profiles")
-    .select("id")
+    .select("id, display_name, city, profile_data")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -205,10 +208,11 @@ export async function GET() {
     },
   };
 
-  const profileId = profile?.id as string | undefined;
-  if (!profileId) {
+  if (!profile?.id) {
     return NextResponse.json({ ok: true, counts: empty });
   }
+
+  const profileId = profile.id;
 
   const now = Date.now();
   const sinceIso = new Date(
@@ -216,7 +220,7 @@ export async function GET() {
   ).toISOString();
   const thisWeekSince = new Date(now - WEEK_MS).toISOString();
   const prevWeekSince = new Date(now - 2 * WEEK_MS).toISOString();
-  const profilePath = `/trainers/${profileId}`;
+  const visitPaths = visitPathsFromSpecialistProfile(profile);
 
   const [
     visitsRes,
@@ -240,7 +244,7 @@ export async function GET() {
     service
       .from("site_visits")
       .select("*", { count: "exact", head: true })
-      .eq("path", profilePath)
+      .in("path", visitPaths)
       .gte("occurred_at", sinceIso),
     service
       .from("saved_trainers")
@@ -255,8 +259,8 @@ export async function GET() {
       .eq("specialist_id", profileId)
       .gte("occurred_at", sinceIso)
       .limit(5000),
-    countProfileVisits(service, profilePath, thisWeekSince),
-    countProfileVisits(service, profilePath, prevWeekSince, thisWeekSince),
+    countProfileVisits(service, visitPaths, thisWeekSince),
+    countProfileVisits(service, visitPaths, prevWeekSince, thisWeekSince),
     countEngagement(service, profileId, "search_appearance", thisWeekSince),
     countEngagement(
       service,

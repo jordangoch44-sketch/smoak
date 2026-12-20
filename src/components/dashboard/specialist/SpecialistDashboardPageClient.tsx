@@ -1,66 +1,106 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  DashboardButton,
   DashboardLoadingState,
   DashboardPageShell,
   BoostVisibilityModal,
+  ManageBillingModal,
   PremiumTrialEndedModal,
+  SpecialistProfileWelcomeModal,
   SmoacProUpgradeModal,
+  DashboardSignOutConfirmModal,
 } from "@/components/dashboard/shared";
 import {
-  AnalyticsCard,
-  LeadsCard,
-  ProfileCompletionCard,
-  ReviewsCard,
+  BoostProfileCard,
   SubscriptionCard,
-  VisibilityRankingCard,
 } from "@/components/dashboard/specialist/cards";
-import { InquiryNotificationBanner } from "@/components/dashboard/specialist/InquiryNotificationBanner";
+import { SpecialistOverviewBoard } from "@/components/dashboard/specialist/SpecialistOverviewBoard";
+import { SpecialistActivationBoard } from "@/components/dashboard/specialist/SpecialistActivationBoard";
 import { ProTrialLastChanceBanner } from "@/components/dashboard/specialist/ProTrialLastChanceBanner";
-import { SpecialistDashboardAccountMenu } from "@/components/dashboard/specialist/SpecialistDashboardAccountMenu";
-import { SpecialistDashboardProfileHeader } from "@/components/dashboard/specialist/SpecialistDashboardProfileHeader";
 import { SpecialistDashboardProfilePreview } from "@/components/dashboard/specialist/SpecialistDashboardProfilePreview";
-import { SpecialistProGhostPreview } from "@/components/dashboard/specialist/SpecialistProGhostPreview";
-import { SpecialistPendingApprovalNotice } from "@/components/dashboard/specialist/SpecialistPendingApprovalNotice";
+import { SpecialistFirstTour } from "@/components/dashboard/specialist/SpecialistFirstTour";
+import { SpecialistLockedOverview } from "@/components/dashboard/specialist/SpecialistLockedOverview";
+import { AuroraPageHeader } from "@/components/ui/AuroraPageHeader";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { useSpecialistDashboard } from "@/hooks/useSpecialistDashboard";
 import { resubmitSpecialistApplicationForReviewAsync } from "@/lib/admin-applications-service";
+import { syncApprovedProfileFromApplicationAsync } from "@/lib/managed-specialist-profile";
 import {
+  profileMeetsPublicationMinimum,
+  resolveSpecialistActivationPhase,
+  scoreSavedProfile,
+} from "@/lib/specialist-profile-strength";
+import {
+  SPECIALIST_DASHBOARD_INQUIRIES_HREF,
   SPECIALIST_DASHBOARD_OVERVIEW_HREF,
   SPECIALIST_DASHBOARD_PATH,
   SPECIALIST_DASHBOARD_PROFILE_TAB_HREF,
+  SPECIALIST_DASHBOARD_WELCOME_HREF,
 } from "@/lib/auth-routes";
+import { SPECIALIST_ONBOARDING_RESUME_HREF } from "@/lib/join-flow";
 import {
+  growthProfileAccess,
+  isMonetizationEnabled,
+} from "@/lib/monetization";
+import {
+  canShowSpecialistGrowthAds,
   showsPremiumDashboard,
-  showsProfileFirstDashboard,
 } from "@/lib/specialist-dashboard-mode";
-import { getSpecialistProPreviewAnalytics } from "@/lib/specialist-dashboard-analytics";
 import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
 import {
   SMOAC_FREE_PLAN_LABEL,
   formatProTrialBadgeLabel,
+  isProPlusPlan,
+  membershipBadgeToneForSession,
   showProTrialLastChance,
-  showSpecialistFreeTrialPromo,
-  showSpecialistPaidUpgradePromo,
 } from "@/lib/specialist-premium";
+import {
+  readAppBillingLaunch,
+  withoutAppBillingLaunch,
+} from "@/lib/billing-app-handoff";
+import {
+  membershipPlanLabel,
+  type SmoacMembershipProduct,
+} from "@/lib/stripe/products";
 import { cn } from "@/lib/utils";
+import {
+  shouldShowSpecialistProfileWelcome,
+  resolveProfileWelcomeMembership,
+  PROFILE_WELCOME_AVATAR_TASK_ID,
+  PROFILE_WELCOME_PHOTOS_TASK_ID,
+} from "@/lib/specialist-profile-welcome";
+import {
+  SPECIALIST_TOUR_STEPS,
+  isSampleSpecialistTourAccount,
+  markSpecialistTourComplete,
+  readSpecialistTourComplete,
+  shouldOfferSpecialistTour,
+  specialistTourSurfaceMatches,
+  specialistTourTrialNote,
+} from "@/lib/specialist-first-tour";
 
-type FreeDashboardTab = "plan" | "profile";
+type FreeDashboardTab = "overview" | "profile";
 type PremiumDashboardTab = "overview" | "profile";
 
+/** Survives Strict Mode remounts; cleared on full reload so login can show it again. */
+const welcomeOpenedThisRuntime = new Set<string>();
+const welcomeDismissedThisRuntime = new Set<string>();
+/** Checkout opened from the app. Don't cover it with the welcome or tour. */
+let appBillingLaunchThisRuntime = false;
+
 const FREE_TABS: ReadonlyArray<{ id: FreeDashboardTab; label: string }> = [
-  { id: "plan", label: "Plan & upgrade" },
-  { id: "profile", label: "Edit profile" },
+  { id: "overview", label: "Business" },
+  { id: "profile", label: "Profile" },
 ];
 
 const PREMIUM_TABS: ReadonlyArray<{ id: PremiumDashboardTab; label: string }> = [
-  { id: "overview", label: "Overview" },
-  { id: "profile", label: "Edit profile" },
+  { id: "overview", label: "Business" },
+  { id: "profile", label: "Profile" },
 ];
 
-type SpecialistDashHeaderSurface = "overview" | "profile" | "plan" | "status";
+type SpecialistDashHeaderSurface = "overview" | "profile" | "status";
 
 function dashboardSubtitle(
   mode: ReturnType<typeof useSpecialistDashboard>["dashboardMode"]
@@ -68,26 +108,33 @@ function dashboardSubtitle(
   if (mode === "rejected") {
     return "Update your application, then request another review.";
   }
+  if (mode === "onboarding") {
+    return "Finish your application to send it for review.";
+  }
   if (mode === "pending") {
     return "Your application is under review.";
   }
   if (mode === "approved-free") {
     return "Your profile is live on Marketplace — deepen it anytime from Edit profile.";
   }
-  return "Manage your profile, leads, and marketplace visibility.";
+  return "Manage your profile, inquiries, and marketplace visibility.";
 }
 
-function scrollToInquiries() {
-  document
-    .getElementById("specialist-inquiries")
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+function parseFreeTab(
+  value: string | null,
+  openInquiries: boolean,
+  openEdit = false
+): FreeDashboardTab {
+  if (openInquiries || openEdit) return "profile";
+  return value === "overview" || value === "plan" ? "overview" : "profile";
 }
 
-function parseFreeTab(value: string | null): FreeDashboardTab {
-  return value === "plan" ? "plan" : "profile";
-}
-
-function parsePremiumTab(value: string | null): PremiumDashboardTab {
+function parsePremiumTab(
+  value: string | null,
+  openInquiries: boolean,
+  openEdit = false
+): PremiumDashboardTab {
+  if (openInquiries || openEdit) return "profile";
   return value === "overview" ? "overview" : "profile";
 }
 
@@ -95,26 +142,38 @@ function hrefForDashboardTab(tab: FreeDashboardTab | PremiumDashboardTab): strin
   if (tab === "profile") {
     return SPECIALIST_DASHBOARD_PROFILE_TAB_HREF;
   }
-  if (tab === "plan") {
-    return `${SPECIALIST_DASHBOARD_PATH}?tab=plan`;
-  }
   return SPECIALIST_DASHBOARD_OVERVIEW_HREF;
 }
 
 export function SpecialistDashboardPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const justSubmitted = searchParams.get("submitted") === "1";
   const tabParam = searchParams.get("tab");
-  const [freeTab, setFreeTab] = useState<FreeDashboardTab>(() =>
-    parseFreeTab(tabParam)
-  );
-  const [premiumTab, setPremiumTab] = useState<PremiumDashboardTab>(() =>
-    parsePremiumTab(tabParam)
-  );
+  const conversationParam = searchParams.get("c")?.trim() || "";
+  const inquiriesView = searchParams.get("view") === "inquiries";
+  const editView = searchParams.get("view") === "edit";
+  const openInquiries = Boolean(conversationParam) || inquiriesView;
+  const welcomeParam = searchParams.get("welcome") === "1";
+  const [tourPinned, setTourPinned] = useState(false);
+  const tourForce = searchParams.get("tour") === "1" || tourPinned;
+  const freeTab = parseFreeTab(tabParam, openInquiries, editView);
+  const premiumTab = parsePremiumTab(tabParam, openInquiries, editView);
   const [trialEndedOpen, setTrialEndedOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [upgradeSkipPick, setUpgradeSkipPick] = useState(false);
+  const [upgradeProduct, setUpgradeProduct] = useState<
+    SmoacMembershipProduct | undefined
+  >(undefined);
   const [boostOpen, setBoostOpen] = useState(false);
+  const [boostSeed, setBoostSeed] = useState<{
+    days: number;
+    dailyCents: number;
+  } | null>(null);
+  const [manageBillingOpen, setManageBillingOpen] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
   const [focusSection, setFocusSection] = useState<string | null>(() => {
     return searchParams.get("focus") || searchParams.get("section");
   });
@@ -122,6 +181,8 @@ export function SpecialistDashboardPageClient() {
   const [requestReviewError, setRequestReviewError] = useState<string | null>(
     null
   );
+  const [publishBusy, setPublishBusy] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   const {
     isReady,
@@ -129,41 +190,241 @@ export function SpecialistDashboardPageClient() {
     data,
     trainer,
     application,
-    profileCompletion,
-    completionChecklist,
+    formDefaults,
+    catalogPublished,
+    catalogKnown,
+    welcomeTasks,
+    welcomeAvatarUrl,
+    welcomeDisplayName,
     profileStatusLabel,
     analytics,
-    isPremium,
+    isPremium: sessionIsPremium,
     rankingRating,
     firstName,
     dashboardMode,
-    inquiryUnreadCount,
-    latestInquirySummary,
     handleSignOut,
     handleOpenInquiryLead,
-    handleDismissInquiryNotifications,
+    handleHideInquiry,
+    handleMarkInquiriesRead,
+    handleMarkInquiriesUnread,
+    isHydrated,
+    inquiriesLoading,
+    showSampleMetrics,
   } = useSpecialistDashboard();
 
   useEffect(() => {
+    if (searchParams.get("tab") !== "clients") return;
+    router.replace(SPECIALIST_DASHBOARD_INQUIRIES_HREF, { scroll: false });
+  }, [router, searchParams]);
+
+  useEffect(() => {
+    if (!isMonetizationEnabled()) return;
+    if (appBillingLaunchThisRuntime || readAppBillingLaunch(searchParams)) return;
     if (session?.premiumTrialJustEnded) {
       setTrialEndedOpen(true);
     }
-  }, [session?.premiumTrialJustEnded]);
+  }, [session?.premiumTrialJustEnded, searchParams]);
 
   useEffect(() => {
-    const promo = searchParams.get("promo");
-    if (promo === "pro") {
+    if (!isMonetizationEnabled()) return;
+    if (!isReady || !isHydrated) return;
+    const launch = readAppBillingLaunch(searchParams);
+    if (!launch) return;
+    appBillingLaunchThisRuntime = true;
+    if (session?.userId) welcomeDismissedThisRuntime.add(session.userId);
+
+    if (launch.kind === "billing") {
+      setManageBillingOpen(true);
+    } else if (launch.kind === "upgrade") {
+      setUpgradeProduct(launch.product);
+      setUpgradeSkipPick(true);
       setUpgradeOpen(true);
-    }
-    if (promo === "boost") {
+    } else if (canShowSpecialistGrowthAds(dashboardMode)) {
+      setBoostSeed({ days: launch.days, dailyCents: launch.dailyCents });
       setBoostOpen(true);
     }
-  }, [searchParams]);
+
+    const next = withoutAppBillingLaunch(searchParams);
+    const qs = next.toString();
+    router.replace(
+      qs ? `${SPECIALIST_DASHBOARD_PATH}?${qs}` : SPECIALIST_DASHBOARD_PATH,
+      { scroll: false }
+    );
+  }, [isReady, isHydrated, searchParams, dashboardMode, session?.userId, router]);
 
   useEffect(() => {
-    setFreeTab(parseFreeTab(tabParam));
-    setPremiumTab(parsePremiumTab(tabParam));
-  }, [tabParam]);
+    if (!isReady || !session || !isHydrated) return;
+    if (appBillingLaunchThisRuntime) return;
+    if (trialEndedOpen) return;
+    if (
+      shouldOfferSpecialistTour({
+        email: session.email,
+        userId: session.userId,
+        dashboardMode,
+        force: tourForce,
+        openInquiries,
+        completedOnAccount: session.specialistTourCompleted,
+      })
+    ) {
+      return;
+    }
+    const userId = session.userId;
+    if (userId && welcomeDismissedThisRuntime.has(userId)) {
+      return;
+    }
+    const openedThisRuntime = Boolean(
+      userId && welcomeOpenedThisRuntime.has(userId)
+    );
+    if (
+      !openedThisRuntime &&
+      !shouldShowSpecialistProfileWelcome({
+        session,
+        dashboardMode,
+        openInquiries,
+        force: welcomeParam,
+      })
+    ) {
+      return;
+    }
+    if (userId) {
+      welcomeOpenedThisRuntime.add(userId);
+    }
+    setWelcomeOpen(true);
+  }, [
+    isReady,
+    session,
+    isHydrated,
+    trialEndedOpen,
+    dashboardMode,
+    openInquiries,
+    welcomeParam,
+    tourForce,
+  ]);
+
+  useEffect(() => {
+    if (!session?.userId || !isSampleSpecialistTourAccount(session.email)) return;
+    if (session.specialistTourCompleted) return;
+    if (!readSpecialistTourComplete(session.userId)) return;
+    markSpecialistTourComplete(session.userId);
+  }, [session]);
+
+  const tourWasOpenRef = useRef(false);
+  const tourClosedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isReady || !session || !isHydrated) return;
+    if (appBillingLaunchThisRuntime) return;
+    if (trialEndedOpen) return;
+    if (tourClosedRef.current) {
+      if (!tourForce) tourClosedRef.current = false;
+      return;
+    }
+    const offer = shouldOfferSpecialistTour({
+      email: session.email,
+      userId: session.userId,
+      dashboardMode,
+      force: tourForce,
+      openInquiries,
+      completedOnAccount: session.specialistTourCompleted,
+    });
+    if (!offer) return;
+    if (session.userId) welcomeDismissedThisRuntime.add(session.userId);
+    setWelcomeOpen(false);
+    setTourOpen(true);
+  }, [
+    isReady,
+    session,
+    isHydrated,
+    trialEndedOpen,
+    dashboardMode,
+    openInquiries,
+    tourForce,
+  ]);
+
+  useEffect(() => {
+    if (tourOpen && !tourWasOpenRef.current) setTourStep(0);
+    tourWasOpenRef.current = tourOpen;
+  }, [tourOpen]);
+
+  useEffect(() => {
+    if (!tourOpen) return;
+    if (
+      searchParams.get("view") === "inquiries" ||
+      searchParams.get("tab") === "clients" ||
+      searchParams.get("c")?.trim()
+    ) {
+      return;
+    }
+    const step = SPECIALIST_TOUR_STEPS[tourStep];
+    if (!step) return;
+    const params = new URLSearchParams();
+    if (step.surface === "overview") params.set("tab", "overview");
+    else params.set("tab", "profile");
+    if (tourForce) params.set("tour", "1");
+    const href = `${SPECIALIST_DASHBOARD_PATH}?${params.toString()}`;
+    const current = `${SPECIALIST_DASHBOARD_PATH}?${searchParams.toString()}`;
+    if (
+      current === href &&
+      specialistTourSurfaceMatches(step.surface, searchParams)
+    ) {
+      return;
+    }
+    if (
+      specialistTourSurfaceMatches(step.surface, searchParams) &&
+      searchParams.get("welcome") !== "1" &&
+      searchParams.get("tour") === (tourForce ? "1" : null) &&
+      !searchParams.get("focus")
+    ) {
+      return;
+    }
+    router.replace(href, { scroll: false });
+  }, [tourOpen, tourStep, tourForce, searchParams, router]);
+
+  useEffect(() => {
+    if (!welcomeOpen) return;
+    if (
+      searchParams.get("view") === "inquiries" ||
+      searchParams.get("tab") === "clients" ||
+      searchParams.get("c")?.trim()
+    ) {
+      return;
+    }
+    const onProfileTab =
+      (showsPremiumDashboard(dashboardMode) && premiumTab === "profile") ||
+      (dashboardMode === "approved-free" && freeTab === "profile");
+    if (onProfileTab) return;
+    router.replace(
+      welcomeParam
+        ? SPECIALIST_DASHBOARD_WELCOME_HREF
+        : SPECIALIST_DASHBOARD_PROFILE_TAB_HREF,
+      { scroll: false }
+    );
+  }, [
+    welcomeOpen,
+    dashboardMode,
+    premiumTab,
+    freeTab,
+    welcomeParam,
+    searchParams,
+    router,
+  ]);
+
+  useEffect(() => {
+    if (readAppBillingLaunch(searchParams)) return;
+    const promo = searchParams.get("promo");
+    if (promo === "pro") {
+      openUpgrade();
+    }
+    if (promo === "boost" && canShowSpecialistGrowthAds(dashboardMode)) {
+      setBoostOpen(true);
+    }
+  }, [searchParams, dashboardMode]);
+
+  useEffect(() => {
+    if (!isReady || !session || !isHydrated) return;
+    if (dashboardMode !== "onboarding") return;
+    router.replace(SPECIALIST_ONBOARDING_RESUME_HREF);
+  }, [isReady, session, isHydrated, dashboardMode, router]);
 
   function replaceDashboardTab(tab: FreeDashboardTab | PremiumDashboardTab) {
     const nextHref = hrefForDashboardTab(tab);
@@ -174,6 +435,32 @@ export function SpecialistDashboardPageClient() {
     router.replace(nextHref, { scroll: false });
   }
 
+  function replaceConversationParam(id: string | null) {
+    const next = new URLSearchParams(searchParams.toString());
+    next.set("tab", "profile");
+    next.set("view", "inquiries");
+    if (id) next.set("c", id);
+    else next.delete("c");
+    const qs = next.toString();
+    router.replace(
+      qs ? `${SPECIALIST_DASHBOARD_PATH}?${qs}` : SPECIALIST_DASHBOARD_INQUIRIES_HREF,
+      { scroll: false }
+    );
+  }
+
+  async function handlePublishProfile() {
+    if (!application || application.profileStatus !== "APPROVED") return;
+    setPublishBusy(true);
+    setPublishError(null);
+    try {
+      const result = await syncApprovedProfileFromApplicationAsync(application);
+      if (!result.ok) {
+        setPublishError(result.message || "Unable to publish your profile.");
+      }
+    } finally {
+      setPublishBusy(false);
+    }
+  }
   async function handleRequestReview() {
     if (!application?.id) return;
     setRequestReviewBusy(true);
@@ -194,6 +481,14 @@ export function SpecialistDashboardPageClient() {
     return <DashboardLoadingState />;
   }
 
+  if (!isHydrated) {
+    return <DashboardLoadingState />;
+  }
+
+  if (dashboardMode === "onboarding") {
+    return <DashboardLoadingState message="Opening your application" />;
+  }
+
   const isLivePublished = profileStatusLabel === "Published";
   const statusTone =
     isLivePublished
@@ -202,20 +497,59 @@ export function SpecialistDashboardPageClient() {
         ? "rejected"
         : "pending";
 
-  const profileFirst = showsProfileFirstDashboard(dashboardMode);
-  const premiumDashboard = showsPremiumDashboard(dashboardMode);
+  const profileStrength = scoreSavedProfile(formDefaults);
+  const activationPhase = resolveSpecialistActivationPhase({
+    profileStatus: application?.profileStatus,
+    catalogPublished,
+    catalogKnown,
+  });
+  const showActivationBoard =
+    activationPhase === "under-review" ||
+    activationPhase === "changes-requested" ||
+    activationPhase === "approved-unpublished";
+  const activationEdit =
+    showActivationBoard &&
+    (editView ||
+      Boolean(searchParams.get("focus") || searchParams.get("section")));
+  const activationPreview =
+    showActivationBoard &&
+    searchParams.get("view") === "preview" &&
+    !activationEdit;
+  const canPublish =
+    activationPhase === "approved-unpublished" &&
+    formDefaults != null &&
+    profileMeetsPublicationMinimum(formDefaults);
+
+  const premiumDashboard =
+    showsPremiumDashboard(dashboardMode) && !showActivationBoard;
   const hasProfilePreview = Boolean(application && trainer);
+  const cityRanking =
+    data.ranking && trainer
+      ? {
+          rank: data.ranking.rank,
+          city: trainer.city,
+          listingTitle: data.ranking.listingTitle,
+        }
+      : null;
   const showsInquiries =
-    dashboardMode === "approved-free" ||
-    dashboardMode === "approved-premium" ||
-    dashboardMode === "demo-premium";
-  const isPendingGate =
-    dashboardMode === "pending" || dashboardMode === "rejected";
-  const isFreeLive = dashboardMode === "approved-free";
+    !showActivationBoard &&
+    (dashboardMode === "approved-free" ||
+      dashboardMode === "approved-premium" ||
+      dashboardMode === "demo-premium");
+
+  const isFreeLive = dashboardMode === "approved-free" && !showActivationBoard;
   const onProTrial = Boolean(session.premiumTrialActive);
+  const hadProTrial = Boolean(session.premiumTrialUsed);
+  const profileAccess = growthProfileAccess({
+    isPremium: sessionIsPremium,
+    isProPlus: isProPlusPlan(session.membershipPlan),
+  });
+  const isPremium = profileAccess.isPremium;
+  const isProPlus = profileAccess.isProPlus;
   const showLastChance = showProTrialLastChance(session);
 
-  const headerSurface: SpecialistDashHeaderSurface = isPendingGate
+  const freeOverview = isFreeLive && freeTab === "overview";
+  const headerSurface: SpecialistDashHeaderSurface = showActivationBoard
     ? "status"
     : premiumDashboard
       ? premiumTab === "profile"
@@ -224,69 +558,184 @@ export function SpecialistDashboardPageClient() {
       : isFreeLive
         ? freeTab === "profile"
           ? "profile"
-          : "plan"
+          : "overview"
         : "status";
 
-  function openOverviewAndInquiries() {
-    void handleDismissInquiryNotifications();
-    if (isFreeLive) {
-      /* Free plan has no Overview — inquiries live on Edit profile. */
-      replaceDashboardTab("profile");
-    } else if (premiumDashboard) {
-      replaceDashboardTab("overview");
+  const inquiryPreviewProps = showsInquiries
+    ? {
+        inquiryLeads: data.newLeads,
+        inquiriesLoading,
+        inquirySenderUserId: session.userId,
+        initialConversationId: conversationParam || null,
+        onOpenInquiryLead: (lead: (typeof data.newLeads)[number]) => {
+          void handleOpenInquiryLead(lead);
+          replaceConversationParam(lead.id);
+        },
+        onCloseInquiryThread: () => replaceConversationParam(null),
+        onHideInquiryLead: (id: string) => {
+          void handleHideInquiry(id);
+          if (conversationParam === id) replaceConversationParam(null);
+        },
+        onMarkInquiryLeadsRead: (ids: string[]) => {
+          void handleMarkInquiriesRead(ids);
+        },
+        onMarkInquiryLeadsUnread: (ids: string[]) => {
+          void handleMarkInquiriesUnread(ids);
+        },
+      }
+    : {};
+
+  function dismissProfileWelcome() {
+    const userId = session?.userId;
+    if (userId) {
+      welcomeDismissedThisRuntime.add(userId);
     }
-    window.requestAnimationFrame(() => {
-      window.setTimeout(scrollToInquiries, 80);
+    setWelcomeOpen(false);
+    if (!welcomeParam) return;
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("welcome");
+    const qs = next.toString();
+    router.replace(
+      qs ? `${SPECIALIST_DASHBOARD_PATH}?${qs}` : SPECIALIST_DASHBOARD_PATH,
+      { scroll: false }
+    );
+  }
+
+  function showTourStep(index: number) {
+    const next = Math.min(
+      Math.max(index, 0),
+      SPECIALIST_TOUR_STEPS.length - 1
+    );
+    setTourStep(next);
+  }
+
+  function closeSpecialistTour(
+    action: "skip" | "browse" | "edit",
+    sectionId?: string
+  ) {
+    const userId = session?.userId;
+    if (userId) {
+      markSpecialistTourComplete(userId);
+      welcomeDismissedThisRuntime.add(userId);
+    }
+    tourClosedRef.current = true;
+    setTourPinned(false);
+    setTourOpen(false);
+    setWelcomeOpen(false);
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("tour");
+    next.delete("welcome");
+    next.delete("c");
+    next.delete("view");
+    if (action === "edit") {
+      const id = sectionId || welcomeTasks[0]?.id || "hero";
+      setFocusSection(id);
+      next.set("tab", "profile");
+      next.set("focus", id);
+    } else if (action === "browse") {
+      setFocusSection(null);
+      next.set("tab", "overview");
+      next.delete("focus");
+      next.delete("section");
+    } else {
+      next.delete("focus");
+    }
+    const qs = next.toString();
+    router.replace(
+      qs ? `${SPECIALIST_DASHBOARD_PATH}?${qs}` : SPECIALIST_DASHBOARD_PATH,
+      { scroll: false }
+    );
+  }
+
+  function replaySpecialistTour() {
+    tourClosedRef.current = false;
+    tourWasOpenRef.current = false;
+    setTourPinned(true);
+    setFocusSection(null);
+    setTourStep(0);
+    setWelcomeOpen(false);
+    setTourOpen(true);
+    router.replace(`${SPECIALIST_DASHBOARD_PROFILE_TAB_HREF}&tour=1`, {
+      scroll: false,
     });
   }
 
-  function handleNavigateToProfile(sectionId?: string) {
-    if (sectionId) {
-      setFocusSection(sectionId);
-    }
-    replaceDashboardTab("profile");
+  function openUpgrade(options?: {
+    skipPick?: boolean;
+    product?: SmoacMembershipProduct;
+  }) {
+    if (!isMonetizationEnabled()) return;
+    setUpgradeProduct(options?.product);
+    setUpgradeSkipPick(Boolean(options?.skipPick));
+    setUpgradeOpen(true);
   }
 
-  const liveDot =
-    isLivePublished && headerSurface !== "plan" ? (
-      <span
-        className="dashboard-live-indicator"
-        title="Live on Marketplace"
-        aria-label="Live on Marketplace"
-      >
-        <span className="dashboard-live-indicator__dot" aria-hidden />
-      </span>
-    ) : null;
+  function closeUpgrade() {
+    setUpgradeOpen(false);
+    setUpgradeSkipPick(false);
+    setUpgradeProduct(undefined);
+  }
+
+  function openWelcomeMembership(action: "join" | "upgrade" | "boost") {
+    if (!isMonetizationEnabled()) return;
+    dismissProfileWelcome();
+    if (action === "boost") {
+      setBoostOpen(true);
+      return;
+    }
+    openUpgrade();
+  }
+
+  function startWelcomeWithSection(sectionId?: string) {
+    setFocusSection(sectionId || "hero");
+    dismissProfileWelcome();
+  }
+
+  function startWelcomeWithPhotos() {
+    const photosTask = welcomeTasks.find(
+      (task) =>
+        task.id === PROFILE_WELCOME_AVATAR_TASK_ID ||
+        task.id === PROFILE_WELCOME_PHOTOS_TASK_ID
+    );
+    startWelcomeWithSection(
+      photosTask?.id ?? welcomeTasks[0]?.id ?? PROFILE_WELCOME_AVATAR_TASK_ID
+    );
+  }
+
+  const liveDot = isLivePublished ? (
+    <span
+      className="dashboard-live-indicator"
+      title="Live on Marketplace"
+      aria-label="Live on Marketplace"
+    >
+      <span className="dashboard-live-indicator__dot" aria-hidden />
+    </span>
+  ) : null;
 
   const profilePlanLabel = onProTrial
     ? formatProTrialBadgeLabel(session.premiumTrialDaysRemaining)
     : isFreeLive
       ? SMOAC_FREE_PLAN_LABEL
-      : isPremium
-        ? "SMOAC Pro"
-        : "Specialist";
+      : isProPlus
+        ? membershipPlanLabel("platinum")
+        : isPremium
+          ? membershipPlanLabel("premium")
+          : "Specialist";
 
-  /* Pro Trial days badge lives on Profile only — not Overview. */
+  const planBadgeTone = membershipBadgeToneForSession(session);
+
+  /* Plan badge sits on Profile while billing is on. Overview ranges live on the chart. */
   const roleLabel =
-    headerSurface === "profile"
+    isMonetizationEnabled() && headerSurface === "profile"
       ? profilePlanLabel
-      : headerSurface === "plan"
-        ? SMOAC_FREE_PLAN_LABEL
-        : headerSurface === "overview" && isPremium && !onProTrial
-          ? "SMOAC Pro"
-          : undefined;
+      : undefined;
 
-  const roleLabelTone =
-    headerSurface === "profile" && (onProTrial || isPremium)
-      ? "pro-trial"
-      : headerSurface === "overview" && isPremium && !onProTrial
-        ? "pro-trial"
-        : "default";
+  const roleLabelTone = roleLabel ? planBadgeTone : "default";
 
   const headerCopy =
     headerSurface === "overview"
       ? {
-          eyebrow: "Overview",
+          eyebrow: "Business",
           title: (
             <>
               Good to see you, {firstName}
@@ -294,7 +743,7 @@ export function SpecialistDashboardPageClient() {
             </>
           ),
           subtitle:
-            "Leads, analytics, and how you show up on Marketplace — at a glance.",
+            "Visibility, profile visits, and the next thing worth finishing.",
         }
       : headerSurface === "profile"
         ? {
@@ -308,23 +757,40 @@ export function SpecialistDashboardPageClient() {
             subtitle:
               "Tap a row to update. Saves go live on Marketplace — your public layout stays the same for clients.",
           }
-        : headerSurface === "plan"
-          ? {
-              eyebrow: "Your plan",
-              title: <>Grow with SMOAC Pro</>,
-              subtitle:
-                "See what Pro unlocks for leads, insights, and marketplace reach.",
-            }
-          : {
-              eyebrow: "Specialist dashboard",
-              title: (
-                <>
-                  Good to see you, {firstName}
-                  {liveDot}
-                </>
-              ),
-              subtitle: dashboardSubtitle(dashboardMode),
-            };
+        : {
+            eyebrow: "Specialist dashboard",
+            title: (
+              <>
+                Good to see you, {firstName}
+                {liveDot}
+              </>
+            ),
+            subtitle: dashboardSubtitle(dashboardMode),
+          };
+
+  const overviewBoard = (premium: boolean) => (
+    <SpecialistOverviewBoard
+      analytics={analytics}
+      isPremium={premium}
+      ranking={data.ranking ?? null}
+      city={trainer?.city}
+      trainer={trainer}
+      smoacRating={rankingRating.rating}
+      smoacReviewCount={rankingRating.reviewCount}
+      sampleReputation={showSampleMetrics}
+      live={!showSampleMetrics}
+      profileStrength={formDefaults ? profileStrength : null}
+      categoryLabel={
+        trainer ? resolveTrainerProfessionCategory(trainer) : undefined
+      }
+      onOpenBoost={
+        isMonetizationEnabled() ? () => setBoostOpen(true) : undefined
+      }
+      onUpgrade={
+        isMonetizationEnabled() ? () => setUpgradeOpen(true) : undefined
+      }
+    />
+  );
 
   return (
     <>
@@ -336,42 +802,55 @@ export function SpecialistDashboardPageClient() {
       roleLabel={roleLabel}
       roleLabelTone={roleLabelTone}
       headerClassName={`dashboard-page__header--${headerSurface}`}
-      hideHeader={headerSurface === "profile"}
+      hideHeader={
+        headerSurface === "profile" ||
+        headerSurface === "overview" ||
+        showActivationBoard
+      }
       statusLabel={
-        profileFirst || isLivePublished ? null : profileStatusLabel
+        showActivationBoard || isLivePublished || freeOverview
+          ? null
+          : profileStatusLabel
       }
       statusTone={statusTone}
-      utilityBar={<SpecialistDashboardAccountMenu onSignOut={handleSignOut} />}
     >
       <div className="specialist-dash-layout">
-        {showLastChance ? (
-          <ProTrialLastChanceBanner
-            daysRemaining={session.premiumTrialDaysRemaining}
+        {headerSurface === "overview" ? (
+          <AuroraPageHeader
+            className="aurora-page-header--business"
+            eyebrow="Business"
+            title={
+              <>
+                <span className="aurora-page-header__title-text">
+                  Good to see you, {firstName}
+                </span>
+                {liveDot}
+              </>
+            }
+            subtitle={headerCopy.subtitle}
           />
         ) : null}
-
-        {showsInquiries ? (
-          <InquiryNotificationBanner
-            unreadCount={inquiryUnreadCount}
-            latestSummary={latestInquirySummary}
-            onReview={openOverviewAndInquiries}
-            onDismiss={() => {
-              void handleDismissInquiryNotifications();
-            }}
+        {showLastChance &&
+        headerSurface !== "profile" &&
+        !freeOverview &&
+        !showActivationBoard ? (
+          <ProTrialLastChanceBanner
+            daysRemaining={session.premiumTrialDaysRemaining}
+            onUpgrade={() => setUpgradeOpen(true)}
           />
         ) : null}
 
         {isFreeLive ? (
           <>
+            {freeTab !== "profile" ? (
             <div
               className="specialist-dash-tabs"
               role="tablist"
               aria-label="Specialist dashboard sections"
             >
               {FREE_TABS.map((tab) => (
-                <button
+                <FastActivateButton
                   key={tab.id}
-                  type="button"
                   role="tab"
                   id={`specialist-dash-tab-${tab.id}`}
                   aria-selected={freeTab === tab.id}
@@ -380,35 +859,32 @@ export function SpecialistDashboardPageClient() {
                     "specialist-dash-tabs__btn",
                     freeTab === tab.id && "specialist-dash-tabs__btn--active"
                   )}
-                  onClick={() => replaceDashboardTab(tab.id)}
+                  onActivate={() => replaceDashboardTab(tab.id)}
                 >
                   {tab.label}
-                  {tab.id === "profile" && inquiryUnreadCount > 0 ? (
-                    <span className="specialist-dash-tabs__count">
-                      {inquiryUnreadCount}
-                    </span>
-                  ) : null}
-                </button>
+                </FastActivateButton>
               ))}
             </div>
+            ) : null}
 
             <div className="specialist-dash-panels">
-              {freeTab === "plan" ? (
+              {freeTab === "overview" ? (
                 <div
-                  id="specialist-dash-panel-plan"
+                  id="specialist-dash-panel-overview"
                   role="tabpanel"
-                  aria-labelledby="specialist-dash-tab-plan"
+                  aria-labelledby="specialist-dash-tab-overview"
                   className="specialist-dash-panel"
                 >
-                  <SpecialistProGhostPreview
-                    firstName={firstName}
-                    analytics={getSpecialistProPreviewAnalytics({
-                      profileCompletionPercent: profileCompletion,
-                      rankingPosition: data.ranking?.rank ?? null,
-                    })}
-                    showTrialPromo={showSpecialistFreeTrialPromo(session)}
-                    showUpgradePromo={showSpecialistPaidUpgradePromo(session)}
-                  />
+                  <SpecialistLockedOverview
+                    restoreTrial={hadProTrial}
+                    holdUnlock={upgradeOpen}
+                    onUnlock={() => {
+                      setTrialEndedOpen(false);
+                      openUpgrade({ skipPick: true });
+                    }}
+                  >
+                    {overviewBoard(true)}
+                  </SpecialistLockedOverview>
                 </div>
               ) : null}
 
@@ -424,10 +900,15 @@ export function SpecialistDashboardPageClient() {
                       trainer={trainer!}
                       editable
                       isPremium={isPremium}
+                      isProPlus={isProPlus}
                       isLivePublished={isLivePublished}
-                      planBadgeLabel={profilePlanLabel}
+                      cityRanking={cityRanking}
                       focusSection={focusSection}
                       onClearFocus={() => setFocusSection(null)}
+                      onUpgrade={() => setUpgradeOpen(true)}
+                      onSignOut={() => setSignOutConfirmOpen(true)}
+                      onReplayWalkthrough={replaySpecialistTour}
+                      {...inquiryPreviewProps}
                     />
                   ) : (
                     <p className="specialist-dash-notice__text">
@@ -436,115 +917,76 @@ export function SpecialistDashboardPageClient() {
                     </p>
                   )}
 
-                  <LeadsCard
-                    leads={data.newLeads}
-                    onOpenLead={handleOpenInquiryLead}
-                  />
+                  {editView && isMonetizationEnabled() ? (
+                    <BoostProfileCard onOpenBoost={() => setBoostOpen(true)} />
+                  ) : null}
                 </div>
               ) : null}
             </div>
           </>
         ) : null}
 
-        {profileFirst && !isFreeLive ? (
-          <>
-            {isPendingGate ? (
-              <SpecialistPendingApprovalNotice
-                variant={
-                  dashboardMode === "rejected"
-                    ? "rejected"
-                    : application
-                      ? "pending"
-                      : "missing"
-                }
-                justSubmitted={
-                  justSubmitted &&
-                  dashboardMode === "pending" &&
-                  Boolean(application)
-                }
-                rejectionReason={application?.rejectionReason}
-                onRequestReview={
-                  dashboardMode === "rejected" ? handleRequestReview : undefined
-                }
-                requestReviewBusy={requestReviewBusy}
-                requestReviewError={requestReviewError}
-              />
-            ) : null}
-
-            {dashboardMode === "pending" && hasProfilePreview ? (
-              <SpecialistDashboardProfileHeader variant="pending" />
-            ) : null}
-
-            {hasProfilePreview ? (
-              <div
-                className={
-                  isPendingGate
-                    ? "specialist-dash-pending-preview"
-                    : undefined
-                }
-              >
-                {dashboardMode === "pending" ? (
-                  <div
-                    className="specialist-dash-pending-preview__badge"
-                    aria-hidden
-                  >
-                    <span className="specialist-dash-pending-preview__badge-icon" />
-                    <span>Pending verification</span>
-                  </div>
-                ) : null}
-                <div
-                  className={
-                    isPendingGate
-                      ? "specialist-dash-pending-preview__content"
-                      : undefined
-                  }
-                >
-                  <SpecialistDashboardProfilePreview
-                    trainer={trainer!}
-                    editable={false}
-                  />
-                </div>
-              </div>
-            ) : isPendingGate ? (
-              <p className="specialist-dash-notice__text">
-                Your submitted details will appear here once your application
-                finishes saving. Pull to refresh if this keeps happening.
-              </p>
-            ) : null}
-
-            {isPendingGate && dashboardMode === "rejected" ? (
-              <DashboardButton
-                href="/specialist-dashboard/edit-profile"
-                className="specialist-dash-layout__edit-btn"
-              >
-                Edit submitted profile
-              </DashboardButton>
-            ) : null}
-            {dashboardMode === "pending" ? (
-              <p className="specialist-dash-notice__text">
-                If some information was entered incorrectly, it can be fixed
-                once your application is approved.
-              </p>
-            ) : dashboardMode === "rejected" ? (
-              <p className="specialist-dash-notice__text">
-                After approval, come back here to finish your full in-depth
-                profile — pricing, availability, media, and more.
-              </p>
-            ) : null}
-          </>
+        {showActivationBoard && activationPhase ? (
+          activationEdit && hasProfilePreview ? (
+            <SpecialistDashboardProfilePreview
+              trainer={trainer!}
+              editable
+              isPremium={isPremium}
+              isProPlus={isProPlus}
+              isLivePublished={false}
+              chromeStatus="pending"
+              cityRanking={cityRanking}
+              focusSection={focusSection}
+              onClearFocus={() => setFocusSection(null)}
+              onUpgrade={() => setUpgradeOpen(true)}
+              onSignOut={() => setSignOutConfirmOpen(true)}
+            />
+          ) : activationPreview && hasProfilePreview ? (
+            <SpecialistDashboardProfilePreview
+              trainer={trainer!}
+              editable={false}
+              isPremium={isPremium}
+              isProPlus={isProPlus}
+              isLivePublished={false}
+              chromeStatus="pending"
+              cityRanking={cityRanking}
+              onSignOut={() => setSignOutConfirmOpen(true)}
+            />
+          ) : hasProfilePreview || application ? (
+            <SpecialistActivationBoard
+              phase={activationPhase}
+              strength={profileStrength}
+              rejectionReason={application?.rejectionReason}
+              canPublish={canPublish}
+              publishBusy={publishBusy}
+              publishError={publishError}
+              onPublish={() => void handlePublishProfile()}
+              onRequestReview={
+                activationPhase === "changes-requested"
+                  ? () => void handleRequestReview()
+                  : undefined
+              }
+              requestReviewBusy={requestReviewBusy}
+              requestReviewError={requestReviewError}
+            />
+          ) : (
+            <p className="specialist-dash-notice__text">
+              Your application is still saving. Pull to refresh if this stays here.
+            </p>
+          )
         ) : null}
 
         {premiumDashboard ? (
           <>
+            {premiumTab !== "profile" ? (
             <div
               className="specialist-dash-tabs"
               role="tablist"
               aria-label="Specialist dashboard sections"
             >
               {PREMIUM_TABS.map((tab) => (
-                <button
+                <FastActivateButton
                   key={tab.id}
-                  type="button"
                   role="tab"
                   id={`specialist-dash-tab-premium-${tab.id}`}
                   aria-selected={premiumTab === tab.id}
@@ -553,17 +995,13 @@ export function SpecialistDashboardPageClient() {
                     "specialist-dash-tabs__btn",
                     premiumTab === tab.id && "specialist-dash-tabs__btn--active"
                   )}
-                  onClick={() => replaceDashboardTab(tab.id)}
+                  onActivate={() => replaceDashboardTab(tab.id)}
                 >
                   {tab.label}
-                  {tab.id === "overview" && inquiryUnreadCount > 0 ? (
-                    <span className="specialist-dash-tabs__count">
-                      {inquiryUnreadCount}
-                    </span>
-                  ) : null}
-                </button>
+                </FastActivateButton>
               ))}
             </div>
+            ) : null}
 
             <div className="specialist-dash-panels">
               {premiumTab === "overview" ? (
@@ -573,39 +1011,7 @@ export function SpecialistDashboardPageClient() {
                   aria-labelledby="specialist-dash-tab-premium-overview"
                   className="specialist-dash-panel"
                 >
-                  <div className="dashboard-overview-accordions">
-                    <LeadsCard
-                      leads={data.newLeads}
-                      onOpenLead={handleOpenInquiryLead}
-                      defaultOpen
-                    />
-                    <AnalyticsCard
-                      analytics={analytics}
-                      isPremium={isPremium}
-                    />
-                    <ProfileCompletionCard
-                      profileCompletion={profileCompletion}
-                      trainer={trainer}
-                      checklist={completionChecklist}
-                      onEditProfile={handleNavigateToProfile}
-                    />
-                    <VisibilityRankingCard
-                      ranking={data.ranking ?? null}
-                      isPremium={isPremium}
-                      smoacRating={rankingRating.rating}
-                      smoacReviewCount={rankingRating.reviewCount}
-                      categoryLabel={
-                        trainer
-                          ? resolveTrainerProfessionCategory(trainer)
-                          : undefined
-                      }
-                    />
-                    <ReviewsCard
-                      trainer={trainer}
-                      isPremium={isPremium}
-                      onUpgrade={() => setUpgradeOpen(true)}
-                    />
-                  </div>
+                  {overviewBoard(isPremium)}
                 </div>
               ) : null}
 
@@ -621,10 +1027,15 @@ export function SpecialistDashboardPageClient() {
                       trainer={trainer!}
                       editable
                       isPremium={isPremium}
+                      isProPlus={isProPlus}
                       isLivePublished={isLivePublished}
-                      planBadgeLabel={profilePlanLabel}
+                      cityRanking={cityRanking}
                       focusSection={focusSection}
                       onClearFocus={() => setFocusSection(null)}
+                      onUpgrade={() => setUpgradeOpen(true)}
+                      onSignOut={() => setSignOutConfirmOpen(true)}
+                      onReplayWalkthrough={replaySpecialistTour}
+                      {...inquiryPreviewProps}
                     />
                   ) : (
                     <p className="specialist-dash-notice__text">
@@ -633,9 +1044,18 @@ export function SpecialistDashboardPageClient() {
                     </p>
                   )}
 
-                  <div className="specialist-dash-panel__footer-card">
-                    <SubscriptionCard subscription={data.subscription} />
-                  </div>
+                  {editView && isMonetizationEnabled() ? (
+                    <>
+                      <BoostProfileCard onOpenBoost={() => setBoostOpen(true)} />
+
+                      <div className="specialist-dash-panel__footer-card">
+                        <SubscriptionCard
+                          subscription={data.subscription}
+                          onOpenBoost={() => setBoostOpen(true)}
+                        />
+                      </div>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -647,13 +1067,56 @@ export function SpecialistDashboardPageClient() {
       open={trialEndedOpen}
       onClose={() => setTrialEndedOpen(false)}
     />
+    <SpecialistProfileWelcomeModal
+      open={welcomeOpen && !trialEndedOpen && !tourOpen}
+      tasks={welcomeTasks}
+      avatarUrl={welcomeAvatarUrl}
+      specialistName={welcomeDisplayName}
+      firstName={firstName}
+      membership={resolveProfileWelcomeMembership(session)}
+      onClose={dismissProfileWelcome}
+      onStartWithPhotos={startWelcomeWithPhotos}
+      onSelectTask={startWelcomeWithSection}
+      onGetMembership={() => openWelcomeMembership("join")}
+      onUpgrade={() => openWelcomeMembership("upgrade")}
+      onBoost={() => openWelcomeMembership("boost")}
+    />
+    <SpecialistFirstTour
+      open={tourOpen && !trialEndedOpen}
+      stepIndex={tourStep}
+      tasks={welcomeTasks}
+      trialNote={specialistTourTrialNote(session)}
+      onBack={() => showTourStep(tourStep - 1)}
+      onNext={() => showTourStep(tourStep + 1)}
+      onSkip={() => closeSpecialistTour("skip")}
+      onBrowse={() => closeSpecialistTour("browse")}
+      onFinish={(sectionId) => closeSpecialistTour("edit", sectionId)}
+    />
     <SmoacProUpgradeModal
       open={upgradeOpen}
-      onClose={() => setUpgradeOpen(false)}
+      skipPick={upgradeSkipPick}
+      product={upgradeProduct}
+      onClose={closeUpgrade}
     />
     <BoostVisibilityModal
       open={boostOpen}
-      onClose={() => setBoostOpen(false)}
+      resume={boostSeed}
+      onClose={() => {
+        setBoostOpen(false);
+        setBoostSeed(null);
+      }}
+    />
+    <ManageBillingModal
+      open={manageBillingOpen}
+      onClose={() => setManageBillingOpen(false)}
+    />
+    <DashboardSignOutConfirmModal
+      open={signOutConfirmOpen}
+      onClose={() => setSignOutConfirmOpen(false)}
+      onConfirm={() => {
+        setSignOutConfirmOpen(false);
+        handleSignOut();
+      }}
     />
     </>
   );

@@ -4,9 +4,9 @@ export type DashboardSectionIconId =
   | "inquiries"
   | "analytics"
   | "growth"
-  | "completion"
   | "rankings"
-  | "reviews";
+  | "completion"
+  | "discovery";
 
 interface DashboardSectionIconProps {
   id: DashboardSectionIconId;
@@ -52,23 +52,26 @@ export function DashboardSectionIcon({
           <path d="M15 8h5v5" />
         </svg>
       );
-    case "completion":
-      return (
-        <svg {...props}>
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="m8.5 12.2 2.4 2.4 4.6-5.2" />
-        </svg>
-      );
     case "rankings":
       return (
         <svg {...props}>
           <path d="M7 20V11M12 20V5M17 20v-6" />
         </svg>
       );
-    case "reviews":
+    case "completion":
       return (
         <svg {...props}>
-          <path d="m12 3.5 2.2 4.5 5 .7-3.6 3.5.9 5L12 14.9 7.5 17.2l.9-5L4.8 8.7l5-.7L12 3.5Z" />
+          <path d="M8 3.5h6L19 8.5V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 7 20V5A1.5 1.5 0 0 1 8.5 3.5H8Z" />
+          <path d="M14 3.5V8.5h5" />
+          <path d="M9.5 13h5M9.5 16.5h3" />
+        </svg>
+      );
+    case "discovery":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 12 16.5 7.5" />
+          <path d="M12 4.5V12H19" />
         </svg>
       );
     default:

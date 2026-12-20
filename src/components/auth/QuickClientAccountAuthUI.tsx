@@ -1,7 +1,12 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
+import { LegalAgreementNotice } from "@/components/legal/LegalAgreementNotice";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { LOGIN_PATH } from "@/lib/auth-routes";
+import { cn } from "@/lib/utils";
 
 export type QuickClientAccountAuthVariant = "login-gate" | "inquiry-sheet";
 
@@ -56,10 +61,23 @@ export interface QuickClientAccountSignupFieldsProps {
   idPrefix: string;
   firstName: string;
   email: string;
+  password: string;
+  confirmPassword: string;
   onFirstNameChange: (value: string) => void;
   onEmailChange: (value: string) => void;
+  onPasswordChange: (value: string) => void;
+  onConfirmPasswordChange: (value: string) => void;
   /** Inquiry sheet — paragraph above fields */
-  supportText?: string;
+  supportText?: ReactNode;
+  /** Inquiry sheet — note under the email field */
+  privacyText?: string;
+  ofAge: boolean;
+  onOfAgeChange: (value: boolean) => void;
+  /**
+   * Increment when Continue is pressed and the two passwords differ.
+   * Inquiry create-account only — the fields shake and stay red until they match.
+   */
+  passwordMismatchAttempt?: number;
 }
 
 export function QuickClientAccountSignupFields({
@@ -67,11 +85,114 @@ export function QuickClientAccountSignupFields({
   idPrefix,
   firstName,
   email,
+  password,
+  confirmPassword,
   onFirstNameChange,
   onEmailChange,
+  onPasswordChange,
+  onConfirmPasswordChange,
   supportText,
+  privacyText = "We share your email with the specialist so they can reply. You can finish your profile later.",
+  ofAge,
+  onOfAgeChange,
+  passwordMismatchAttempt = 0,
 }: QuickClientAccountSignupFieldsProps) {
   const classes = authClasses(variant);
+  const [passwordMismatch, setPasswordMismatch] = useState(false);
+  const [passwordShake, setPasswordShake] = useState(false);
+  const passwordRef = useRef(password);
+  const confirmPasswordRef = useRef(confirmPassword);
+  passwordRef.current = password;
+  confirmPasswordRef.current = confirmPassword;
+
+  useEffect(() => {
+    if (password === confirmPassword) setPasswordMismatch(false);
+  }, [password, confirmPassword]);
+
+  useEffect(() => {
+    if (!passwordMismatchAttempt) return;
+    const mismatch = passwordRef.current !== confirmPasswordRef.current;
+    if (!mismatch) {
+      setPasswordMismatch(false);
+      return;
+    }
+    setPasswordMismatch(true);
+    setPasswordShake(false);
+    const frame = requestAnimationFrame(() => setPasswordShake(true));
+    return () => cancelAnimationFrame(frame);
+  }, [passwordMismatchAttempt]);
+
+  const passwordFields =
+    variant === "inquiry-sheet" ? (
+      <div
+        className={cn(
+          "inquiry-sheet__password-fields",
+          passwordMismatch && "inquiry-sheet__password-fields--error",
+          passwordShake && "inquiry-sheet__password-fields--shake"
+        )}
+        onAnimationEnd={(event) => {
+          if (
+            event.animationName !== "inquiry-password-shake" &&
+            event.animationName !== "inquiry-password-shake-reduced"
+          ) {
+            return;
+          }
+          setPasswordShake(false);
+        }}
+      >
+        <label className={classes.label} htmlFor={`${idPrefix}-password`}>
+          Password
+        </label>
+        <PasswordInput
+          id={`${idPrefix}-password`}
+          variant="inquiry"
+          autoComplete="new-password"
+          placeholder="Create a password"
+          value={password}
+          aria-invalid={passwordMismatch}
+          onChange={(event) => onPasswordChange(event.target.value)}
+        />
+        <label className={classes.label} htmlFor={`${idPrefix}-confirm-password`}>
+          Confirm password
+        </label>
+        <PasswordInput
+          id={`${idPrefix}-confirm-password`}
+          variant="inquiry"
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          value={confirmPassword}
+          aria-invalid={passwordMismatch}
+          onChange={(event) => onConfirmPasswordChange(event.target.value)}
+        />
+      </div>
+    ) : (
+      <>
+        <label className={classes.label} htmlFor={`${idPrefix}-password`}>
+          Password
+        </label>
+        <input
+          id={`${idPrefix}-password`}
+          type="password"
+          className={classes.input}
+          autoComplete="new-password"
+          placeholder="Create a password"
+          value={password}
+          onChange={(event) => onPasswordChange(event.target.value)}
+        />
+        <label className={classes.label} htmlFor={`${idPrefix}-confirm-password`}>
+          Confirm password
+        </label>
+        <input
+          id={`${idPrefix}-confirm-password`}
+          type="password"
+          className={classes.input}
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          value={confirmPassword}
+          onChange={(event) => onConfirmPasswordChange(event.target.value)}
+        />
+      </>
+    );
 
   const fields = (
     <>
@@ -100,14 +221,17 @@ export function QuickClientAccountSignupFields({
         value={email}
         onChange={(event) => onEmailChange(event.target.value)}
       />
+      {passwordFields}
       {variant === "login-gate" ? (
         <p className={classes.helper}>You can complete your profile anytime.</p>
       ) : (
-        <p className={classes.privacy}>
-          We share your email with the specialist so they can reply. You can
-          finish your profile later.
-        </p>
+        <p className={classes.privacy}>{privacyText}</p>
       )}
+      <LegalAgreementNotice
+        className={variant === "inquiry-sheet" ? "auth-legal-notice--start" : undefined}
+        ofAge={ofAge}
+        onOfAgeChange={onOfAgeChange}
+      />
     </>
   );
 
@@ -159,10 +283,9 @@ export function QuickClientAccountSigninFields({
       <label className={classes.label} htmlFor={`${idPrefix}-signin-password`}>
         Password
       </label>
-      <input
+      <PasswordInput
         id={`${idPrefix}-signin-password`}
-        type="password"
-        className={classes.input}
+        variant={variant === "inquiry-sheet" ? "inquiry" : "gate"}
         autoComplete="current-password"
         value={password}
         onChange={(event) => onPasswordChange(event.target.value)}
@@ -205,6 +328,7 @@ export interface QuickClientAccountAuthActionsProps {
   onOpenFullLogin?: (event?: React.MouseEvent) => void;
   /** Inquiry: "Already have an account? Sign in" vs modal: "Log in" */
   switchToSigninLabel?: string;
+  signupDisabled?: boolean;
 }
 
 export function QuickClientAccountAuthActions({
@@ -219,6 +343,7 @@ export function QuickClientAccountAuthActions({
   onSwitchToSignup,
   onOpenFullLogin,
   switchToSigninLabel,
+  signupDisabled = false,
 }: QuickClientAccountAuthActionsProps) {
   const classes = authClasses(variant);
   const signinSwitchLabel =
@@ -230,46 +355,42 @@ export function QuickClientAccountAuthActions({
   const buttons =
     view === "signup" ? (
       <>
-        <button
-          type="button"
+        <FastActivateButton
           className={classes.primaryBtn}
-          disabled={sending}
-          onClick={onSignup}
+          disabled={sending || signupDisabled}
+          onActivate={onSignup}
         >
           {sending ? "Continuing…" : signupCta}
-        </button>
-        <button
-          type="button"
+        </FastActivateButton>
+        <FastActivateButton
           className={classes.ghostBtn}
-          onClick={onSwitchToSignin}
+          onActivate={onSwitchToSignin}
         >
           {signinSwitchLabel}
-        </button>
+        </FastActivateButton>
       </>
     ) : (
       <>
-        <button
-          type="button"
+        <FastActivateButton
           className={classes.primaryBtn}
           disabled={sending}
-          onClick={onSignIn}
+          onActivate={onSignIn}
         >
           {sending ? "Signing in…" : signInCta}
-        </button>
-        <button
-          type="button"
+        </FastActivateButton>
+        <FastActivateButton
           className={classes.ghostBtn}
-          onClick={onSwitchToSignup}
+          onActivate={onSwitchToSignup}
         >
           Create a quick account instead
-        </button>
-        <Link
+        </FastActivateButton>
+        <HeaderChromeLink
           href={LOGIN_PATH}
           className={classes.linkBtn}
-          onClick={onOpenFullLogin}
+          onActivate={() => onOpenFullLogin?.()}
         >
           Open full sign in
-        </Link>
+        </HeaderChromeLink>
       </>
     );
 

@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import type { SpecialistSubscription } from "@/types/specialist-dashboard";
 import { SMOAC_PRO_PRICE_LABEL } from "@/lib/specialist-premium";
-import { DashboardButton, DashboardSection } from "@/components/dashboard/shared";
+import { membershipPlanLabel } from "@/lib/stripe/products";
+import { DeleteAccountButton } from "@/components/dashboard/shared/DeleteAccountButton";
+import { PageWaitState } from "@/components/brand/PageWaitState";
+import { DashboardButton, DashboardSection, ManageBillingModal } from "@/components/dashboard/shared";
 
 interface BillingLine {
   product: string;
@@ -26,6 +29,7 @@ interface BillingSummary {
 
 interface SubscriptionCardProps {
   subscription: SpecialistSubscription;
+  onOpenBoost?: () => void;
 }
 
 function formatUsd(cents: number): string {
@@ -47,9 +51,12 @@ function formatPeriodEnd(iso: string | null): string {
   }).format(ms);
 }
 
-export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export function SubscriptionCard({
+  subscription,
+  onOpenBoost,
+}: SubscriptionCardProps) {
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [summaryNonce, setSummaryNonce] = useState(0);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
 
@@ -63,6 +70,7 @@ export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
           setSummaryError(body.error);
           return;
         }
+        setSummaryError(null);
         setSummary({
           plan: body.plan,
           status: body.status,
@@ -80,25 +88,7 @@ export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  async function openPortal() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/stripe/portal", { method: "POST" });
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        setError(data.error ?? "Billing portal is not available yet.");
-        return;
-      }
-      window.location.href = data.url;
-    } catch {
-      setError("Could not open billing. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, [summaryNonce]);
 
   const adLines = summary?.lines.filter((l) => l.kind === "addon") ?? [];
   const planLines = summary?.lines.filter((l) => l.kind === "plan") ?? [];
@@ -112,10 +102,9 @@ export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
         <div className="dashboard-account-card__row">
           <span className="dashboard-account-card__label">Plan</span>
           <span className="dashboard-account-card__value">
-            {summary?.plan && summary.plan !== "free"
-              ? summary.plan === "premium"
-                ? "SMOAC Pro"
-                : "Platinum"
+            {summary?.plan &&
+            (summary.plan === "premium" || summary.plan === "platinum")
+              ? membershipPlanLabel(summary.plan)
               : subscription.plan}
           </span>
         </div>
@@ -159,7 +148,7 @@ export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
           ) : null}
 
           {!summary && !summaryError ? (
-            <p className="dashboard-ad-spend__empty">Loading ad spend…</p>
+            <PageWaitState label="Loading ad spend" compact />
           ) : null}
 
           {summary ? (
@@ -200,10 +189,19 @@ export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
                 </ul>
               ) : (
                 <p className="dashboard-ad-spend__empty">
-                  No active placement ads yet. Boost from Profile Analytics when
-                  you’re ready.
+                  No active placement ads yet.
                 </p>
               )}
+
+              {onOpenBoost ? (
+                <DashboardButton
+                  variant="link"
+                  className="dashboard-ad-spend__boost"
+                  onClick={onOpenBoost}
+                >
+                  {adLines.length > 0 ? "Add a placement" : "Boost your profile"}
+                </DashboardButton>
+              ) : null}
 
               {planLines.length > 0 ? (
                 <ul className="dashboard-ad-spend__list dashboard-ad-spend__list--plan">
@@ -219,19 +217,22 @@ export function SubscriptionCard({ subscription }: SubscriptionCardProps) {
           ) : null}
         </div>
 
-        {error ? (
-          <p className="dashboard-account-card__error" role="alert">
-            {error}
-          </p>
-        ) : null}
         <DashboardButton
           variant="link"
-          onClick={() => void openPortal()}
-          disabled={busy || (summary ? !summary.hasStripeCustomer : false)}
+          onClick={() => setBillingOpen(true)}
         >
-          {busy ? "Opening billing…" : "Manage billing →"}
+          Manage billing →
         </DashboardButton>
+          <DeleteAccountButton
+            role="specialist"
+            className="dashboard-account-delete-link"
+          />
       </div>
+      <ManageBillingModal
+        open={billingOpen}
+        onClose={() => setBillingOpen(false)}
+        onChanged={() => setSummaryNonce((n) => n + 1)}
+      />
     </DashboardSection>
   );
 }

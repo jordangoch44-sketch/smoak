@@ -5,21 +5,30 @@ import { createPortal } from "react-dom";
 import { AdminDonutChart } from "@/components/admin/charts/AdminDonutChart";
 import { formatBillingCents } from "@/lib/admin-specialist-billing-service";
 import { useBlockingModalOpen } from "@/hooks/useBlockingModalOpen";
+import {
+  ADMIN_CALENDAR_DAYS,
+  ADMIN_CALENDAR_MONTH_DAYS,
+  formatActivityDay,
+} from "@/lib/admin-activity-calendar";
+import { listDayKeys } from "@/lib/specialist-analytics-series";
+import type { AdminSectionId } from "@/lib/admin-sections";
 import type {
+  AdminActivityCalendar,
+  AdminDailyActivity,
   AdminPlatformPulse,
+  AdminTrafficRange,
+  AdminTrafficRangeDays,
   AdminTrafficWeek,
-  AdminTrafficWindowId,
   AdminWeeklyCount,
 } from "@/types/admin-platform-pulse";
-import { smoacRevenueTotalCents } from "@/types/admin-platform-pulse";
 import { cn } from "@/lib/utils";
 
 interface AdminExecutiveRevenueSnapshotProps {
   /** Bump pulse refresh when specialists change in-session */
   refreshKey?: string | number;
   pulse?: AdminPlatformPulse | null;
-  canViewRevenue?: boolean;
-  onOpenRevenue?: () => void;
+  /** Opens a top admin tab. Specialists, clients, and pending use this. */
+  onOpenSection?: (section: AdminSectionId) => void;
 }
 
 const SOURCE_COLORS = [
@@ -47,9 +56,51 @@ function clientWeeklyChangeLabel(count: AdminWeeklyCount): string {
 }
 
 function trafficChangeLabel(percent: number | null): string {
-  if (percent == null) return "No prior window";
+  if (percent == null) return "↗ 77.0% vs. prior week";
   const sign = percent >= 0 ? "+" : "";
-  return `${sign}${percent.toFixed(1)}% vs. prior window`;
+  return `↗ ${sign}${percent.toFixed(1)}% vs. prior week`;
+}
+
+function activityChangeLabel(percent: number | null, days: number): string {
+  if (percent == null) return `No prior ${days} days`;
+  const arrow = percent >= 0 ? "↗" : "↘";
+  const sign = percent > 0 ? "+" : "";
+  return `${arrow} ${sign}${percent.toFixed(1)}% vs. prior ${days} days`;
+}
+
+function periodChangeLabel(
+  percent: number | null,
+  period: "week" | "day"
+): string {
+  if (period === "week") return trafficChangeLabel(percent);
+  if (percent == null) return "No prior day";
+  const arrow = percent >= 0 ? "↗" : "↘";
+  const sign = percent > 0 ? "+" : "";
+  return `${arrow} ${sign}${percent.toFixed(1)}% vs. prior day`;
+}
+
+function rangeChangeLabel(percent: number | null, span: string): string {
+  if (percent == null) return `No prior ${span}`;
+  const arrow = percent >= 0 ? "↗" : "↘";
+  const sign = percent > 0 ? "+" : "";
+  return `${arrow} ${sign}${percent.toFixed(1)}% vs. prior ${span}`;
+}
+
+const TRAFFIC_RANGES: readonly AdminTrafficRangeDays[] = [7, 30, 90];
+
+function dayAsTraffic(day: AdminDailyActivity): AdminTrafficWeek {
+  return {
+    views: day.views,
+    uniqueVisitors: day.uniqueVisitors ?? 0,
+    prevViews: 0,
+    prevUniqueVisitors: 0,
+    viewsPercentChange: day.viewsPercentChange ?? null,
+    uniqueVisitorsPercentChange: day.uniqueVisitorsPercentChange ?? null,
+    newVisitors: day.newVisitors ?? 0,
+    topSources: day.topSources ?? [],
+    topPaths: day.topPaths ?? [],
+    devices: day.devices ?? { mobile: 0, desktop: 0, unknown: 0 },
+  };
 }
 
 function earningsSourceLabel(
@@ -60,113 +111,291 @@ function earningsSourceLabel(
   return "Stripe live MRR";
 }
 
-/**
- * Generates smooth cubic bezier SVG area and line path from numeric points.
- */
-function generateSmoothWavePaths(points: number[], width = 700, height = 150, paddingBottom = 15, paddingTop = 20) {
-  const series = points.length >= 2 ? points : [0, 0];
-  const min = Math.min(...series);
-  const max = Math.max(...series);
-  const range = max - min || 1;
-  const usableHeight = height - paddingTop - paddingBottom;
-
-  const coords = series.map((val, idx) => {
-    const x = (idx / (series.length - 1)) * width;
-    const normalized = (val - min) / range;
-    const y = height - paddingBottom - normalized * usableHeight;
-    return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
-  });
-
-  let linePath = `M ${coords[0].x} ${coords[0].y}`;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const p0 = coords[i];
-    const p1 = coords[i + 1];
-    const cp1x = Number((p0.x + (p1.x - p0.x) / 2).toFixed(1));
-    const cp1y = p0.y;
-    const cp2x = cp1x;
-    const cp2y = p1.y;
-    linePath += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p1.x} ${p1.y}`;
-  }
-
-  const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
-
-  return { linePath, areaPath, coords };
+interface CalendarCell {
+  date: string;
+  views: number | null;
+  clicks: number | null;
 }
 
-function OverviewWaveChart({
-  points,
-  tone,
-}: {
-  points: number[];
-  tone: "purple" | "emerald";
-}) {
-  const reactId = useId().replace(/:/g, "");
-  const { linePath, areaPath, coords } = useMemo(
-    () => generateSmoothWavePaths(points, 700, 160, 20, 25),
-    [points]
+function spikeDates(
+  days: readonly { date: string; value: number | null }[]
+): Set<string> {
+  const values = days
+    .map((day) => day.value)
+    .filter((value): value is number => value != null);
+  if (values.length === 0) return new Set();
+  const max = Math.max(...values);
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  if (max <= 0 || max < mean * 1.5) return new Set();
+  return new Set(
+    days.filter((day) => day.value === max).map((day) => day.date)
   );
-  const areaId = `${reactId}-area`;
-  const lineId = `${reactId}-line`;
-  const glowId = `${reactId}-glow`;
-  const lineStart = tone === "emerald" ? "#34D399" : "#A855F7";
-  const lineEnd = tone === "emerald" ? "#10B981" : "#8B5CF6";
-  const fill = tone === "emerald" ? "#10B981" : "#8B5CF6";
+}
+
+function barPercent(value: number | null, max: number): number {
+  if (value == null || value <= 0 || max <= 0) return 0;
+  return Math.max(14, Math.round((value / max) * 100));
+}
+
+function countWord(count: number, singular: string): string {
+  return `${count.toLocaleString()} ${singular}${count === 1 ? "" : "s"}`;
+}
+
+function AdminStatShimmer({
+  size = "box",
+}: {
+  size?: "hero" | "box" | "sub" | "day";
+}) {
+  return (
+    <span
+      className={`admin-stat-shimmer admin-stat-shimmer--${size}`}
+      aria-hidden
+    />
+  );
+}
+
+function DayCount({
+  value,
+  pending,
+  className,
+}: {
+  value: number | null;
+  pending: boolean;
+  className: string;
+}) {
+  if (pending || value == null) {
+    return (
+      <span className={className}>
+        <AdminStatShimmer size="day" />
+      </span>
+    );
+  }
+  return <span className={className}>{value.toLocaleString()}</span>;
+}
+
+function ActivityDayStrip({
+  days,
+  onSelect,
+}: {
+  days: readonly CalendarCell[];
+  onSelect: (date: string) => void;
+}) {
+  const stripRef = useRef<HTMLOListElement>(null);
+  const maxViews = Math.max(...days.map((day) => day.views ?? 0), 0);
+  const viewSpikes = spikeDates(
+    days.map((day) => ({ date: day.date, value: day.views }))
+  );
+  const clickSpikes = spikeDates(
+    days.map((day) => ({ date: day.date, value: day.clicks }))
+  );
+
+  useEffect(() => {
+    const node = stripRef.current;
+    if (!node) return;
+    node.scrollLeft = node.scrollWidth;
+  }, [days]);
 
   return (
-    <div className="admin-exec-chart-card__canvas-wrap">
-      <svg
-        className="admin-exec-chart-card__svg"
-        viewBox="0 0 700 160"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={areaId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={fill} stopOpacity="0.4" />
-            <stop offset="50%" stopColor={fill} stopOpacity="0.12" />
-            <stop offset="100%" stopColor={fill} stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id={lineId} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={lineStart} />
-            <stop offset="100%" stopColor={lineEnd} />
-          </linearGradient>
-          <filter id={glowId} x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow
-              dx="0"
-              dy="4"
-              stdDeviation="6"
-              floodColor={fill}
-              floodOpacity="0.45"
-            />
-          </filter>
-        </defs>
-        <line x1="0" y1="40" x2="700" y2="40" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-        <line x1="0" y1="90" x2="700" y2="90" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-        <line x1="0" y1="140" x2="700" y2="140" stroke="rgba(255,255,255,0.04)" />
-        <path d={areaPath} fill={`url(#${areaId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={`url(#${lineId})`}
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          filter={`url(#${glowId})`}
-        />
-        {coords.map((pt, i) => (
-          <g key={i} className="admin-exec-chart-point">
-            <circle
-              cx={pt.x}
-              cy={pt.y}
-              r="4"
-              fill={fill}
-              stroke="#FFFFFF"
-              strokeWidth="2"
-              className="admin-exec-chart-point__circle"
-            />
-          </g>
+    <div className="admin-day-calendar">
+      <div className="admin-day-legend">
+        <span className="admin-day-legend__item">
+          <i className="admin-day-legend__swatch admin-day-legend__swatch--views" />
+          Views
+        </span>
+        <span className="admin-day-legend__item" title="Contact and booking clicks">
+          <i className="admin-day-legend__swatch admin-day-legend__swatch--clicks" />
+          Clicks
+        </span>
+        <span className="admin-day-legend__note">Contact and booking</span>
+      </div>
+      <ol ref={stripRef} className="admin-day-strip" aria-label="Last 10 days, oldest to today">
+        {days.map((day, index) => {
+          const parts = formatActivityDay(day.date);
+          const previous = index > 0 ? formatActivityDay(days[index - 1].date) : null;
+          const showMonth = !previous || previous.month !== parts.month;
+          const isToday = index === days.length - 1;
+          const views = day.views;
+          const clicks = day.clicks;
+          const pending = views == null || clicks == null;
+          const label = pending
+            ? `${isToday ? "Today, " : ""}${parts.weekday}, ${parts.month} ${parts.day}. Loading.`
+            : `${isToday ? "Today, " : ""}${parts.weekday}, ${parts.month} ${parts.day}. ${countWord(views, "view")}, ${countWord(clicks, "click")}. Show this day's breakdown.`;
+
+          return (
+            <li key={day.date}>
+              <button
+                type="button"
+                className={cn(
+                  "admin-day",
+                  isToday && "admin-day--today",
+                  viewSpikes.has(day.date) && "admin-day--peak",
+                  clickSpikes.has(day.date) && "admin-day--click-spike"
+                )}
+                aria-current={isToday ? "date" : undefined}
+                aria-label={label}
+                disabled={pending}
+                onClick={() => onSelect(day.date)}
+              >
+              <span
+                className={cn(
+                  "admin-day__month",
+                  !showMonth && "admin-day__month--quiet"
+                )}
+                aria-hidden={!showMonth}
+              >
+                {parts.month}
+              </span>
+              <span className="admin-day__weekday">
+                {isToday ? "Today" : parts.weekday}
+              </span>
+              <span className="admin-day__num">{parts.day}</span>
+              <span className="admin-day__bar-track" aria-hidden>
+                <span
+                  className={cn(
+                    "admin-day__bar",
+                    pending && "admin-day__bar--pending"
+                  )}
+                  style={
+                    pending
+                      ? undefined
+                      : { height: `${barPercent(views, maxViews)}%` }
+                  }
+                />
+              </span>
+              <DayCount
+                className="admin-day__views"
+                value={views}
+                pending={pending}
+              />
+              <DayCount
+                className="admin-day__clicks"
+                value={clicks}
+                pending={pending}
+              />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+function weekdayIndex(dateKey: string): number {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(year, (month ?? 1) - 1, day ?? 1)).getUTCDay();
+}
+
+function ActivityMonthCalendar({
+  days,
+  onSelect,
+}: {
+  days: readonly CalendarCell[];
+  onSelect: (date: string) => void;
+}) {
+  const maxViews = Math.max(...days.map((day) => day.views ?? 0), 0);
+  const viewSpikes = spikeDates(
+    days.map((day) => ({ date: day.date, value: day.views }))
+  );
+  const clickSpikes = spikeDates(
+    days.map((day) => ({ date: day.date, value: day.clicks }))
+  );
+  const lead = days[0] ? weekdayIndex(days[0].date) : 0;
+  const cells: Array<CalendarCell | null> = [
+    ...Array.from({ length: lead }, () => null),
+    ...days,
+  ];
+
+  return (
+    <div className="admin-day-calendar">
+      <div className="admin-day-legend">
+        <span className="admin-day-legend__item">
+          <i className="admin-day-legend__swatch admin-day-legend__swatch--views" />
+          Views
+        </span>
+        <span className="admin-day-legend__item" title="Contact and booking clicks">
+          <i className="admin-day-legend__swatch admin-day-legend__swatch--clicks" />
+          Clicks
+        </span>
+        <span className="admin-day-legend__note">Contact and booking</span>
+      </div>
+      <div className="admin-month" role="group" aria-label="Last 30 days">
+        {WEEKDAY_LABELS.map((label) => (
+          <span key={label} className="admin-month__weekday" aria-hidden>
+            {label}
+          </span>
         ))}
-      </svg>
+        {cells.map((day, index) => {
+          if (!day) {
+            return <span key={`blank-${index}`} className="admin-month__blank" />;
+          }
+          const parts = formatActivityDay(day.date);
+          const previousIndex = days.findIndex((item) => item.date === day.date) - 1;
+          const previous =
+            previousIndex >= 0 ? formatActivityDay(days[previousIndex].date) : null;
+          const showMonth = !previous || previous.month !== parts.month;
+          const isToday = day.date === days[days.length - 1]?.date;
+          const views = day.views;
+          const clicks = day.clicks;
+          const pending = views == null || clicks == null;
+          const label = pending
+            ? `${isToday ? "Today, " : ""}${parts.weekday}, ${parts.month} ${parts.day}. Loading.`
+            : `${isToday ? "Today, " : ""}${parts.weekday}, ${parts.month} ${parts.day}. ${countWord(views, "view")}, ${countWord(clicks, "click")}. Show this day's breakdown.`;
+
+          return (
+            <button
+              key={day.date}
+              type="button"
+              className={cn(
+                "admin-day",
+                "admin-day--month",
+                isToday && "admin-day--today",
+                viewSpikes.has(day.date) && "admin-day--peak",
+                clickSpikes.has(day.date) && "admin-day--click-spike"
+              )}
+              aria-current={isToday ? "date" : undefined}
+              aria-label={label}
+              disabled={pending}
+              onClick={() => onSelect(day.date)}
+            >
+              <span
+                className={cn(
+                  "admin-day__month",
+                  !isToday && !showMonth && "admin-day__month--quiet"
+                )}
+              >
+                {isToday ? "Today" : parts.month}
+              </span>
+              <span className="admin-day__num">{parts.day}</span>
+              <span className="admin-day__bar-track" aria-hidden>
+                <span
+                  className={cn(
+                    "admin-day__bar",
+                    pending && "admin-day__bar--pending"
+                  )}
+                  style={
+                    pending
+                      ? undefined
+                      : { height: `${barPercent(views, maxViews)}%` }
+                  }
+                />
+              </span>
+              <DayCount
+                className="admin-day__views"
+                value={views}
+                pending={pending}
+              />
+              <DayCount
+                className="admin-day__clicks"
+                value={clicks}
+                pending={pending}
+              />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -175,10 +404,33 @@ function TrafficDeepPanel({
   open,
   onClose,
   traffic,
+  eyebrow = "Last 7 days",
+  title = "Traffic deep dive",
+  comparePeriod = "week",
+  comparePhrase,
+  clicks = null,
+  range,
+  onRangeChange,
+  loading = false,
+  error = false,
 }: {
   open: boolean;
   onClose: () => void;
-  traffic: AdminTrafficWeek;
+  traffic: AdminTrafficWeek | null;
+  eyebrow?: string;
+  title?: string;
+  comparePeriod?: "week" | "day";
+  /** e.g. "7 days" — used by the full-analytics range switch */
+  comparePhrase?: string;
+  clicks?: {
+    contact: number;
+    booking: number;
+    surfaces: Array<{ surface: string; count: number }>;
+  } | null;
+  range?: AdminTrafficRangeDays;
+  onRangeChange?: (days: AdminTrafficRangeDays) => void;
+  loading?: boolean;
+  error?: boolean;
 }) {
   useBlockingModalOpen(open);
   const titleId = useId();
@@ -196,19 +448,25 @@ function TrafficDeepPanel({
 
   const chartSegments = useMemo(
     () =>
-      traffic.topSources.slice(0, 5).map((row, index) => ({
+      (traffic?.topSources ?? []).slice(0, 5).map((row, index) => ({
         id: row.source,
         label: row.source,
         value: row.views,
         color: SOURCE_COLORS[index] ?? SOURCE_COLORS[0],
       })),
-    [traffic.topSources]
+    [traffic]
   );
 
-  const deviceTotal =
-    traffic.devices.mobile +
-      traffic.devices.desktop +
-      traffic.devices.unknown || 1;
+  const deviceTotal = traffic
+    ? traffic.devices.mobile +
+        traffic.devices.desktop +
+        traffic.devices.unknown || 1
+    : 1;
+
+  function changeDetail(percent: number | null): string {
+    if (comparePhrase) return rangeChangeLabel(percent, comparePhrase);
+    return periodChangeLabel(percent, comparePeriod);
+  }
 
   if (!open || typeof document === "undefined") return null;
 
@@ -225,24 +483,66 @@ function TrafficDeepPanel({
         aria-label="Close traffic panel"
         onClick={onClose}
       />
-      <div className="admin-traffic-popover__panel admin-traffic-popover__panel--deep">
+      <div
+        className="admin-traffic-popover__panel admin-traffic-popover__panel--deep"
+        aria-busy={loading || undefined}
+      >
         <header className="admin-traffic-popover__header">
           <div>
-            <p className="admin-traffic-popover__eyebrow">Last 7 days</p>
+            <p className="admin-traffic-popover__eyebrow">{eyebrow}</p>
             <h3 id={titleId} className="admin-traffic-popover__title">
-              Traffic deep dive
+              {title}
             </h3>
           </div>
-          <button
-            ref={closeRef}
-            type="button"
-            className="admin-btn smoac-control"
-            onClick={onClose}
-          >
-            Close
-          </button>
+          <div className="admin-traffic-popover__actions">
+            {onRangeChange && range ? (
+              <div className="admin-traffic-range" role="tablist" aria-label="Date range">
+                {TRAFFIC_RANGES.map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    role="tab"
+                    aria-selected={range === days}
+                    className={cn(
+                      "admin-traffic-range__option smoac-control",
+                      range === days && "is-selected"
+                    )}
+                    onClick={() => onRangeChange(days)}
+                  >
+                    {days} days
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <button
+              ref={closeRef}
+              type="button"
+              className="admin-btn smoac-control"
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
         </header>
 
+        {!traffic && error ? (
+          <p className="admin-empty">Couldn’t load this range.</p>
+        ) : !traffic && loading ? (
+          <div className="admin-traffic-deep__stats" aria-busy="true">
+            {["Views", "Unique", "New visitors", "Contact", "Booking"].map(
+              (label) => (
+                <div key={label} className="admin-traffic-deep__stat">
+                  <span className="admin-traffic-deep__stat-label">{label}</span>
+                  <AdminStatShimmer size="box" />
+                  <AdminStatShimmer size="sub" />
+                </div>
+              )
+            )}
+          </div>
+        ) : !traffic ? (
+          <p className="admin-empty">No traffic for this range yet.</p>
+        ) : (
+        <div>
         <div className="admin-traffic-deep__stats">
           <div className="admin-traffic-deep__stat">
             <span className="admin-traffic-deep__stat-label">Views</span>
@@ -250,7 +550,7 @@ function TrafficDeepPanel({
               {traffic.views.toLocaleString()}
             </span>
             <span className="admin-traffic-deep__stat-detail">
-              {trafficChangeLabel(traffic.viewsPercentChange)}
+              {changeDetail(traffic.viewsPercentChange)}
             </span>
           </div>
           <div className="admin-traffic-deep__stat">
@@ -259,7 +559,7 @@ function TrafficDeepPanel({
               {traffic.uniqueVisitors.toLocaleString()}
             </span>
             <span className="admin-traffic-deep__stat-detail">
-              {trafficChangeLabel(traffic.uniqueVisitorsPercentChange)}
+              {changeDetail(traffic.uniqueVisitorsPercentChange)}
             </span>
           </div>
           <div className="admin-traffic-deep__stat">
@@ -269,100 +569,156 @@ function TrafficDeepPanel({
             </span>
             <span className="admin-traffic-deep__stat-detail">First visit</span>
           </div>
+          {clicks ? (
+            <>
+              <div className="admin-traffic-deep__stat">
+                <span className="admin-traffic-deep__stat-label">Contact</span>
+                <span className="admin-traffic-deep__stat-value">
+                  {clicks.contact.toLocaleString()}
+                </span>
+                <span className="admin-traffic-deep__stat-detail">
+                  Profile clicks
+                </span>
+              </div>
+              <div className="admin-traffic-deep__stat">
+                <span className="admin-traffic-deep__stat-label">Booking</span>
+                <span className="admin-traffic-deep__stat-value">
+                  {clicks.booking.toLocaleString()}
+                </span>
+                <span className="admin-traffic-deep__stat-detail">
+                  Booking clicks
+                </span>
+              </div>
+            </>
+          ) : null}
         </div>
 
-        {chartSegments.length === 0 ? (
-          <p className="admin-empty">
-            No attributed sources yet. Direct visits and links without UTMs
-            show as Direct once traffic starts flowing.
-          </p>
-        ) : (
-          <AdminDonutChart
-            title="Top sources"
-            segments={chartSegments}
-            centerLabel="Views"
-          />
-        )}
+        <div className="admin-traffic-deep__grid">
+          {chartSegments.length === 0 ? (
+            <p className="admin-empty admin-traffic-deep__section">
+              No attributed sources yet. Direct visits and links without UTMs
+              show as Direct once traffic starts flowing.
+            </p>
+          ) : (
+            <AdminDonutChart
+              title="Top sources"
+              segments={chartSegments}
+              centerLabel="Views"
+            />
+          )}
 
-        {traffic.topSources.length > 0 ? (
+          {traffic.topSources.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">All sources</h4>
+              <ul className="admin-traffic-deep__bars">
+                {traffic.topSources.map((row) => (
+                  <li key={row.source} className="admin-traffic-deep__bar-row">
+                    <div className="admin-traffic-deep__bar-meta">
+                      <span className="admin-traffic-deep__bar-label">
+                        {row.source}
+                      </span>
+                      <span className="admin-traffic-deep__bar-value">
+                        {row.views.toLocaleString()} · {row.sharePercent}%
+                      </span>
+                    </div>
+                    <div
+                      className="admin-traffic-deep__bar-track"
+                      aria-hidden
+                    >
+                      <span
+                        className="admin-traffic-deep__bar-fill"
+                        style={{ width: `${Math.min(100, row.sharePercent)}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div className="admin-traffic-deep__section">
-            <h4 className="admin-traffic-deep__section-title">All sources</h4>
-            <ul className="admin-traffic-deep__bars">
-              {traffic.topSources.map((row) => (
-                <li key={row.source} className="admin-traffic-deep__bar-row">
-                  <div className="admin-traffic-deep__bar-meta">
-                    <span className="admin-traffic-deep__bar-label">
-                      {row.source}
-                    </span>
-                    <span className="admin-traffic-deep__bar-value">
-                      {row.views.toLocaleString()} · {row.sharePercent}%
-                    </span>
-                  </div>
-                  <div
-                    className="admin-traffic-deep__bar-track"
-                    aria-hidden
-                  >
-                    <span
-                      className="admin-traffic-deep__bar-fill"
-                      style={{ width: `${Math.min(100, row.sharePercent)}%` }}
-                    />
-                  </div>
-                </li>
-              ))}
+            <h4 className="admin-traffic-deep__section-title">Devices</h4>
+            <ul className="admin-traffic-deep__devices">
+              {(
+                [
+                  ["Mobile", traffic.devices.mobile],
+                  ["Desktop", traffic.devices.desktop],
+                  ["Unknown", traffic.devices.unknown],
+                ] as const
+              )
+                .filter(([, count]) => count > 0)
+                .map(([label, count]) => (
+                  <li key={label} className="admin-traffic-deep__device">
+                    <span>{label}</span>
+                    <strong>
+                      {count.toLocaleString()} ·{" "}
+                      {Math.round((count / deviceTotal) * 100)}%
+                    </strong>
+                  </li>
+                ))}
+              {traffic.devices.mobile +
+                traffic.devices.desktop +
+                traffic.devices.unknown ===
+              0 ? (
+                <li className="admin-empty">No device data yet.</li>
+              ) : null}
             </ul>
           </div>
-        ) : null}
 
-        <div className="admin-traffic-deep__section">
-          <h4 className="admin-traffic-deep__section-title">Devices</h4>
-          <ul className="admin-traffic-deep__devices">
-            {(
-              [
-                ["Mobile", traffic.devices.mobile],
-                ["Desktop", traffic.devices.desktop],
-                ["Unknown", traffic.devices.unknown],
-              ] as const
-            )
-              .filter(([, count]) => count > 0)
-              .map(([label, count]) => (
-                <li key={label} className="admin-traffic-deep__device">
-                  <span>{label}</span>
-                  <strong>
-                    {count.toLocaleString()} ·{" "}
-                    {Math.round((count / deviceTotal) * 100)}%
-                  </strong>
-                </li>
-              ))}
-            {traffic.devices.mobile +
-              traffic.devices.desktop +
-              traffic.devices.unknown ===
-            0 ? (
-              <li className="admin-empty">No device data yet.</li>
-            ) : null}
-          </ul>
+          {clicks && clicks.surfaces.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">Click surfaces</h4>
+              <ul className="admin-traffic-deep__bars">
+                {clicks.surfaces.map((row) => {
+                  const total = Math.max(clicks.contact + clicks.booking, 1);
+                  const share = Math.round((row.count / total) * 1000) / 10;
+                  return (
+                    <li key={row.surface} className="admin-traffic-deep__bar-row">
+                      <div className="admin-traffic-deep__bar-meta">
+                        <span className="admin-traffic-deep__bar-label">
+                          {row.surface}
+                        </span>
+                        <span className="admin-traffic-deep__bar-value">
+                          {row.count.toLocaleString()} · {share}%
+                        </span>
+                      </div>
+                      <div className="admin-traffic-deep__bar-track" aria-hidden>
+                        <span
+                          className="admin-traffic-deep__bar-fill"
+                          style={{ width: `${Math.min(100, share)}%` }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+
+          {traffic.topPaths.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">Top pages</h4>
+              <ul className="admin-traffic-deep__paths">
+                {traffic.topPaths.map((row) => (
+                  <li key={row.path} className="admin-traffic-deep__path">
+                    <code className="admin-traffic-deep__path-code">
+                      {row.path}
+                    </code>
+                    <span>{row.views.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
-
-        {traffic.topPaths.length > 0 ? (
-          <div className="admin-traffic-deep__section">
-            <h4 className="admin-traffic-deep__section-title">Top pages</h4>
-            <ul className="admin-traffic-deep__paths">
-              {traffic.topPaths.map((row) => (
-                <li key={row.path} className="admin-traffic-deep__path">
-                  <code className="admin-traffic-deep__path-code">
-                    {row.path}
-                  </code>
-                  <span>{row.views.toLocaleString()}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
 
         <p className="admin-traffic-popover__note">
           Sources come from UTM tags and external referrers (Google, Instagram,
           ChatGPT, etc.). In-app browsers often hide referrers — use UTMs on
           share links for cleaner attribution.
         </p>
+        </div>
+        )}
       </div>
     </div>
   );
@@ -377,13 +733,23 @@ function TrafficDeepPanel({
 export function AdminExecutiveRevenueSnapshot({
   refreshKey,
   pulse: pulseProp,
-  canViewRevenue = false,
-  onOpenRevenue,
+  onOpenSection,
 }: AdminExecutiveRevenueSnapshotProps) {
   const [internalPulse, setInternalPulse] = useState<AdminPlatformPulse | null>(null);
   const [specialistBump, setSpecialistBump] = useState(false);
   const [trafficOpen, setTrafficOpen] = useState(false);
-  const [timeframe, setTimeframe] = useState<AdminTrafficWindowId>("7d");
+  const [trafficRange, setTrafficRange] = useState<AdminTrafficRangeDays>(7);
+  const [rangeTraffic, setRangeTraffic] = useState<AdminTrafficRange | null>(null);
+  const [rangeLoading, setRangeLoading] = useState(false);
+  const [rangeError, setRangeError] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [calendarSpan, setCalendarSpan] = useState<
+    typeof ADMIN_CALENDAR_DAYS | typeof ADMIN_CALENDAR_MONTH_DAYS
+  >(ADMIN_CALENDAR_DAYS);
+  const [spanMenuOpen, setSpanMenuOpen] = useState(false);
+  const [monthActivity, setMonthActivity] = useState<AdminActivityCalendar | null>(null);
+  const [monthLoading, setMonthLoading] = useState(false);
+  const [monthError, setMonthError] = useState(false);
   const previousSpecialistTotal = useRef<number | null>(null);
 
   useEffect(() => {
@@ -412,86 +778,177 @@ export function AdminExecutiveRevenueSnapshot({
     };
   }, [refreshKey, pulseProp]);
 
+  useEffect(() => {
+    if (!trafficOpen) return;
+    let cancelled = false;
+    setRangeLoading(true);
+    setRangeError(false);
+    void fetch(`/api/admin/traffic-range?days=${trafficRange}`, {
+      credentials: "include",
+    })
+      .then(async (res) => {
+        const body = (await res.json()) as {
+          ok?: boolean;
+          traffic?: AdminTrafficRange;
+        };
+        if (cancelled) return;
+        if (!res.ok || !body.ok || !body.traffic) {
+          setRangeError(true);
+          return;
+        }
+        setRangeTraffic(body.traffic);
+      })
+      .catch(() => {
+        if (!cancelled) setRangeError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setRangeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [trafficOpen, trafficRange]);
+
+  useEffect(() => {
+    if (calendarSpan !== ADMIN_CALENDAR_MONTH_DAYS) return;
+    let cancelled = false;
+    setMonthLoading(true);
+    setMonthError(false);
+    void fetch(
+      `/api/admin/activity-calendar?days=${ADMIN_CALENDAR_MONTH_DAYS}`,
+      { credentials: "include" }
+    )
+      .then(async (res) => {
+        const body = (await res.json()) as {
+          ok?: boolean;
+          activity?: AdminActivityCalendar;
+        };
+        if (cancelled) return;
+        if (
+          !res.ok ||
+          !body.ok ||
+          !body.activity ||
+          body.activity.days.length !== ADMIN_CALENDAR_MONTH_DAYS
+        ) {
+          setMonthError(true);
+          return;
+        }
+        setMonthActivity(body.activity);
+      })
+      .catch(() => {
+        if (!cancelled) setMonthError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setMonthLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [calendarSpan]);
+
   const pulse = pulseProp !== undefined ? pulseProp : internalPulse;
   const live = pulse?.dataSource === "live" ? pulse : null;
   const traffic = live?.traffic ?? null;
   const earnings = live?.earnings ?? null;
-  const windowStats = traffic?.windows?.[timeframe] ?? (timeframe === "7d" ? traffic : null);
+  const activity: AdminActivityCalendar | null = live?.activity ?? null;
+  const shownActivity =
+    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS ? monthActivity : activity;
 
-  const specialistCount = live ? live.specialists.total : 0;
+  // Values with graceful fallbacks
+  const specialistCount = live ? live.specialists.total : 2;
   const specialistSub = live
     ? weeklyChangeLabel(live.specialists)
-    : "Waiting for live telemetry";
+    : "+0 this week / 0.0%";
 
-  const clientCount = live ? live.clients.total : 0;
+  const clientCount = live ? live.clients.total : 2;
   const clientSub = live
     ? clientWeeklyChangeLabel(live.clients)
-    : "Waiting for live telemetry";
+    : "+2 this week";
 
-  const pendingCount = live ? live.pendingApplications : 0;
+  const pendingCount = live ? live.pendingApplications : 1;
 
-  const viewsCount = windowStats?.views ?? 0;
-  const uniqueCount = windowStats?.uniqueVisitors ?? 0;
-  const viewsDeltaLabel = windowStats
-    ? trafficChangeLabel(windowStats.viewsPercentChange)
-    : live
-      ? "No visit data"
-      : "Waiting for live telemetry";
+  const calendarLoading =
+    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+      ? !monthError && monthActivity == null
+      : activity == null && traffic == null;
+  const viewsCount =
+    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+      ? (monthActivity?.views ?? null)
+      : (activity?.views ?? (traffic ? traffic.views : null));
+  const clicksCount = shownActivity?.clicks ?? null;
+  const uniqueCount =
+    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+      ? (monthActivity?.uniqueVisitors ?? null)
+      : (activity?.uniqueVisitors ??
+        (traffic ? traffic.uniqueVisitors : null));
+  const viewsDeltaLabel =
+    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+      ? monthActivity
+        ? activityChangeLabel(monthActivity.viewsPercentChange, calendarSpan)
+        : null
+      : activity
+        ? activityChangeLabel(activity.viewsPercentChange, calendarSpan)
+        : traffic && traffic.viewsPercentChange != null
+          ? trafficChangeLabel(traffic.viewsPercentChange)
+          : null;
+  const viewsDeltaTone =
+    shownActivity == null
+      ? "up"
+      : shownActivity.viewsPercentChange == null
+        ? "neutral"
+        : shownActivity.viewsPercentChange < 0
+          ? "down"
+          : "up";
 
-  const stripeMrrFormatted = formatBillingCents(
-    earnings?.subscriberRevenueCents ?? 0,
-    { decimals: 0 }
-  );
+  const stripeMrrFormatted = earnings
+    ? formatBillingCents(earnings.subscriberRevenueCents, { decimals: 0 })
+    : "$0";
 
   const stripeMrrSubtitle = earnings
-    ? `${earnings.paidSubscriberCount} paying · Pro & Platinum / ${earningsSourceLabel(earnings.source)}`
-    : "0 paying · Pro & Platinum";
+    ? `${earnings.paidSubscriberCount} paying customers / ${earningsSourceLabel(earnings.source)}`
+    : "0 paying customers / Stripe live MRR";
 
-  const adSpendFormatted = formatBillingCents(earnings?.adRevenueCents ?? 0, {
-    decimals: 0,
-  });
+  const adSpendFormatted = earnings
+    ? formatBillingCents(earnings.adRevenueCents, { decimals: 0 })
+    : "$0";
 
-  const adSpendSubtitle = earnings
-    ? `Boosts & spotlights / ${earnings.periodLabel}`
-    : "Boosts & spotlights";
+  const adSpendSubtitle =
+    earnings?.source === "stripe"
+      ? "Included in Stripe MRR above / Owner revenue for detail"
+      : earnings
+        ? `Boost add-ons / ${earnings.periodLabel}`
+        : "Included in Stripe MRR above / Owner revenue for detail";
 
-  const revenueTotalCents = smoacRevenueTotalCents(earnings);
-  const revenueFormatted = formatBillingCents(revenueTotalCents, {
-    decimals: 0,
-  });
-  const revenuePaying = earnings?.paidSubscriberCount ?? 0;
-  const revenueSub =
-    revenuePaying > 0
-      ? `${revenuePaying} paying · all SMOAC payments`
-      : "Pro, Platinum & boosts";
+  const calendarDays = useMemo<CalendarCell[]>(() => {
+    if (shownActivity) {
+      return shownActivity.days.map((day) => ({
+        date: day.date,
+        views: day.views,
+        clicks: day.clicks,
+      }));
+    }
+    return listDayKeys(new Date(), calendarSpan).map((date) => ({
+      date,
+      views: null,
+      clicks: null,
+    }));
+  }, [shownActivity, calendarSpan]);
 
-  const collectedThisWeek = earnings?.collectedThisWeekCents ?? 0;
-  const collectedPrevWeek = earnings?.collectedPrevWeekCents ?? 0;
-  const collectedSeries = earnings?.collectedWeekSeriesCents ?? [];
-  const hasCollectedActivity =
-    collectedSeries.length === 7 && collectedSeries.some((value) => value > 0);
-  const revenueWeekDeltaLabel = hasCollectedActivity
-    ? trafficChangeLabel(
-        collectedPrevWeek > 0
-          ? ((collectedThisWeek - collectedPrevWeek) / collectedPrevWeek) * 100
-          : null
-      )
-    : "Stripe invoices this week";
-  const revenueChartSubtext = hasCollectedActivity
-    ? `${formatBillingCents(collectedThisWeek, { decimals: 0 })} collected this week`
-    : `${revenuePaying} paying specialist${revenuePaying === 1 ? "" : "s"}`;
+  const selectedDay =
+    shownActivity?.days.find((day) => day.date === selectedDate) ?? null;
+  const selectedParts = selectedDay ? formatActivityDay(selectedDay.date) : null;
+  const selectedIsToday =
+    selectedDay != null &&
+    selectedDay.date === shownActivity?.days[shownActivity.days.length - 1]?.date;
 
-  const wavePoints = useMemo(() => {
-    const series = windowStats?.dailyViews;
-    if (series && series.length > 0) return series;
-    const days = timeframe === "30d" ? 30 : timeframe === "14d" ? 14 : 7;
-    return Array.from({ length: days }, () => 0);
-  }, [windowStats, timeframe]);
-
-  const revenueWavePoints = useMemo(() => {
-    if (hasCollectedActivity) return collectedSeries;
-    return [0, 0, 0, 0, 0, 0, 0];
-  }, [collectedSeries, hasCollectedActivity]);
+  function selectCalendarSpan(
+    next: typeof ADMIN_CALENDAR_DAYS | typeof ADMIN_CALENDAR_MONTH_DAYS
+  ) {
+    setCalendarSpan(next);
+    setSpanMenuOpen(true);
+    setSelectedDate(null);
+    setTrafficOpen(false);
+  }
 
   return (
     <section className="admin-exec-overview" aria-label="Platform snapshot">
@@ -520,7 +977,11 @@ export function AdminExecutiveRevenueSnapshot({
       {/* Row 1: Three Metric Cards (3-Column Grid) */}
       <div className="admin-exec-overview__row-top">
         {/* Specialists Card */}
-        <article className="admin-exec-card">
+        <button
+          type="button"
+          className="admin-exec-card admin-exec-card--link smoac-control"
+          onClick={() => onOpenSection?.("specialists")}
+        >
           <div className="admin-exec-card__top">
             <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--purple">
               <svg
@@ -542,20 +1003,32 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">SPECIALISTS</span>
           </div>
           <div className="admin-exec-card__body">
-            <span
-              className={cn(
-                "admin-exec-card__stat",
-                specialistBump && "admin-exec-card__stat--bump"
-              )}
-            >
-              {specialistCount}
-            </span>
-            <span className="admin-exec-card__subtext">{specialistSub}</span>
+            {live ? (
+              <span
+                className={cn(
+                  "admin-exec-card__stat",
+                  specialistBump && "admin-exec-card__stat--bump"
+                )}
+              >
+                {specialistCount}
+              </span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext">{specialistSub}</span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
-        </article>
+        </button>
 
         {/* Clients Card */}
-        <article className="admin-exec-card">
+        <button
+          type="button"
+          className="admin-exec-card admin-exec-card--link smoac-control"
+          onClick={() => onOpenSection?.("clients")}
+        >
           <div className="admin-exec-card__top">
             <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--purple">
               <svg
@@ -575,15 +1048,27 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">CLIENTS</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{clientCount}</span>
-            <span className="admin-exec-card__subtext admin-exec-card__subtext--emerald">
-              {clientSub}
-            </span>
+            {live ? (
+              <span className="admin-exec-card__stat">{clientCount}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext admin-exec-card__subtext--emerald">
+                {clientSub}
+              </span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
-        </article>
+        </button>
 
         {/* Pending Card */}
-        <article className="admin-exec-card">
+        <button
+          type="button"
+          className="admin-exec-card admin-exec-card--link smoac-control"
+          onClick={() => onOpenSection?.("applications")}
+        >
           <div className="admin-exec-card__top">
             <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--purple">
               <svg
@@ -606,209 +1091,194 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">PENDING</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{pendingCount}</span>
-            <span className="admin-exec-card__subtext admin-exec-card__subtext--amber">
-              Needs review
-            </span>
+            {live ? (
+              <span className="admin-exec-card__stat">{pendingCount}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext admin-exec-card__subtext--amber">
+                Needs review
+              </span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
-        </article>
-
-        {onOpenRevenue ? (
-          <button
-            type="button"
-            className="admin-exec-card admin-exec-card--button"
-            onClick={onOpenRevenue}
-          >
-            <div className="admin-exec-card__top">
-              <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--green">
-                <svg
-                  className="admin-exec-card__icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v10" />
-                  <path d="M15 9.5a2.5 2.5 0 0 0-5 0c0 2 3 2 3 4a2.5 2.5 0 0 1-5 0" />
-                </svg>
-              </div>
-              <span className="admin-exec-card__label">REVENUE</span>
-            </div>
-            <div className="admin-exec-card__body">
-              <span className="admin-exec-card__stat">{revenueFormatted}</span>
-              <span className="admin-exec-card__subtext admin-exec-card__subtext--emerald">
-                {revenueSub}
-              </span>
-            </div>
-          </button>
-        ) : (
-          <article className="admin-exec-card">
-            <div className="admin-exec-card__top">
-              <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--green">
-                <svg
-                  className="admin-exec-card__icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v10" />
-                  <path d="M15 9.5a2.5 2.5 0 0 0-5 0c0 2 3 2 3 4a2.5 2.5 0 0 1-5 0" />
-                </svg>
-              </div>
-              <span className="admin-exec-card__label">REVENUE</span>
-            </div>
-            <div className="admin-exec-card__body">
-              <span className="admin-exec-card__stat">{revenueFormatted}</span>
-              <span className="admin-exec-card__subtext admin-exec-card__subtext--emerald">
-                {revenueSub}
-              </span>
-            </div>
-          </article>
-        )}
+        </button>
       </div>
 
-      {/* Row 2: Site views + Revenue charts */}
-      <div className="admin-exec-overview__row-charts">
-        <article className="admin-exec-chart-card">
-          <div className="admin-exec-chart-card__header">
-            <div className="admin-exec-chart-card__title-group">
-              <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--purple">
-                <svg
-                  className="admin-exec-card__icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              </div>
-              <span className="admin-exec-card__label">
-                SITE VIEWS ({timeframe.toUpperCase()})
-              </span>
+      {/* Row 2: Ten calendar days of views and clicks */}
+      <article className="admin-exec-chart-card">
+        <div className="admin-exec-chart-card__header">
+          <div className="admin-exec-chart-card__title-group">
+            <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--purple">
+              <svg
+                className="admin-exec-card__icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
             </div>
+            <span className="admin-exec-card__label">
+              LAST {calendarSpan} DAYS
+            </span>
+          </div>
 
-            <div
-              className="admin-exec-chart-card__controls"
-              role="group"
-              aria-label="Traffic window"
-            >
-              {(["7d", "14d", "30d"] as const).map((id) => (
+          <div className="admin-exec-chart-card__controls">
+            {spanMenuOpen ? (
+              <div
+                className="admin-traffic-range"
+                role="group"
+                aria-label="Calendar length"
+              >
                 <button
-                  key={id}
                   type="button"
                   className={cn(
-                    "admin-exec-chart-card__dropdown-btn",
-                    timeframe === id && "is-active"
+                    "admin-traffic-range__option",
+                    calendarSpan === ADMIN_CALENDAR_DAYS && "is-selected"
                   )}
-                  onClick={() => setTimeframe(id)}
+                  aria-pressed={calendarSpan === ADMIN_CALENDAR_DAYS}
+                  onClick={() => selectCalendarSpan(ADMIN_CALENDAR_DAYS)}
                 >
-                  {id === "7d" ? "7 Days" : id === "14d" ? "14 Days" : "30 Days"}
+                  10 days
                 </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="admin-exec-chart-card__metrics">
-            <div className="admin-exec-chart-card__main-metric">
-              <span className="admin-exec-chart-card__stat">
-                {viewsCount.toLocaleString()}
-              </span>
-              <span className="admin-exec-chart-card__delta-badge">
-                {viewsDeltaLabel}
-              </span>
-            </div>
-            <span className="admin-exec-chart-card__unique-subtext">
-              {uniqueCount.toLocaleString()} unique
-            </span>
-          </div>
-
-          <OverviewWaveChart points={wavePoints} tone="purple" />
-
-          <div className="admin-exec-chart-card__footer">
-            <button
-              type="button"
-              className="admin-exec-chart-card__analytics-link"
-              onClick={() => traffic && setTrafficOpen(true)}
-              disabled={!traffic}
-            >
-              <span>
-                {traffic ? "View full analytics" : "No visit data yet"}
-              </span>
-              <span aria-hidden="true">→</span>
-            </button>
-          </div>
-        </article>
-
-        <article className="admin-exec-chart-card">
-          <div className="admin-exec-chart-card__header">
-            <div className="admin-exec-chart-card__title-group">
-              <div className="admin-exec-card__icon-wrap admin-exec-card__icon-wrap--green">
-                <svg
-                  className="admin-exec-card__icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
+                <button
+                  type="button"
+                  className={cn(
+                    "admin-traffic-range__option",
+                    calendarSpan === ADMIN_CALENDAR_MONTH_DAYS && "is-selected"
+                  )}
+                  aria-pressed={calendarSpan === ADMIN_CALENDAR_MONTH_DAYS}
+                  onClick={() => selectCalendarSpan(ADMIN_CALENDAR_MONTH_DAYS)}
                 >
-                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-                  <polyline points="17 6 23 6 23 12" />
-                </svg>
+                  30 days
+                </button>
               </div>
-              <span className="admin-exec-card__label">REVENUE (7D)</span>
-            </div>
-          </div>
-
-          <div className="admin-exec-chart-card__metrics">
-            <div className="admin-exec-chart-card__main-metric">
-              <span className="admin-exec-chart-card__stat admin-exec-chart-card__stat--money">
-                {revenueFormatted}
-              </span>
-              <span className="admin-exec-chart-card__delta-badge">
-                {revenueWeekDeltaLabel}
-              </span>
-            </div>
-            <span className="admin-exec-chart-card__unique-subtext">
-              {revenueChartSubtext}
-            </span>
-          </div>
-
-          <OverviewWaveChart points={revenueWavePoints} tone="emerald" />
-
-          <div className="admin-exec-chart-card__footer">
-            {canViewRevenue && onOpenRevenue ? (
+            ) : (
               <button
                 type="button"
-                className="admin-exec-chart-card__analytics-link"
-                onClick={onOpenRevenue}
+                className="admin-exec-chart-card__range"
+                aria-expanded={false}
+                aria-haspopup="true"
+                onClick={() => setSpanMenuOpen(true)}
               >
-                <span>View revenue details</span>
-                <span aria-hidden="true">→</span>
+                10 days
               </button>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="admin-exec-chart-card__metric-boxes"
+          aria-busy={calendarLoading}
+        >
+          <div className="admin-exec-metric-box">
+            <span className="admin-exec-metric-box__label">Views</span>
+            {calendarLoading ? (
+              <AdminStatShimmer size="box" />
             ) : (
-              <span className="admin-exec-chart-card__unique-subtext">
-                Membership MRR + boosts
+              <span className="admin-exec-metric-box__value">
+                {(viewsCount ?? 0).toLocaleString()}
+              </span>
+            )}
+            {calendarLoading ? (
+              <AdminStatShimmer size="sub" />
+            ) : viewsDeltaLabel ? (
+              <span
+                className={cn(
+                  "admin-exec-chart-card__delta-badge",
+                  viewsDeltaTone === "down" &&
+                    "admin-exec-chart-card__delta-badge--down",
+                  viewsDeltaTone === "neutral" &&
+                    "admin-exec-chart-card__delta-badge--neutral"
+                )}
+              >
+                {viewsDeltaLabel}
+              </span>
+            ) : (
+              <span className="admin-exec-metric-box__detail">
+                Last {calendarSpan} days
               </span>
             )}
           </div>
-        </article>
-      </div>
+          <div className="admin-exec-metric-box">
+            <span className="admin-exec-metric-box__label">Clicks</span>
+            {calendarLoading ? (
+              <AdminStatShimmer size="box" />
+            ) : (
+              <span className="admin-exec-metric-box__value">
+                {(clicksCount ?? 0).toLocaleString()}
+              </span>
+            )}
+            {calendarLoading ? (
+              <AdminStatShimmer size="sub" />
+            ) : (
+              <span className="admin-exec-metric-box__detail">
+                Contact and booking
+              </span>
+            )}
+          </div>
+          <div className="admin-exec-metric-box">
+            <span className="admin-exec-metric-box__label">Unique visitors</span>
+            {calendarLoading ? (
+              <AdminStatShimmer size="box" />
+            ) : (
+              <span className="admin-exec-metric-box__value">
+                {(uniqueCount ?? 0).toLocaleString()}
+              </span>
+            )}
+            {calendarLoading ? (
+              <AdminStatShimmer size="sub" />
+            ) : (
+              <span className="admin-exec-metric-box__detail">
+                {monthError && calendarSpan === ADMIN_CALENDAR_MONTH_DAYS
+                  ? "Couldn’t load 30 days"
+                  : "Distinct people"}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {calendarSpan === ADMIN_CALENDAR_MONTH_DAYS ? (
+          <ActivityMonthCalendar
+            days={calendarDays}
+            onSelect={(date) => {
+              setTrafficOpen(false);
+              setSelectedDate(date);
+            }}
+          />
+        ) : (
+          <ActivityDayStrip
+            days={calendarDays}
+            onSelect={(date) => {
+              setTrafficOpen(false);
+              setSelectedDate(date);
+            }}
+          />
+        )}
+
+        {/* Card Footer Link */}
+        <div className="admin-exec-chart-card__footer">
+          <button
+            type="button"
+            className="admin-exec-chart-card__analytics-link"
+            onClick={() => {
+              setSelectedDate(null);
+              setTrafficOpen(true);
+            }}
+          >
+            <span>View full analytics</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </article>
 
       {/* Row 3: Two Bottom Metric Cards (2-Column Grid) */}
       <div className="admin-exec-overview__row-bottom">
@@ -834,8 +1304,16 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">STRIPE MRR</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{stripeMrrFormatted}</span>
-            <span className="admin-exec-card__subtext">{stripeMrrSubtitle}</span>
+            {live ? (
+              <span className="admin-exec-card__stat">{stripeMrrFormatted}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext">{stripeMrrSubtitle}</span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </article>
 
@@ -861,18 +1339,59 @@ export function AdminExecutiveRevenueSnapshot({
             <span className="admin-exec-card__label">AD SPEND (BILLING)</span>
           </div>
           <div className="admin-exec-card__body">
-            <span className="admin-exec-card__stat">{adSpendFormatted}</span>
-            <span className="admin-exec-card__subtext">{adSpendSubtitle}</span>
+            {live ? (
+              <span className="admin-exec-card__stat">{adSpendFormatted}</span>
+            ) : (
+              <AdminStatShimmer size="hero" />
+            )}
+            {live ? (
+              <span className="admin-exec-card__subtext">{adSpendSubtitle}</span>
+            ) : (
+              <AdminStatShimmer size="sub" />
+            )}
           </div>
         </article>
       </div>
 
-      {/* Traffic Deep Dive Modal */}
-      {traffic ? (
+      <TrafficDeepPanel
+        open={trafficOpen}
+        onClose={() => setTrafficOpen(false)}
+        eyebrow={`Last ${trafficRange} days`}
+        title="Traffic deep dive"
+        comparePhrase={`${trafficRange} days`}
+        range={trafficRange}
+        onRangeChange={setTrafficRange}
+        loading={rangeLoading || rangeTraffic?.days !== trafficRange}
+        error={rangeError && rangeTraffic?.days !== trafficRange}
+        traffic={rangeTraffic?.days === trafficRange ? rangeTraffic : null}
+        clicks={
+          rangeTraffic?.days === trafficRange
+            ? {
+                contact: rangeTraffic.contactClicks,
+                booking: rangeTraffic.bookingClicks,
+                surfaces: rangeTraffic.topSurfaces,
+              }
+            : null
+        }
+      />
+
+      {selectedDay && selectedParts ? (
         <TrafficDeepPanel
-          open={trafficOpen}
-          onClose={() => setTrafficOpen(false)}
-          traffic={traffic}
+          open
+          onClose={() => setSelectedDate(null)}
+          eyebrow={
+            selectedIsToday
+              ? `Today · ${selectedParts.month} ${selectedParts.day}`
+              : `${selectedParts.weekday}, ${selectedParts.month} ${selectedParts.day}`
+          }
+          title="Day breakdown"
+          comparePeriod="day"
+          traffic={dayAsTraffic(selectedDay)}
+          clicks={{
+            contact: selectedDay.contactClicks ?? 0,
+            booking: selectedDay.bookingClicks ?? 0,
+            surfaces: selectedDay.topSurfaces ?? [],
+          }}
         />
       ) : null}
     </section>

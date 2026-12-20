@@ -3,7 +3,8 @@
  * Does not use Google/catalog ★, Sponsored, or Pro.
  */
 import type { SpecialistReviewAggregate } from "@/lib/reviews/specialist-review-types";
-import { resolveTrainerProfessionCategory } from "@/lib/profession-category";
+import { trainerMatchesProfessionCategory } from "@/lib/profession-category";
+import { toRankingMetroCity } from "@/lib/ranking-metro";
 import type { Trainer } from "@/types";
 
 export interface SmoacRankedSpecialist {
@@ -40,35 +41,19 @@ export function computeSmoacReviewSortScore(
   return rating * 20 + Math.min(reviews, 50) * 0.35;
 }
 
-const PROFESSION_FILTER_MATCHERS: Record<string, (profession: string) => boolean> = {
-  "personal-trainer": (p) =>
-    p === "personal trainer" ||
-    p === "strength coach" ||
-    p === "running coach",
-  "strength-coach": (p) => p === "strength coach",
-  "physical-therapist": (p) => p === "physical therapist",
-  chiropractor: (p) => p === "chiropractor",
-  nutritionist: (p) => p === "nutritionist",
-  "massage-therapist": (p) => p === "massage therapist",
-  "recovery-specialist": (p) => p === "recovery specialist",
-  "wellness-coach": (p) => p === "wellness coach",
-  "yoga-instructor": (p) => p === "yoga instructor",
-  "running-coach": (p) => p === "running coach",
-};
-
 function trainerMatchesCity(trainer: Trainer, cityFilter: string): boolean {
   if (!cityFilter.trim()) return true;
-  return normalize(trainer.city) === normalize(cityFilter);
+  const wanted =
+    toRankingMetroCity(cityFilter) ?? cityFilter.trim();
+  const got = toRankingMetroCity(trainer.city) ?? trainer.city.trim();
+  return normalize(got) === normalize(wanted);
 }
 
 function trainerMatchesProfession(
   trainer: Trainer,
   professionFilter: string
 ): boolean {
-  if (!professionFilter.trim()) return true;
-  const profession = normalize(resolveTrainerProfessionCategory(trainer));
-  const matcher = PROFESSION_FILTER_MATCHERS[professionFilter];
-  return matcher?.(profession) ?? false;
+  return trainerMatchesProfessionCategory(trainer, professionFilter);
 }
 
 function getAggregate(
@@ -164,16 +149,17 @@ export function getLiveTrainerCityRanking(
   const city = trainer.city.trim();
   if (!city) return null;
 
+  const metro = toRankingMetroCity(city) ?? city;
   const board = buildSmoacRankingsBoard(catalog, aggregates, {
-    cityFilter: city,
+    cityFilter: metro,
   });
   const row = board.find((entry) => entry.trainer.id === trainer.id);
   if (!row) return null;
 
   return {
     rank: row.rank,
-    city,
-    listingTitle: `Top rated in ${city}`,
+    city: metro,
+    listingTitle: `Top rated in ${metro}`,
   };
 }
 

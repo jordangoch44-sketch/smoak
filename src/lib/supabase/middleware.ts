@@ -8,6 +8,7 @@ import {
   CLIENT_DASHBOARD_PATH,
   LOGIN_PATH,
   SPECIALIST_DASHBOARD_PATH,
+  WORKOUTS_PATH,
 } from "@/lib/auth-routes";
 import { COMPLETE_ACCOUNT_PATH } from "@/lib/auth/account-setup";
 import {
@@ -18,30 +19,60 @@ import {
 import type { AppRole } from "@/types/auth-roles";
 import { isAdminAppRole, isPublicAuthRole } from "@/types/auth-roles";
 import { getAuthAppUrl } from "@/lib/auth/site-origin";
+import {
+  buildLoginHref,
+  sanitizeAuthNextPath,
+} from "@/lib/auth-return";
 
-/** Prefer SITE_URL when the request host is a bind/loopback address. */
-function redirectToAppPath(request: NextRequest, pathname: string) {
+/**
+ * Keep the browser on the host it typed (localhost stays localhost).
+ * Only bounce unusable bind addresses (0.0.0.0) to SITE_URL.
+ */
+function redirectToAppPath(request: NextRequest, pathAndQuery: string) {
+  const qIndex = pathAndQuery.indexOf("?");
+  const pathname = qIndex === -1 ? pathAndQuery : pathAndQuery.slice(0, qIndex);
+  const search = qIndex === -1 ? "" : pathAndQuery.slice(qIndex);
   const host = request.nextUrl.hostname;
-  if (
-    host === "0.0.0.0" ||
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::" ||
-    host === "::1"
-  ) {
-    const absolute = getAuthAppUrl(pathname);
+  if (host === "0.0.0.0" || host === "::") {
+    const absolute = getAuthAppUrl(`${pathname}${search}`);
     if (absolute) {
       return NextResponse.redirect(absolute);
     }
   }
   const url = request.nextUrl.clone();
   url.pathname = pathname;
-  url.search = "";
+  url.search = search;
   return NextResponse.redirect(url);
+}
+
+function loginHrefForProtectedPath(request: NextRequest): string {
+  const { pathname, search } = request.nextUrl;
+  if (
+    pathname === SPECIALIST_DASHBOARD_PATH ||
+    pathname.startsWith(`${SPECIALIST_DASHBOARD_PATH}/`)
+  ) {
+    return buildLoginHref({
+      role: "specialist",
+      next: `${pathname}${search}`,
+    });
+  }
+  if (
+    pathname === CLIENT_DASHBOARD_PATH ||
+    pathname.startsWith(`${CLIENT_DASHBOARD_PATH}/`) ||
+    pathname === WORKOUTS_PATH ||
+    pathname.startsWith(`${WORKOUTS_PATH}/`)
+  ) {
+    return buildLoginHref({
+      role: "client",
+      next: `${pathname}${search}`,
+    });
+  }
+  return LOGIN_PATH;
 }
 
 const PROTECTED_PREFIXES = [
   CLIENT_DASHBOARD_PATH,
+  WORKOUTS_PATH,
   SPECIALIST_DASHBOARD_PATH,
   INTERNAL_DASHBOARD_PATH,
 ] as const;
@@ -132,7 +163,11 @@ export async function updateSession(request: NextRequest) {
       return supabaseResponse;
     }
     if (role && isPublicAuthRole(role)) {
-      return redirectToAppPath(request, getDashboardForRole(role));
+      const next = sanitizeAuthNextPath(
+        request.nextUrl.searchParams.get("next"),
+        role
+      );
+      return redirectToAppPath(request, next ?? getDashboardForRole(role));
     }
     return redirectToAppPath(request, "/");
   }
@@ -158,10 +193,17 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (!user) {
+    /* Workouts is usable without an account. Training stays on this device. */
+    if (
+      pathname === WORKOUTS_PATH ||
+      pathname.startsWith(`${WORKOUTS_PATH}/`)
+    ) {
+      return supabaseResponse;
+    }
     if (isInternalPath(pathname)) {
       return redirectToAppPath(request, INTERNAL_LOGIN_PATH);
     }
-    return redirectToAppPath(request, LOGIN_PATH);
+    return redirectToAppPath(request, loginHrefForProtectedPath(request));
   }
 
   const roleLookup = await fetchUserRole(supabase, user.id);
@@ -173,7 +215,11 @@ export async function updateSession(request: NextRequest) {
 
   const role = roleLookup.status === "ok" ? roleLookup.role : null;
 
-  if (pathname.startsWith(CLIENT_DASHBOARD_PATH)) {
+  if (
+    pathname.startsWith(CLIENT_DASHBOARD_PATH) ||
+    pathname === WORKOUTS_PATH ||
+    pathname.startsWith(`${WORKOUTS_PATH}/`)
+  ) {
     if (role !== "client") {
       return redirectToAppPath(
         request,

@@ -9,6 +9,8 @@ import {
   type ChangeEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { PageWaitState } from "@/components/brand/PageWaitState";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { CloseIcon } from "@/components/ui/icons";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ProfilePhotoCropper } from "@/components/media/ProfilePhotoCropper";
@@ -28,6 +30,7 @@ import {
   updateAuthEmail,
   updatePassword,
 } from "@/lib/auth/marketplace-auth";
+import { DeleteAccountButton } from "@/components/dashboard/shared/DeleteAccountButton";
 import {
   ClientAvatarPipelineError,
   formatClientAvatarPipelineError,
@@ -56,16 +59,44 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { ClientProfileFormState } from "@/types/client-profile";
 import type { Area } from "react-easy-crop";
 import { cn, getInitials } from "@/lib/utils";
+import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
+import { useClientWorkouts } from "@/hooks/useClientWorkouts";
+import { useWorkoutEmailPreference } from "@/hooks/useWorkoutEmailPreference";
+import { formatGoalOptionLabel } from "@/lib/workouts/client-workout";
 import "@/styles/client-profile-sheet.css";
 import "@/styles/profile-photo-cropper.css";
 
 const LOCK_CLASS = "client-profile-sheet-open";
 const MIN_PASSWORD_LENGTH = 8;
+const WORKOUT_GOAL_OPTIONS = [1, 2, 3, 4, 5, 6, 7];
+const CARDIO_GOAL_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7];
+
+export type ClientProfileEditorFocus =
+  | "photo"
+  | "basic"
+  | "goals"
+  | "frequency"
+  | "specialties"
+  | "format"
+  | "location"
+  | "preferences";
+
+const PROFILE_EDITOR_FOCUS_IDS: Record<ClientProfileEditorFocus, string> = {
+  photo: "client-profile-focus-photo",
+  basic: "client-profile-focus-basic",
+  goals: "client-profile-focus-goals",
+  frequency: "client-profile-focus-frequency",
+  specialties: "client-profile-focus-specialties",
+  format: "client-profile-focus-format",
+  location: "client-profile-focus-location",
+  preferences: "client-profile-preferences",
+};
 
 interface ClientProfileEditModalProps {
   open: boolean;
   userId: string;
   authEmail: string;
+  focus?: ClientProfileEditorFocus | null;
   onClose: () => void;
 }
 
@@ -99,11 +130,13 @@ export function ClientProfileEditModal({
   open,
   userId,
   authEmail,
+  focus = null,
   onClose,
 }: ClientProfileEditModalProps) {
   const { showToast } = useToast();
   const titleId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sheetBodyRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState<ClientProfileFormState>(() =>
@@ -124,6 +157,10 @@ export function ClientProfileEditModal({
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailOk, setEmailOk] = useState<string | null>(null);
+  const backdropDismiss = useOwnPointerDismiss(onClose);
+  const { log, setGoalDaysPerWeek, setCardioGoalDaysPerWeek } =
+    useClientWorkouts(userId);
+  const emailPreference = useWorkoutEmailPreference(userId);
 
   useEffect(() => {
     setMounted(true);
@@ -183,6 +220,38 @@ export function ClientProfileEditModal({
     };
   }, [open, userId, authEmail]);
 
+  useEffect(() => {
+    if (!open || loading) return;
+    const body = sheetBodyRef.current;
+    if (!body) return;
+    let cancelled = false;
+
+    function align() {
+      const scroller = sheetBodyRef.current;
+      if (cancelled || !scroller) return;
+      if (!focus) {
+        scroller.scrollTop = 0;
+        return;
+      }
+      const target = scroller.querySelector<HTMLElement>(
+        `#${PROFILE_EDITOR_FOCUS_IDS[focus]}`
+      );
+      if (!target) return;
+      scroller.scrollTop = 0;
+      const top =
+        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      scroller.scrollTop = Math.max(0, top - 12);
+    }
+
+    const frame = window.requestAnimationFrame(align);
+    const timer = window.setTimeout(align, 360);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [open, loading, focus]);
+
   const patchForm = useCallback(
     (patch: Partial<ClientProfileFormState>) => {
       setForm((current) => ({ ...current, ...patch }));
@@ -218,7 +287,9 @@ export function ClientProfileEditModal({
   async function handleCropConfirm(
     _croppedImageData: string,
     _cropSettings: { x: number; y: number; zoom: number },
-    croppedAreaPixels: Area
+    croppedAreaPixels: Area,
+    _rotation?: number,
+    reportProgress?: (percent: number) => void
   ) {
     if (!cropImageSrc) return;
 
@@ -259,7 +330,12 @@ export function ClientProfileEditModal({
         name: processed.name,
       });
 
-      const uploaded = await uploadClientAvatar(supabase, userId, processed);
+      const uploaded = await uploadClientAvatar(
+        supabase,
+        userId,
+        processed,
+        reportProgress
+      );
       uploadedPath = uploaded.path;
       storageSucceeded = true;
       const displayUrl = withAvatarCacheBust(
@@ -462,7 +538,9 @@ export function ClientProfileEditModal({
             type="button"
             className="client-profile-sheet__backdrop"
             aria-label="Close profile editor"
-            onClick={onClose}
+            onPointerDown={backdropDismiss.onPointerDown}
+            onPointerUp={backdropDismiss.onPointerUp}
+            onClick={backdropDismiss.onClick}
           />
           <div
             className="client-profile-sheet"
@@ -477,23 +555,22 @@ export function ClientProfileEditModal({
             <h2 id={titleId} className="client-profile-sheet__title">
               {form.profileCompleted ? "Your profile" : "Complete your profile"}
             </h2>
-            <button
-              type="button"
+            <FastActivateButton
               className="client-profile-sheet__close"
-              onClick={onClose}
+              onActivate={onClose}
               aria-label="Close"
             >
               <CloseIcon className="h-4 w-4" />
-            </button>
+            </FastActivateButton>
           </div>
         </div>
 
-        <div className="client-profile-sheet__body">
+        <div ref={sheetBodyRef} className="client-profile-sheet__body">
           {loading ? (
-            <p className="client-profile-section__hint">Loading your profile…</p>
+            <PageWaitState label="Loading your profile" compact />
           ) : (
             <>
-              <section className="client-profile-section">
+              <section id="client-profile-focus-photo" className="client-profile-section">
                 <h3 className="client-profile-section__title">Profile photo</h3>
                 <div className="client-profile-avatar">
                   <div className="client-profile-avatar__circle">
@@ -547,7 +624,7 @@ export function ClientProfileEditModal({
                 </div>
               </section>
 
-              <section className="client-profile-section">
+              <section id="client-profile-focus-basic" className="client-profile-section">
                 <h3 className="client-profile-section__title">Basic information</h3>
                 <div className="client-profile-fields client-profile-fields--2">
                   <label className="client-profile-field">
@@ -587,7 +664,7 @@ export function ClientProfileEditModal({
                       inputMode="tel"
                     />
                   </label>
-                  <label className="client-profile-field">
+                  <label id="client-profile-focus-location" className="client-profile-field">
                     <span className="client-profile-field__label">ZIP code</span>
                     <input
                       className="client-profile-field__input"
@@ -615,6 +692,199 @@ export function ClientProfileEditModal({
                     />
                   </label>
                 </div>
+              </section>
+
+              <section id="client-profile-focus-goals" className="client-profile-section">
+                <h3 className="client-profile-section__title">Goals</h3>
+                <div className="client-profile-chips">
+                  {CLIENT_PROFILE_GOAL_OPTIONS.map((goal) => {
+                    const active = form.goals.includes(goal);
+                    return (
+                      <button
+                        key={goal}
+                        type="button"
+                        className={cn(
+                          "client-profile-chip",
+                          active && "client-profile-chip--active"
+                        )}
+                        aria-pressed={active}
+                        onClick={() =>
+                          patchForm({
+                            goals: toggleStringInList(form.goals, goal),
+                          })
+                        }
+                      >
+                        {goal}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="client-profile-section">
+                <h3 className="client-profile-section__title">Training</h3>
+                <p className="client-profile-section__hint">
+                  Weekly targets and streak emails. These save as soon as you
+                  change them.
+                </p>
+                <div className="client-profile-fields client-profile-fields--2">
+                  <label id="client-profile-focus-frequency" className="client-profile-field">
+                    <span className="client-profile-field__label">
+                      Workout goal
+                    </span>
+                    <select
+                      className="client-profile-field__select"
+                      aria-label="Workout goal days per week"
+                      value={log.goalDaysPerWeek}
+                      onChange={(event) =>
+                        setGoalDaysPerWeek(Number(event.target.value))
+                      }
+                    >
+                      {WORKOUT_GOAL_OPTIONS.map((days) => (
+                        <option key={days} value={days}>
+                          {formatGoalOptionLabel(days)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="client-profile-field">
+                    <span className="client-profile-field__label">
+                      Cardio goal
+                    </span>
+                    <select
+                      className="client-profile-field__select"
+                      aria-label="Cardio goal days per week"
+                      value={log.cardioGoalDaysPerWeek}
+                      onChange={(event) =>
+                        setCardioGoalDaysPerWeek(Number(event.target.value))
+                      }
+                    >
+                      {CARDIO_GOAL_OPTIONS.map((days) => (
+                        <option key={days} value={days}>
+                          {formatGoalOptionLabel(days)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {emailPreference.available ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={emailPreference.enabled}
+                    className="client-profile-switch-row"
+                    onClick={() =>
+                      emailPreference.setWorkoutEmails(!emailPreference.enabled)
+                    }
+                  >
+                    <span className="client-profile-switch-row__copy">
+                      <span className="client-profile-switch-row__label">
+                        Streak emails
+                      </span>
+                      <span className="client-profile-switch-row__hint">
+                        A note when a streak hits a milestone, and a nudge if
+                        the week is slipping.
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "client-profile-switch",
+                        emailPreference.enabled && "client-profile-switch--on"
+                      )}
+                      aria-hidden
+                    />
+                  </button>
+                ) : null}
+              </section>
+
+              <section className="client-profile-section">
+                <h3 className="client-profile-section__title">Travel distance</h3>
+                <p className="client-profile-section__hint">
+                  We’ll prioritize specialists within this distance from your
+                  selected location.
+                </p>
+                <div className="client-profile-chips">
+                  {CLIENT_SEARCH_RADIUS_OPTIONS.map((option) => {
+                    const active = form.preferredRadiusMiles === option.value;
+                    return (
+                      <button
+                        key={option.label}
+                        type="button"
+                        className={cn(
+                          "client-profile-chip",
+                          active && "client-profile-chip--active"
+                        )}
+                        aria-pressed={active}
+                        onClick={() =>
+                          patchForm({ preferredRadiusMiles: option.value })
+                        }
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="client-profile-section">
+                <h3 className="client-profile-section__title">Budget</h3>
+                <p className="client-profile-section__hint">
+                  Optional. Used as a recommendation default — not a hard filter
+                  unless you apply it later in Search.
+                </p>
+                <div className="client-profile-chips">
+                  {CLIENT_PRICE_PRESET_OPTIONS.map((option) => {
+                    const active = form.pricePreset === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        className={cn(
+                          "client-profile-chip",
+                          active && "client-profile-chip--active"
+                        )}
+                        aria-pressed={active}
+                        onClick={() =>
+                          patchForm({
+                            pricePreset: option.id as ClientPricePresetId,
+                          })
+                        }
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {form.pricePreset === "custom" ? (
+                  <div className="client-profile-fields client-profile-fields--2">
+                    <label className="client-profile-field">
+                      <span className="client-profile-field__label">
+                        Minimum ($)
+                      </span>
+                      <input
+                        className="client-profile-field__input"
+                        inputMode="decimal"
+                        value={form.customPriceMin}
+                        onChange={(e) =>
+                          patchForm({ customPriceMin: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="client-profile-field">
+                      <span className="client-profile-field__label">
+                        Maximum ($)
+                      </span>
+                      <input
+                        className="client-profile-field__input"
+                        inputMode="decimal"
+                        value={form.customPriceMax}
+                        onChange={(e) =>
+                          patchForm({ customPriceMax: e.target.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                ) : null}
               </section>
 
               <section className="client-profile-section">
@@ -727,128 +997,19 @@ export function ClientProfileEditModal({
                     ) : null}
                   </div>
                 ) : null}
-              </section>
-
-              <section className="client-profile-section">
-                <h3 className="client-profile-section__title">Fitness goals</h3>
-                <div className="client-profile-chips">
-                  {CLIENT_PROFILE_GOAL_OPTIONS.map((goal) => {
-                    const active = form.goals.includes(goal);
-                    return (
-                      <button
-                        key={goal}
-                        type="button"
-                        className={cn(
-                          "client-profile-chip",
-                          active && "client-profile-chip--active"
-                        )}
-                        aria-pressed={active}
-                        onClick={() =>
-                          patchForm({
-                            goals: toggleStringInList(form.goals, goal),
-                          })
-                        }
-                      >
-                        {goal}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="client-profile-section">
-                <h3 className="client-profile-section__title">
-                  Preferred search distance
-                </h3>
+                <DeleteAccountButton
+                  role="client"
+                  className="client-profile-delete-link"
+                />
                 <p className="client-profile-section__hint">
-                  We’ll prioritize specialists within this distance from your
-                  selected location.
+                  Deletes this login from SMOAC. This cannot be undone.
                 </p>
-                <div className="client-profile-chips">
-                  {CLIENT_SEARCH_RADIUS_OPTIONS.map((option) => {
-                    const active = form.preferredRadiusMiles === option.value;
-                    return (
-                      <button
-                        key={option.label}
-                        type="button"
-                        className={cn(
-                          "client-profile-chip",
-                          active && "client-profile-chip--active"
-                        )}
-                        aria-pressed={active}
-                        onClick={() =>
-                          patchForm({ preferredRadiusMiles: option.value })
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
               </section>
 
-              <section className="client-profile-section">
-                <h3 className="client-profile-section__title">Pricing</h3>
-                <p className="client-profile-section__hint">
-                  Optional. Used as a recommendation default — not a hard filter
-                  unless you apply it later in Search.
-                </p>
-                <div className="client-profile-chips">
-                  {CLIENT_PRICE_PRESET_OPTIONS.map((option) => {
-                    const active = form.pricePreset === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className={cn(
-                          "client-profile-chip",
-                          active && "client-profile-chip--active"
-                        )}
-                        aria-pressed={active}
-                        onClick={() =>
-                          patchForm({
-                            pricePreset: option.id as ClientPricePresetId,
-                          })
-                        }
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {form.pricePreset === "custom" ? (
-                  <div className="client-profile-fields client-profile-fields--2">
-                    <label className="client-profile-field">
-                      <span className="client-profile-field__label">
-                        Minimum ($)
-                      </span>
-                      <input
-                        className="client-profile-field__input"
-                        inputMode="decimal"
-                        value={form.customPriceMin}
-                        onChange={(e) =>
-                          patchForm({ customPriceMin: e.target.value })
-                        }
-                      />
-                    </label>
-                    <label className="client-profile-field">
-                      <span className="client-profile-field__label">
-                        Maximum ($)
-                      </span>
-                      <input
-                        className="client-profile-field__input"
-                        inputMode="decimal"
-                        value={form.customPriceMax}
-                        onChange={(e) =>
-                          patchForm({ customPriceMax: e.target.value })
-                        }
-                      />
-                    </label>
-                  </div>
-                ) : null}
-              </section>
-
-              <section className="client-profile-section">
+              <section
+                className="client-profile-section"
+                id="client-profile-preferences"
+              >
                 <h3 className="client-profile-section__title">
                   Specialist preferences
                 </h3>
@@ -883,7 +1044,9 @@ export function ClientProfileEditModal({
                     );
                   })}
                 </div>
-                <p className="client-profile-field__label">Preferred specialties</p>
+                <p id="client-profile-focus-specialties" className="client-profile-field__label">
+                  Preferred specialties
+                </p>
                 <div className="client-profile-chips">
                   {CLIENT_SPECIALTY_OPTIONS.map((item) => {
                     const active = form.preferredSpecialties.includes(item);
@@ -928,7 +1091,7 @@ export function ClientProfileEditModal({
                     ))}
                   </select>
                 </label>
-                <label className="client-profile-field">
+                <label id="client-profile-focus-format" className="client-profile-field">
                   <span className="client-profile-field__label">
                     Training format
                   </span>
@@ -963,14 +1126,13 @@ export function ClientProfileEditModal({
         </div>
 
         <div className="client-profile-sheet__footer">
-          <button
-            type="button"
+          <FastActivateButton
             className="client-profile-save"
             disabled={saving || loading || Boolean(cropImageSrc)}
-            onClick={() => void handleSave()}
+            onActivate={() => void handleSave()}
           >
             {saving ? "Saving…" : "Save changes"}
-          </button>
+          </FastActivateButton>
         </div>
       </div>
     </div>,

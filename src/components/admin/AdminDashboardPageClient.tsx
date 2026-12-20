@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DashboardLoadingState } from "@/components/dashboard";
+import { SmoacLoader } from "@/components/brand/SmoacLoader";
 import {
   AdminSectionNav,
   type AdminSectionId,
@@ -11,17 +13,20 @@ import { AdminJarvisFloatingWidget } from "@/components/admin/AdminJarvisFloatin
 import { AdminExecutiveRevenueSnapshot } from "@/components/admin/AdminExecutiveRevenueSnapshot";
 import { AdminApplicationsPanel } from "@/components/admin/panels/AdminApplicationsPanel";
 import { AdminClientsPanel } from "@/components/admin/panels/AdminClientsPanel";
+import { AdminReportsPanel } from "@/components/admin/panels/AdminReportsPanel";
 import { AdminOwnerRevenuePanel } from "@/components/admin/panels/AdminOwnerRevenuePanel";
 import { AdminSettingsPanel } from "@/components/admin/panels/AdminSettingsPanel";
 import { AdminSpecialistsPanel } from "@/components/admin/panels/AdminSpecialistsPanel";
 import { AdminTeamPanel } from "@/components/admin/panels/AdminTeamPanel";
+import { AdminEmailPanel } from "@/components/admin/email/AdminEmailPanel";
+import { AdminOutreachPanel } from "@/components/admin/outreach/AdminOutreachPanel";
 import { useAdminDashboard } from "@/hooks/useAdminDashboard";
 import { useAdminPermissions } from "@/hooks/useAdminPermissions";
 import {
   useAdminSectionAttentionItemIds,
   useAdminSectionBadgeCounts,
 } from "@/hooks/useAdminSectionBadgeCounts";
-import { liveBillingBySpecialistId } from "@/lib/admin-specialist-billing-service";
+import { getAdminOwnerRevenueDashboard } from "@/lib/admin-specialist-billing-service";
 import { markAdminSectionBadgeSeen } from "@/lib/admin-section-badge-seen-store";
 import { useInternalAuthSession } from "@/hooks/useInternalAuthSession";
 import { buildInternalLoginHref } from "@/lib/internal-routes";
@@ -30,7 +35,6 @@ import type { AdminNotifiableSectionId } from "@/types/admin-notifications";
 import type { SpecialistApplication } from "@/types/specialist-application";
 import type { AdminSpecialistVisibility } from "@/types/admin";
 import type { AdminPlatformPulse } from "@/types/admin-platform-pulse";
-import type { SpecialistBillingRecord } from "@/types/admin-specialist-billing";
 import { SmoacWordmark } from "@/components/brand/SmoacWordmark";
 
 function getInitials(name: string): string {
@@ -39,6 +43,9 @@ function getInitials(name: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
+
+const ADMIN_REFRESH_OVERLAY_MS = 900;
+const ADMIN_REFRESH_TIMEOUT_MS = 15_000;
 
 function isNotifiableAdminSection(
   id: AdminSectionId
@@ -75,18 +82,14 @@ export function AdminDashboardPageClient() {
     setSpecialistProtected,
     setSpecialistAccountKind,
     updateSpecialistBasics,
+    refreshRemoteData,
   } = useAdminDashboard();
   const access = useAdminPermissions(session);
 
   const [pulse, setPulse] = useState<AdminPlatformPulse | null>(null);
-  const [isPulseLoading, setIsPulseLoading] = useState(true);
-  const [pulseRefreshKey, setPulseRefreshKey] = useState(0);
-  const [liveBillingById, setLiveBillingById] = useState<
-    Map<string, SpecialistBillingRecord>
-  >(() => new Map());
-  const [stripeBillingByProfileId, setStripeBillingByProfileId] = useState<
-    Map<string, string>
-  >(() => new Map());
+  const [refreshing, setRefreshing] = useState(false);
+  const [contentRefreshKey, setContentRefreshKey] = useState(0);
+  const refreshLock = useRef(false);
 
   const specialistKey = useMemo(
     () =>
@@ -99,75 +102,75 @@ export function AdminDashboardPageClient() {
     [specialists]
   );
 
-  const fetchPulse = useCallback(() => {
-    let cancelled = false;
-    setIsPulseLoading(true);
-    fetch("/api/admin/platform-pulse", { credentials: "include" })
-      .then((res) => res.json())
-      .then((body: { ok?: boolean; pulse?: AdminPlatformPulse }) => {
-        if (cancelled || !body?.ok || !body.pulse) return;
-        setPulse(body.pulse);
-      })
-      .catch(() => {
-        if (!cancelled) setPulse(null);
-      })
-      .finally(() => {
-        if (!cancelled) setIsPulseLoading(false);
+  const loadPulse = useCallback(async (isCancelled?: () => boolean) => {
+    try {
+      const res = await fetch("/api/admin/platform-pulse", {
+        credentials: "include",
       });
-    return () => {
-      cancelled = true;
-    };
+      const body = (await res.json()) as {
+        ok?: boolean;
+        pulse?: AdminPlatformPulse;
+      };
+      if (isCancelled?.()) return;
+      if (!body?.ok || !body.pulse) {
+        setPulse(null);
+        return;
+      }
+      setPulse(body.pulse);
+    } catch {
+      if (!isCancelled?.()) setPulse(null);
+    }
   }, []);
 
   useEffect(() => {
-    return fetchPulse();
-  }, [fetchPulse, specialistKey, pulseRefreshKey]);
-
-  useEffect(() => {
-    if (!access?.isOwnerAdmin) {
-      setLiveBillingById(new Map());
-      setStripeBillingByProfileId(new Map());
-      return;
-    }
     let cancelled = false;
-    void fetch("/api/admin/revenue", { credentials: "include" })
-      .then((res) => res.json())
-      .then(
-        (body: {
-          ok?: boolean;
-          billingRows?: Array<{
-            specialistProfileId: string | null;
-            specialistName: string;
-            status: string;
-            plan?: string | null;
-            activeAddOns?: string[] | null;
-            membershipCents?: number;
-            addonCents?: number;
-          }>;
-        }) => {
-          if (cancelled || !body?.ok) return;
-          const rows = body.billingRows ?? [];
-          setLiveBillingById(liveBillingBySpecialistId(rows));
-          const statuses = new Map<string, string>();
-          for (const row of rows) {
-            const id = row.specialistProfileId?.trim();
-            if (id) statuses.set(id, row.status);
-          }
-          setStripeBillingByProfileId(statuses);
-        }
-      )
-      .catch(() => {
-        if (!cancelled) {
-          setLiveBillingById(new Map());
-          setStripeBillingByProfileId(new Map());
-        }
-      });
+    void loadPulse(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [access?.isOwnerAdmin, specialistKey, pulseRefreshKey]);
+  }, [loadPulse, specialistKey]);
 
-  const billingById = access?.isOwnerAdmin ? liveBillingById : undefined;
+  const handleRefresh = useCallback(async () => {
+    if (refreshLock.current) return;
+    refreshLock.current = true;
+    setRefreshing(true);
+    const started = Date.now();
+    try {
+      await Promise.race([
+        Promise.all([loadPulse(), refreshRemoteData()]),
+        new Promise<void>((resolve) => {
+          window.setTimeout(resolve, ADMIN_REFRESH_TIMEOUT_MS);
+        }),
+      ]);
+      setContentRefreshKey((key) => key + 1);
+    } finally {
+      const remaining = ADMIN_REFRESH_OVERLAY_MS - (Date.now() - started);
+      if (remaining > 0) {
+        await new Promise((resolve) => {
+          window.setTimeout(resolve, remaining);
+        });
+      }
+      refreshLock.current = false;
+      setRefreshing(false);
+    }
+  }, [loadPulse, refreshRemoteData]);
+
+  const billingById = useMemo(() => {
+    if (!access?.isOwnerAdmin) return undefined;
+    const dashboard = getAdminOwnerRevenueDashboard(
+      specialists.map((row) => ({
+        id: row.id,
+        name: row.name,
+        isPremium: row.isPremium,
+        featured: row.featured,
+        membershipPlan: row.membershipPlan,
+        premiumTrialActive: row.premiumTrialActive,
+      }))
+    );
+    return new Map(
+      dashboard.specialistBilling.map((record) => [record.specialistId, record])
+    );
+  }, [access?.isOwnerAdmin, specialists]);
 
   const [activeSection, setActiveSection] = useState<AdminSectionId>("overview");
   const allApplications = applications;
@@ -177,7 +180,6 @@ export function AdminDashboardPageClient() {
     clientApplications,
     specialists,
     billingById,
-    stripeBillingByProfileId,
     isOwnerAdmin: access?.isOwnerAdmin ?? false,
   });
 
@@ -186,7 +188,6 @@ export function AdminDashboardPageClient() {
     clientApplications,
     specialists,
     billingById,
-    stripeBillingByProfileId,
     isOwnerAdmin: access?.isOwnerAdmin ?? false,
   });
 
@@ -205,7 +206,7 @@ export function AdminDashboardPageClient() {
   }, [resolvedSection, attentionItemIds]);
 
   if (!isReady || !session || !access) {
-    return <DashboardLoadingState message="Loading admin dashboard…" />;
+    return <DashboardLoadingState message="Loading admin dashboard" />;
   }
 
   const { permissions, roleLabel, allowedSectionIds, isOwnerAdmin } = access;
@@ -299,9 +300,11 @@ export function AdminDashboardPageClient() {
             <button
               type="button"
               className="admin-apple-topbar__refresh-btn"
-              onClick={() => setPulseRefreshKey((k) => k + 1)}
-              title="Refresh live telemetry"
-              aria-label="Refresh live telemetry"
+              onClick={() => void handleRefresh()}
+              disabled={refreshing}
+              title="Refresh"
+              aria-label="Refresh"
+              aria-busy={refreshing}
             >
               <svg
                 className="admin-apple-topbar__refresh-icon"
@@ -364,14 +367,16 @@ export function AdminDashboardPageClient() {
           id={`admin-panel-${resolvedSection}`}
           aria-labelledby={`admin-tab-${resolvedSection}`}
         >
-          <div key={resolvedSection} className="admin-apple-panel-layer">
+          <div
+            key={`${resolvedSection}-${contentRefreshKey}`}
+            className="admin-apple-panel-layer"
+          >
             {resolvedSection === "overview" &&
             (permissions.canViewOverview || permissions.canViewRevenue) ? (
               <AdminExecutiveRevenueSnapshot
                 refreshKey={specialistKey}
                 pulse={pulse}
-                canViewRevenue={permissions.canViewRevenue}
-                onOpenRevenue={() => setActiveSection("revenue")}
+                onOpenSection={setActiveSection}
               />
             ) : null}
 
@@ -472,6 +477,16 @@ export function AdminDashboardPageClient() {
               <AdminClientsPanel canDelete={isOwnerAdmin} />
             ) : null}
 
+            {resolvedSection === "reports" ? <AdminReportsPanel /> : null}
+
+            {resolvedSection === "email" && permissions.canManageEmails ? (
+              <AdminEmailPanel />
+            ) : null}
+
+            {resolvedSection === "outreach" && permissions.canManageEmails ? (
+              <AdminOutreachPanel />
+            ) : null}
+
             {resolvedSection === "revenue" && permissions.canViewRevenue ? (
               <AdminOwnerRevenuePanel />
             ) : null}
@@ -489,6 +504,15 @@ export function AdminDashboardPageClient() {
 
       {/* Floating Jarvis Assistant */}
       <AdminJarvisFloatingWidget pulse={pulse} adminName={adminDisplayName} />
+
+      {refreshing
+        ? createPortal(
+            <div className="admin-refresh-overlay">
+              <SmoacLoader size="large" label="Refreshing" />
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

@@ -296,7 +296,7 @@ export async function buildMarketplaceConversionFunnel(
         avatarUrl: p.avatar_url ?? null,
         profession: p.primary_service ?? undefined,
         city: p.city ?? undefined,
-        tier: p.tier ?? "Elite",
+        tier: p.tier ?? "",
       });
     }
   }
@@ -313,9 +313,9 @@ export async function buildMarketplaceConversionFunnel(
       specialistId: id,
       specialistName: meta?.name ?? `Specialist ${id.slice(0, 8)}`,
       avatarUrl: meta?.avatarUrl ?? null,
-      profession: meta?.profession ?? "Wellness Specialist",
+      profession: meta?.profession ?? "Specialist",
       city: meta?.city ?? "",
-      tier: meta?.tier ?? "Elite",
+      tier: meta?.tier ?? "",
       impressions: acc.impressions,
       profileViews: acc.profileViews,
       saves: acc.saves,

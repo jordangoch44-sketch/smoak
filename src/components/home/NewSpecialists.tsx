@@ -8,11 +8,16 @@ import {
   useMarketplaceUserCoordinates,
   useMarketplaceUserCoordinatesKey,
 } from "@/hooks/useMarketplaceGeo";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import { listPublicNewTrainers } from "@/lib/marketplace-public-catalog";
 import { sortTrainersByPersonalizationCity } from "@/lib/personalized-trainers";
 import type { PublicCatalogMode } from "@/lib/public-catalog-mode";
+import { trainerProfilePath } from "@/lib/trainer-profile-path";
 import type { Trainer } from "@/types/trainer";
 import { HomePortraitSpecialistCard } from "./HomePortraitSpecialistCard";
 
@@ -33,6 +38,8 @@ export function NewSpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-new");
+
   const newcomers = useMemo(() => {
     const coords = hydrated ? userCoords : null;
     return sortTrainersByPersonalizationCity(
@@ -51,20 +58,24 @@ export function NewSpecialists({
     userCoords,
     initialCatalog,
     catalogMode,
+    refreshEpoch,
   ]);
+  const trainers = useFrozenTrainerList(newcomers, "home-new", {
+    commit: hydrated && newcomers.length > 0,
+  });
 
   useEffect(() => {
-    if (!hydrated || newcomers.length === 0) return;
-    for (const trainer of newcomers.slice(0, 4)) {
+    if (!hydrated || trainers.length === 0) return;
+    for (const trainer of trainers.slice(0, 4)) {
       try {
-        router.prefetch(`/trainers/${trainer.id}`);
+        router.prefetch(trainerProfilePath(trainer));
       } catch {
         /* prefetch is best-effort */
       }
     }
-  }, [hydrated, newcomers, router]);
+  }, [hydrated, trainers, router]);
 
-  if (newcomers.length === 0) return null;
+  if (trainers.length === 0) return null;
 
   return (
     <section
@@ -76,16 +87,14 @@ export function NewSpecialists({
           <h2 id="home-new-heading" className="home-section__title">
             New Specialists
           </h2>
-          <p className="home-section__subtitle">
-            Newest verified professionals joining SMOAC.
-          </p>
         </header>
 
         <HorizontalCarousel
           className="home-new__carousel"
           ariaLabel="New specialists"
+          desktopArrows
         >
-          {newcomers.map((trainer, index) => (
+          {trainers.map((trainer, index) => (
             <HomePortraitSpecialistCard
               key={trainer.id}
               trainer={trainer}

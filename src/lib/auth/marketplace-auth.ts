@@ -1,6 +1,7 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { logAuth } from "@/lib/auth/auth-logger";
+import { COACHING_INVITE_TOKEN_META } from "@/lib/coaching/invite-token";
 import {
   validateDevLoginDetailed,
   validateDevSignup,
@@ -17,6 +18,7 @@ import {
   saveSpecialistSignupProfile,
 } from "@/lib/profiles/profile-service";
 import { resolveAvatarUrlFromProfile } from "@/lib/profiles/profile-avatar";
+import { listingMembershipFromRow } from "@/lib/profiles/specialist-profiles-db";
 import type { AuthRole, AuthSession } from "@/types/auth";
 import type { PublicAuthRole } from "@/types/auth-roles";
 import type { AdminRoleType } from "@/types/admin-permissions";
@@ -31,9 +33,13 @@ import type { SpecialistOnboardingState } from "@/types/specialist-application";
 import {
   AUTH_SITE_ORIGIN_ERROR,
   getAuthCallbackUrl,
-  getAuthSiteOrigin,
 } from "@/lib/auth/site-origin";
 import { updatePasswordSetupStatus } from "@/lib/auth/password-setup-status";
+import {
+  metaUserTypeFromRole,
+  trackCompleteRegistration,
+} from "@/lib/analytics/meta";
+import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
 import { getDashboardPathForRole } from "@/lib/auth-routes";
 import { resetAuthSessionCache, setAuthSession } from "@/lib/auth-session-store";
 import { clearAuthClientState } from "@/lib/auth/clear-auth-client-state";
@@ -42,6 +48,25 @@ import { clearSavedTrainersActiveSession } from "@/lib/saved-trainers-store";
 function marketplaceSignupRedirectTo(role: PublicAuthRole): string | null {
   const next = getDashboardPathForRole(role);
   return getAuthCallbackUrl(next);
+}
+
+/** Pixel + attribution after a real account create. Never throws into sign-up. */
+function recordSignupConversion(
+  role: PublicAuthRole,
+  userId: string | undefined,
+  persist: boolean
+): void {
+  try {
+    trackCompleteRegistration({
+      user_type: metaUserTypeFromRole(role),
+      registration_method: "email",
+      userId,
+    });
+  } catch {
+    /* never block sign-up */
+  }
+  if (!persist || !userId) return;
+  void persistSignupAttribution(userId);
 }
 
 export type AuthResult =
@@ -79,13 +104,12 @@ export function getMarketplaceAuthClient(): SupabaseClient | null {
 function displayNameFromProfile(
   firstName: string,
   lastName: string,
-  email: string,
+  _email: string,
   displayName?: string
 ): string {
   const explicit = displayName?.trim() ?? "";
   if (explicit) return explicit;
-  const full = [firstName, lastName].map((s) => s.trim()).filter(Boolean).join(" ");
-  return full || email.split("@")[0] || email;
+  return [firstName, lastName].map((s) => s.trim()).filter(Boolean).join(" ");
 }
 
 function greetingFirstName(firstName: string, email: string): string {
@@ -94,11 +118,43 @@ function greetingFirstName(firstName: string, email: string): string {
   return email.split("@")[0] || "there";
 }
 
+async function resolveSpecialistMembershipPlan(
+  supabase: SupabaseClient,
+  userId: string,
+  isPremium: boolean
+): Promise<"free" | "premium" | "platinum"> {
+  const { readActiveAdminOverride } = await import("@/lib/admin-plan-override");
+  const override = await readActiveAdminOverride(supabase, userId);
+  if (override) {
+    return override.plan;
+  }
+
+  const { data: billing } = await supabase
+    .from("specialist_billing")
+    .select("plan")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (billing?.plan === "platinum" || billing?.plan === "premium") {
+    return billing.plan;
+  }
+  const { data: profile } = await supabase
+    .from("specialist_profiles")
+    .select("is_premium, profile_data")
+    .eq("user_id", userId)
+    .maybeSingle();
+  const listingPlan = listingMembershipFromRow(profile ?? {}).plan;
+  if (listingPlan !== "free") return listingPlan;
+  return isPremium ? "premium" : "free";
+}
+
 export async function buildAuthSessionFromSupabaseUser(
   supabase: SupabaseClient,
   user: User
 ): Promise<AuthSession | null> {
-  const roleRow = await fetchUserRoleRow(supabase, user.id);
+  const [roleRow, profile] = await Promise.all([
+    fetchUserRoleRow(supabase, user.id),
+    fetchProfileRow(supabase, user.id),
+  ]);
   if (!roleRow) return null;
 
   const authRole = appRoleToAuthRole(roleRow.role);
@@ -111,15 +167,16 @@ export async function buildAuthSessionFromSupabaseUser(
   let premiumTrialActive = false;
   let premiumTrialDaysRemaining: number | undefined;
   let premiumTrialJustEnded = false;
+  let membershipPlan: AuthSession["membershipPlan"];
 
   if (authRole === "specialist") {
     const { resolveAndSyncSpecialistPremiumAccess } = await import(
       "@/lib/specialist-premium-trial"
     );
-    const access = await resolveAndSyncSpecialistPremiumAccess(
-      supabase,
-      user.id
-    );
+    const [access, plan] = await Promise.all([
+      resolveAndSyncSpecialistPremiumAccess(supabase, user.id),
+      resolveSpecialistMembershipPlan(supabase, user.id, roleRow.is_premium),
+    ]);
     isPremium = access.isPremium;
     premiumIsPaid = access.isPaid;
     premiumTrialUsed = Boolean(access.trialStartedAt);
@@ -127,9 +184,8 @@ export async function buildAuthSessionFromSupabaseUser(
     premiumTrialActive = access.isTrialing;
     premiumTrialDaysRemaining = access.daysRemaining ?? undefined;
     premiumTrialJustEnded = access.trialJustEnded;
+    membershipPlan = plan === "free" && access.isPremium ? "premium" : plan;
   }
-
-  const profile = await fetchProfileRow(supabase, user.id);
   const email = (user.email ?? profile?.email ?? "").trim().toLowerCase();
   /* Prefer stable timestamps — never Date.now() (churns session signature). */
   const signedInAt =
@@ -155,12 +211,14 @@ export async function buildAuthSessionFromSupabaseUser(
     passwordSetupStatus:
       profile?.password_setup_status?.trim() || undefined,
     isPremium,
+    membershipPlan,
     premiumIsPaid,
     premiumTrialUsed,
     premiumTrialEndsAt,
     premiumTrialActive,
     premiumTrialDaysRemaining,
     premiumTrialJustEnded,
+    specialistTourCompleted: Boolean(roleRow.specialist_tour_completed_at),
     displayName: profile
       ? displayNameFromProfile(
           profile.first_name,
@@ -366,17 +424,25 @@ export async function ensureMarketplaceSignupProfile(
       return null;
     }
 
+    recordSignupConversion(role, user.id, true);
+
     if (role === "client") {
-      const { sendClientWelcomeEmail } = await import(
-        "@/lib/email/confirmation-email-service"
+      const { peekSaveSignupWelcomePending } = await import(
+        "@/lib/email/send-save-signup-welcome-client"
       );
-      void sendClientWelcomeEmail({
-        to: email,
-        firstName:
-          pending?.firstName ??
-          String(user.user_metadata?.first_name ?? "").trim() ??
-          "",
-      });
+      /* Save-heart signup sends one welcome that also names the specialist. */
+      if (!peekSaveSignupWelcomePending(email)) {
+        const { sendClientWelcomeEmail } = await import(
+          "@/lib/email/confirmation-email-service"
+        );
+        void sendClientWelcomeEmail({
+          to: email,
+          firstName:
+            pending?.firstName ??
+            String(user.user_metadata?.first_name ?? "").trim() ??
+            "",
+        });
+      }
     }
   }
 
@@ -642,6 +708,8 @@ export async function signUpWithPassword(
     specialistOnboarding?: SpecialistOnboardingState;
     /** Override confirm-email / magic-link return URL */
     emailRedirectTo?: string;
+    /** Share-link token. Kept on the user so confirm-email still joins the roster. */
+    coachingInviteToken?: string;
   }
 ): Promise<AuthResult & { userId?: string }> {
   const trimmedEmail = email.trim().toLowerCase();
@@ -663,17 +731,19 @@ export async function signUpWithPassword(
     }
     logAuth("signup.dev_fallback", { role, email: trimmedEmail });
     const devFields = getDevSessionFields(role, trimmedEmail);
+    const devUserId = `dev-${trimmedEmail}`;
+    recordSignupConversion(role, devUserId, false);
     return {
       ok: true,
       session: {
-        userId: `dev-${trimmedEmail}`,
+        userId: devUserId,
         role,
         email: trimmedEmail,
         signedInAt: new Date().toISOString(),
-        firstName: greetingFirstName(options?.firstName ?? "", trimmedEmail),
+        firstName: options?.firstName?.trim() ?? "",
         ...devFields,
       },
-      userId: `dev-${trimmedEmail}`,
+      userId: devUserId,
     };
   }
 
@@ -703,6 +773,9 @@ export async function signUpWithPassword(
         role,
         first_name: options?.firstName?.trim() ?? "",
         last_name: options?.lastName?.trim() ?? "",
+        ...(options?.coachingInviteToken?.trim()
+          ? { [COACHING_INVITE_TOKEN_META]: options.coachingInviteToken.trim() }
+          : {}),
       },
     },
   });
@@ -721,6 +794,15 @@ export async function signUpWithPassword(
     return { ok: false, message: "Sign up failed — no user returned." };
   }
 
+  /* Confirm-email projects hide an existing account as a user with no identities. */
+  if (Array.isArray(user.identities) && user.identities.length === 0) {
+    logAuth("signup.existing_account", { email: trimmedEmail });
+    return {
+      ok: false,
+      message: "An account with this email already exists. Try signing in.",
+    };
+  }
+
   logAuth("signup.auth_user_created", { userId: user.id, email: trimmedEmail });
 
   /* Persist pending payload so confirm-email → first login can finish setup */
@@ -736,6 +818,7 @@ export async function signUpWithPassword(
 
   if (!data.session) {
     logAuth("signup.confirm_email", { userId: user.id, email: trimmedEmail });
+    recordSignupConversion(role, user.id, false);
     return { ok: "confirm_email", email: trimmedEmail, userId: user.id };
   }
 
@@ -768,6 +851,7 @@ export async function signUpWithPassword(
   }
 
   logAuth("signup.success", { userId: user.id, email: trimmedEmail, role });
+  recordSignupConversion(role, user.id, true);
   return { ok: true, session, userId: user.id };
 }
 
@@ -803,36 +887,30 @@ export async function resetPasswordForEmail(email: string): Promise<{
   if (!trimmedEmail) {
     return { ok: false, message: "Enter your email address." };
   }
-
-  if (!isMarketplaceSupabaseActive()) {
-    return {
-      ok: false,
-      message: "Password reset requires Supabase. Configure .env.local first.",
-    };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    return { ok: false, message: "Enter a valid email address." };
   }
 
-  const supabase = getMarketplaceAuthClient();
-  if (!supabase) {
-    return { ok: false, message: "Authentication is not available." };
-  }
-
-  const siteUrl = getAuthSiteOrigin();
-  if (!siteUrl) {
-    return { ok: false, message: AUTH_SITE_ORIGIN_ERROR };
-  }
-  const redirectTo = `${siteUrl}/login/reset-password`;
-
-  const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-    redirectTo,
-  });
-
-  if (error) {
-    return { ok: false, message: error.message };
+  try {
+    const response = await fetch("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: trimmedEmail }),
+    });
+    const data = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      message?: string;
+    } | null;
+    if (data && typeof data.ok === "boolean" && typeof data.message === "string") {
+      return { ok: data.ok, message: data.message };
+    }
+  } catch {
+    /* fall through */
   }
 
   return {
-    ok: true,
-    message: "If an account exists for that email, a reset link has been sent.",
+    ok: false,
+    message: "Could not send the reset email. Try again in a moment.",
   };
 }
 

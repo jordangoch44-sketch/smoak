@@ -25,6 +25,7 @@ import {
   refreshSpecialistApplicationsFromRemote,
   saveSpecialistApplicationAsync,
 } from "@/lib/specialist-application-storage";
+import { ensureUniqueApplicationSlug } from "@/lib/specialist-public-slug";
 import type { AdminApplicationStatusLabel } from "@/types/admin";
 import type {
   ProfileStatus,
@@ -82,13 +83,16 @@ function normalizeApplicationEdits(
   ) as SpecialistApplication;
 
   const oneOnOne = String(enriched.pricing.oneOnOnePrice ?? "").trim();
+  const oneOnOneMin = String(enriched.pricing.oneOnOnePriceMin ?? "").trim();
+  const oneOnOneMax = String(enriched.pricing.oneOnOnePriceMax ?? "").trim();
   const online = String(enriched.pricing.onlineCoachingPrice ?? "").trim();
-  if (!oneOnOne && online) {
+  if (!oneOnOne && !oneOnOneMin && !oneOnOneMax && online) {
     return {
       ...enriched,
       pricing: {
         ...enriched.pricing,
         oneOnOnePrice: online,
+        oneOnOnePriceMax: online,
       },
     };
   }
@@ -101,9 +105,13 @@ export async function saveSpecialistApplicationEditsAsync(
   application: SpecialistApplication
 ): Promise<AdminApplicationMutationResult> {
   const edited = normalizeApplicationEdits(application);
-  const appResult = await saveSpecialistApplicationAsync(edited);
+  const toSave =
+    edited.profileStatus === "APPROVED"
+      ? ensureUniqueApplicationSlug(edited)
+      : edited;
+  const appResult = await saveSpecialistApplicationAsync(toSave);
   if (!appResult.ok) {
-    return { ok: false, message: appResult.message, application: edited };
+    return { ok: false, message: appResult.message, application: toSave };
   }
 
   /* Use the saved copy — inline photos may have moved to storage URLs. */
@@ -266,11 +274,13 @@ export async function activateSpecialistFromApplicationAsync(
   const blocked = blockIfNotReadyToGoLive(existing);
   if (blocked) return blocked;
 
-  const approvedEdits = normalizeApplicationEdits({
-    ...existing,
-    profileStatus: "APPROVED",
-    rejectionReason: "",
-  });
+  const approvedEdits = ensureUniqueApplicationSlug(
+    normalizeApplicationEdits({
+      ...existing,
+      profileStatus: "APPROVED",
+      rejectionReason: "",
+    })
+  );
 
   const appResult = await saveSpecialistApplicationAsync(approvedEdits);
   if (!appResult.ok) {
@@ -301,8 +311,9 @@ export async function activateSpecialistFromApplicationAsync(
     );
   }
 
-  /* Go live → one-time 30-day Pro trial (idempotent; skips if already used). */
+  /* Go live → one-time Pro trial (30 days, 90 for Founding 100 and the next-100 signup offer). */
   const userId = approved.userId?.trim() || "";
+  let grantedTrialDays: number | undefined;
   if (userId && typeof window !== "undefined") {
     try {
       const trialRes = await fetch(
@@ -320,8 +331,16 @@ export async function activateSpecialistFromApplicationAsync(
       const trialPayload = (await trialRes.json().catch(() => null)) as {
         ok?: boolean;
         granted?: boolean;
+        trialDays?: number;
         message?: string;
       } | null;
+      if (
+        trialRes.ok &&
+        trialPayload?.ok &&
+        typeof trialPayload.trialDays === "number"
+      ) {
+        grantedTrialDays = trialPayload.trialDays;
+      }
       if (!trialRes.ok || !trialPayload?.ok) {
         console.warn(
           "[SMOAC admin] Pro trial grant on activate failed:",
@@ -337,7 +356,9 @@ export async function activateSpecialistFromApplicationAsync(
     const { sendSpecialistApplicationApprovedEmail } = await import(
       "@/lib/email/confirmation-email-service"
     );
-    void sendSpecialistApplicationApprovedEmail(approved).then((result) => {
+    void sendSpecialistApplicationApprovedEmail(approved, {
+      trialDays: grantedTrialDays,
+    }).then((result) => {
       if (!result.success) {
         console.warn("[SMOAC EMAIL] Approval email did not send", {
           applicationId: approved.id,

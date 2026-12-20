@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AdminCosmosBackdrop } from "@/components/admin/AdminCosmosBackdrop";
 import { AuroraAtmosphere } from "@/components/ui/AuroraAtmosphere";
 import type { AdminSectionId } from "@/lib/admin-sections";
+import type { MembershipBadgeTone } from "@/lib/specialist-premium";
 import { DashboardHeader } from "./DashboardHeader";
 
 interface DashboardPageShellProps {
@@ -11,12 +12,14 @@ interface DashboardPageShellProps {
   quote?: string;
   quoteAttribution?: string;
   roleLabel?: string;
-  roleLabelTone?: "default" | "pro-trial";
+  roleLabelTone?: "default" | MembershipBadgeTone;
   statusLabel?: string | null;
   statusTone?: "pending" | "active" | "rejected";
   actions?: ReactNode;
   utilityBar?: ReactNode;
   introActions?: ReactNode;
+  headerLeading?: ReactNode;
+  headerEyebrowAside?: ReactNode;
   headerClassName?: string;
   hideHeader?: boolean;
   variant?: "default" | "client" | "admin" | "specialist";
@@ -38,6 +41,8 @@ export function DashboardPageShell({
   actions,
   utilityBar,
   introActions,
+  headerLeading,
+  headerEyebrowAside,
   headerClassName,
   hideHeader = false,
   variant = "default",
@@ -73,7 +78,7 @@ export function DashboardPageShell({
               className="dashboard-page__specialist-aurora"
             />
           </div>
-        ) : isAdmin ? (
+        ) : isClient ? null : isAdmin ? (
           <AdminCosmosBackdrop section={adminSection} />
         ) : (
           <div className="atmosphere-mesh">
@@ -81,14 +86,10 @@ export function DashboardPageShell({
             <div className="atmosphere-blob atmosphere-blob--blue" />
             <div className="atmosphere-blob atmosphere-blob--violet" />
             <div className="atmosphere-blob atmosphere-blob--magenta" />
-            {isClient ? (
-              <div className="atmosphere-blob atmosphere-blob--pink dashboard-page__blob--mint" />
-            ) : null}
             <div className="atmosphere-blob atmosphere-blob--core" />
           </div>
         )}
         <div className="dashboard-page__header-glow" />
-        {isClient ? <div className="dashboard-page__mid-glow" /> : null}
         <div className="atmosphere-vignette atmosphere-vignette--soft" />
         <div className="atmosphere-grain" />
       </div>
@@ -110,6 +111,8 @@ export function DashboardPageShell({
             statusTone={statusTone}
             actions={actions}
             introActions={introActions}
+            leading={headerLeading}
+            eyebrowAside={headerEyebrowAside}
             className={headerClassName}
           />
         ) : null}

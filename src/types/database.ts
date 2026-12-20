@@ -10,6 +10,8 @@ export interface UserRoleRow {
   premium_trial_day10_emailed_at?: string | null;
   premium_trial_day20_emailed_at?: string | null;
   premium_trial_last_day_emailed_at?: string | null;
+  /** Set once the OTG sample account finishes the first-login walkthrough. */
+  specialist_tour_completed_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +55,19 @@ export interface ProfileRow {
   account_source?: string;
   /** pending | complete | skipped — quick OTP signup starts pending */
   password_setup_status?: string;
+  first_utm_source?: string | null;
+  first_utm_medium?: string | null;
+  first_utm_campaign?: string | null;
+  first_utm_content?: string | null;
+  first_utm_term?: string | null;
+  last_utm_source?: string | null;
+  last_utm_medium?: string | null;
+  last_utm_campaign?: string | null;
+  last_utm_content?: string | null;
+  last_utm_term?: string | null;
+  first_fbclid?: string | null;
+  last_fbclid?: string | null;
+  first_seen_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -61,6 +76,18 @@ export interface SavedTrainerRow {
   user_id: string;
   specialist_id: string;
   created_at: string;
+}
+
+export interface ExerciseFavoriteRow {
+  user_id: string;
+  exercise_id: string;
+  created_at: string;
+}
+
+export interface ClientWorkoutLogRow {
+  user_id: string;
+  log: unknown;
+  updated_at: string;
 }
 
 export interface ClientApplicationRow {
@@ -112,6 +139,10 @@ export interface SpecialistProfileRow {
   top_ranked: boolean;
   category_spotlight: boolean;
   is_premium: boolean;
+  /** free | premium (Pro) | platinum (PRO+) */
+  membership_plan?: "free" | "premium" | "platinum" | string;
+  boost_campaign_product?: string | null;
+  boost_campaign_ends_at?: string | null;
   verified: boolean;
   rating: number;
   review_count: number;

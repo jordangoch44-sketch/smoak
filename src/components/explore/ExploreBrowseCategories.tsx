@@ -7,7 +7,7 @@ import {
   MedicalCrossIcon,
   MeditationIcon,
   RunningFigureIcon,
-  StrengthArmIcon,
+  SpineIcon,
 } from "@/components/ui/icons";
 import {
   EXPLORE_BROWSE_CATEGORIES,
@@ -16,18 +16,19 @@ import {
   type ExploreBrowseCategoryIcon,
 } from "@/lib/explore-browse-categories";
 import type { TrainerFilters } from "@/types";
-import { cn } from "@/lib/utils";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { cn, withSlashLineBreak } from "@/lib/utils";
 
 const CATEGORY_ICONS: Record<
   ExploreBrowseCategoryIcon,
   ComponentType<{ className?: string }>
 > = {
   dumbbell: DumbbellIcon,
+  medical: MedicalCrossIcon,
+  spine: SpineIcon,
+  yoga: MeditationIcon,
   leaf: LeafIcon,
   running: RunningFigureIcon,
-  strength: StrengthArmIcon,
-  medical: MedicalCrossIcon,
-  yoga: MeditationIcon,
 };
 
 interface ExploreBrowseCategoriesProps {
@@ -87,21 +88,22 @@ export function ExploreBrowseCategories({
           });
 
           return (
-            <button
+            <FastActivateButton
               key={category.id}
-              type="button"
               className={cn(
                 "smoac-control explore-browse__card",
                 isActive && "explore-browse__card--active"
               )}
-              onClick={() => onSelect(category)}
+              onActivate={() => onSelect(category)}
               aria-pressed={isActive}
             >
               <span className="explore-browse__card-icon" aria-hidden>
                 <Icon className="explore-browse__card-svg" />
               </span>
-              <span className="explore-browse__card-label">{category.label}</span>
-            </button>
+              <span className="explore-browse__card-label">
+                {withSlashLineBreak(category.label)}
+              </span>
+            </FastActivateButton>
           );
         })}
       </div>

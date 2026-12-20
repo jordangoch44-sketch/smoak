@@ -1,102 +1,97 @@
 "use client";
 
+import { useRef } from "react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import {
   GENDER_OPTIONS,
   PROFESSIONAL_TYPE_OPTIONS,
-  SPECIALIST_SPECIALTY_OPTIONS,
 } from "@/constants/specialist-onboarding-options";
-import { EMPTY_CERTIFICATION } from "@/lib/specialist-profile-overrides";
 import type { SpecialistOnboardingState } from "@/types/specialist-application";
-import type { Certification } from "@/types/trainer";
 import { cn } from "@/lib/utils";
+import { applicationPricingFromRange } from "@/lib/session-price";
 import { SpecialistApplicationPreview } from "@/components/auth/specialist/SpecialistApplicationPreview";
+import { MarketplaceSpecialtyPicker } from "@/components/auth/specialist/MarketplaceSpecialtyPicker";
 import { SpecialistServiceAreaFields } from "@/components/auth/specialist/SpecialistServiceAreaFields";
+import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/SpecialistTrainingOptionsFields";
+import type { SpecialistInterviewBeatId } from "@/lib/specialist-onboarding-interview";
 import type { useProfilePhotoCropSession } from "@/hooks/useProfilePhotoCropSession";
 
-function toggleInList(list: string[], value: string): string[] {
-  return list.includes(value)
-    ? list.filter((item) => item !== value)
-    : [...list, value];
-}
+const COVER_PHOTO_LIMIT = 3;
 
-function RequiredMark() {
-  return (
-    <span className="login-field__label-required" aria-hidden="true">
-      *
-    </span>
-  );
-}
+const PROFILE_CROP = {
+  cropShape: "round" as const,
+  title: "Profile photo",
+  lead: "Drag to reposition. This is the round photo on your card.",
+};
 
-function WizardStepPanel({
-  children,
-  className,
-  stepKey,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  stepKey: string;
-}) {
-  return (
-    <div key={stepKey} className={cn("wizard-step", className)}>
-      {children}
-    </div>
-  );
-}
+const COVER_CROP = {
+  aspect: 1,
+  cropShape: "rect" as const,
+  title: "Cover photo",
+  lead: "Drag to reposition. Cover photos show across your profile.",
+};
 
-function WizardStepHeading({
-  title,
-  subtitle,
-}: {
-  title: string;
-  subtitle?: string;
-}) {
-  return (
-    <div className="wizard-step-heading">
-      <h2 className="wizard-question">{title}</h2>
-      {subtitle ? (
-        <p className="wizard-question__subtitle">{subtitle}</p>
-      ) : null}
-    </div>
-  );
+function readCoverPhotos(value: string): string[] {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, COVER_PHOTO_LIMIT);
 }
 
 export interface SpecialistOnboardingStepsProps {
-  step: number;
+  beatId: SpecialistInterviewBeatId;
   state: SpecialistOnboardingState;
   onPatch: (partial: Partial<SpecialistOnboardingState>) => void;
-  onEditStep: (step: number) => void;
+  onEditBeat: (beatId: SpecialistInterviewBeatId) => void;
   profilePhotoCrop: ReturnType<typeof useProfilePhotoCropSession>;
   confirmPassword: string;
   onConfirmPasswordChange: (value: string) => void;
   passwordFieldsError?: boolean;
   shakePasswordFields?: boolean;
   onPasswordShakeEnd?: () => void;
+  hidePasswordFields?: boolean;
+  emailLocked?: boolean;
+  invalidFieldLabels?: string[];
 }
 
 export function SpecialistOnboardingSteps({
-  step,
+  beatId,
   state,
   onPatch,
-  onEditStep,
+  onEditBeat,
   profilePhotoCrop,
   confirmPassword,
   onConfirmPasswordChange,
   passwordFieldsError = false,
   shakePasswordFields = false,
   onPasswordShakeEnd,
+  hidePasswordFields = false,
+  emailLocked = false,
+  invalidFieldLabels = [],
 }: SpecialistOnboardingStepsProps) {
+  const profileInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const coverIndexRef = useRef(0);
+  const coverPhotos = readCoverPhotos(state.media.trainingVideoUrls);
+
   function handleProfilePhotoFile(file: File) {
-    profilePhotoCrop.openCropFromFile(file, (payload) => {
-      onPatch({
-        media: {
-          ...state.media,
-          profilePhotoUrl: payload.croppedImageData,
-          profilePhotoOriginalUrl: payload.originalImageData,
-          profilePhotoCrop: payload.cropSettings,
-        },
-      });
-    });
+    profilePhotoCrop.openCropFromFile(
+      file,
+      (payload) => {
+        onPatch({
+          media: {
+            ...state.media,
+            profilePhotoUrl: payload.croppedImageData,
+            profilePhotoOriginalUrl: payload.originalImageData,
+            profilePhotoCrop: payload.cropSettings,
+          },
+        });
+      },
+      state.media.profilePhotoCrop,
+      PROFILE_CROP
+    );
   }
 
   function handleEditProfilePhotoCrop() {
@@ -116,49 +111,110 @@ export function SpecialistOnboardingSteps({
           },
         });
       },
-      state.media.profilePhotoCrop
+      state.media.profilePhotoCrop,
+      PROFILE_CROP
     );
   }
 
-  const certRows: Certification[] =
-    state.certifications.length > 0
-      ? state.certifications
-      : [{ ...EMPTY_CERTIFICATION }];
+  function openCoverPicker(index: number) {
+    coverIndexRef.current = index;
+    coverInputRef.current?.click();
+  }
 
-  function setCertifications(next: Certification[]) {
+  function handleCoverPhotoFile(file: File) {
+    const index = coverIndexRef.current;
+    profilePhotoCrop.openCropFromFile(
+      file,
+      (payload) => {
+        const next = readCoverPhotos(state.media.trainingVideoUrls);
+        next[index] = payload.croppedImageData;
+        onPatch({
+          media: {
+            ...state.media,
+            trainingVideoUrls: next.filter(Boolean).slice(0, COVER_PHOTO_LIMIT).join("\n"),
+          },
+        });
+      },
+      null,
+      COVER_CROP
+    );
+  }
+
+  function removeCoverPhoto(index: number) {
+    const next = coverPhotos.filter((_, itemIndex) => itemIndex !== index);
     onPatch({
-      certifications:
-        next.length > 0 ? next : [{ ...EMPTY_CERTIFICATION }],
+      media: {
+        ...state.media,
+        trainingVideoUrls: next.join("\n"),
+      },
     });
   }
 
-  switch (step) {
-    case 1:
+  switch (beatId) {
+    case "professional-type":
       return (
-        <WizardStepPanel stepKey="sp-1">
-          <WizardStepHeading
-            title="What type of professional are you?"
-            subtitle="Choose the role that best describes your practice."
-          />
-          <p className="login-field__label">
-            Professional type
-            <RequiredMark />
-          </p>
+        <div
+          className="wizard-scroll-options"
+          role="radiogroup"
+          aria-label="Professional type"
+          aria-required="true"
+        >
+          {PROFESSIONAL_TYPE_OPTIONS.map((type) => {
+            const active = state.professionalType === type;
+            return (
+              <FastActivateButton
+                key={type}
+                type="button"
+                onActivate={() => onPatch({ professionalType: type })}
+                className={cn(
+                  "wizard-option-card",
+                  active && "wizard-option-card--active"
+                )}
+              >
+                <span className="wizard-option-card__indicator" aria-hidden>
+                  <span className="wizard-option-card__indicator-dot" />
+                </span>
+                <span className="wizard-option-card__copy">
+                  <span className="wizard-option-card__title">{type}</span>
+                </span>
+              </FastActivateButton>
+            );
+          })}
+        </div>
+      );
+
+    case "full-name":
+    case "gender":
+      return (
+        <div className="login-fields interview-combined-fields">
+          <label className="login-field">
+            <span className="login-field__label">Full name</span>
+            <input
+              className="login-field__input"
+              value={state.fullName}
+              onChange={(e) => onPatch({ fullName: e.target.value })}
+              autoComplete="name"
+              placeholder="Jane Doe"
+              aria-required="true"
+            />
+          </label>
           <div
-            className="wizard-scroll-options"
+            className="wizard-gender-options"
             role="radiogroup"
-            aria-label="Professional type"
+            aria-label="Gender"
             aria-required="true"
           >
-            {PROFESSIONAL_TYPE_OPTIONS.map((type) => {
-              const active = state.professionalType === type;
+            {GENDER_OPTIONS.map((option) => {
+              const active = state.gender === option.value;
               return (
-                <button
-                  key={type}
+                <FastActivateButton
+                  key={option.value}
                   type="button"
-                  onClick={() => onPatch({ professionalType: type })}
+                  role="radio"
+                  aria-checked={active}
+                  onActivate={() => onPatch({ gender: option.value })}
                   className={cn(
-                    "wizard-option-card",
+                    "wizard-option-card wizard-gender-option",
                     active && "wizard-option-card--active"
                   )}
                 >
@@ -166,117 +222,71 @@ export function SpecialistOnboardingSteps({
                     <span className="wizard-option-card__indicator-dot" />
                   </span>
                   <span className="wizard-option-card__copy">
-                    <span className="wizard-option-card__title">{type}</span>
+                    <span className="wizard-option-card__title">
+                      {option.label}
+                    </span>
                   </span>
-                </button>
+                </FastActivateButton>
               );
             })}
           </div>
-        </WizardStepPanel>
+        </div>
       );
 
-    case 2:
+    case "business-name":
+    case "professional-title":
       return (
-        <WizardStepPanel stepKey="sp-2">
-          <WizardStepHeading
-            title="Create your specialist account"
-            subtitle="You’ll use this email to sign in — including while your application is under review."
-          />
-          <div className="login-fields">
-            <label className="login-field">
-              <span className="login-field__label">
-                Full name
-                <RequiredMark />
-              </span>
-              <input
-                className="login-field__input"
-                value={state.fullName}
-                onChange={(e) => onPatch({ fullName: e.target.value })}
-                autoComplete="name"
-                required
-                aria-required="true"
-              />
-            </label>
-            <div className="login-field">
-              <span className="login-field__label">
-                Gender
-                <RequiredMark />
-              </span>
-              <div
-                className="wizard-gender-options"
-                role="radiogroup"
-                aria-label="Gender"
-                aria-required="true"
-              >
-                {GENDER_OPTIONS.map((option) => {
-                  const active = state.gender === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => onPatch({ gender: option.value })}
-                      className={cn(
-                        "wizard-option-card wizard-gender-option",
-                        active && "wizard-option-card--active"
-                      )}
-                    >
-                      <span className="wizard-option-card__indicator" aria-hidden>
-                        <span className="wizard-option-card__indicator-dot" />
-                      </span>
-                      <span className="wizard-option-card__copy">
-                        <span className="wizard-option-card__title">
-                          {option.label}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <label className="login-field">
-              <span className="login-field__label">
-                Business name
-                <RequiredMark />
-              </span>
-              <input
-                className="login-field__input"
-                value={state.displayName}
-                onChange={(e) => onPatch({ displayName: e.target.value })}
-                placeholder="How clients will see you"
-                required
-                aria-required="true"
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">
-                Profile headline
-                <RequiredMark />
-              </span>
-              <input
-                className="login-field__input"
-                value={state.headline}
-                onChange={(e) => onPatch({ headline: e.target.value })}
-                placeholder="Hybrid Performance Coach"
-                required
-                aria-required="true"
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">
-                Email
-                <RequiredMark />
-              </span>
-              <input
-                type="email"
-                className="login-field__input"
-                value={state.email}
-                onChange={(e) => onPatch({ email: e.target.value })}
-                autoComplete="email"
-                required
-              />
-            </label>
+        <div className="login-fields interview-combined-fields">
+          <label className="login-field">
+            <span className="login-field__label">Business name</span>
+            <input
+              className="login-field__input"
+              value={state.displayName}
+              onChange={(e) => onPatch({ displayName: e.target.value })}
+              placeholder="How clients will see you"
+              aria-required="true"
+            />
+          </label>
+          <label className="login-field">
+            <span className="login-field__label">Professional title</span>
+            <input
+              className="login-field__input"
+              value={state.headline}
+              onChange={(e) => onPatch({ headline: e.target.value })}
+              placeholder="e.g. Strength coach, Mobility and recovery"
+              aria-required="true"
+            />
+          </label>
+        </div>
+      );
+
+    case "email":
+    case "password": {
+      const passwordsMatch =
+        state.password.length > 0 &&
+        confirmPassword.length > 0 &&
+        state.password === confirmPassword;
+      return (
+        <div className="login-fields interview-combined-fields">
+          <label className="login-field">
+            <span className="login-field__label">Email</span>
+            <input
+              type="email"
+              name="email"
+              className="login-field__input"
+              value={state.email}
+              onChange={(e) => onPatch({ email: e.target.value })}
+              autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              inputMode="email"
+              placeholder="you@studio.com"
+              readOnly={emailLocked}
+              aria-readonly={emailLocked}
+            />
+          </label>
+          {hidePasswordFields ? null : (
             <div
               className={cn(
                 "wizard-password-fields",
@@ -286,33 +296,27 @@ export function SpecialistOnboardingSteps({
               onAnimationEnd={onPasswordShakeEnd}
             >
               <label className="login-field">
-                <span className="login-field__label">
-                  Create a password
-                  <RequiredMark />
-                </span>
+                <span className="login-field__label">Create password</span>
                 <PasswordInput
                   value={state.password}
                   onChange={(e) => onPatch({ password: e.target.value })}
                   autoComplete="new-password"
                   placeholder="At least 8 characters"
-                  required
                   aria-required="true"
                   aria-invalid={passwordFieldsError}
+                  matched={passwordsMatch}
                 />
               </label>
               <label className="login-field">
-                <span className="login-field__label">
-                  Confirm password
-                  <RequiredMark />
-                </span>
+                <span className="login-field__label">Confirm password</span>
                 <PasswordInput
                   value={confirmPassword}
                   onChange={(e) => onConfirmPasswordChange(e.target.value)}
                   autoComplete="new-password"
                   placeholder="Re-enter your password"
-                  required
                   aria-required="true"
                   aria-invalid={passwordFieldsError}
+                  matched={passwordsMatch}
                 />
               </label>
               {passwordFieldsError ? (
@@ -323,260 +327,291 @@ export function SpecialistOnboardingSteps({
                 </p>
               ) : null}
             </div>
-            <label className="login-field">
-              <span className="login-field__label">
-                Phone number
-                <RequiredMark />
-              </span>
-              <input
-                type="tel"
-                className="login-field__input"
-                value={state.phone}
-                onChange={(e) => onPatch({ phone: e.target.value })}
-                autoComplete="tel"
-                required
-                aria-required="true"
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">
-                Profile photo
-                <RequiredMark />
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                className="login-field__input wizard-file-input"
-                aria-required="true"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleProfilePhotoFile(file);
-                  e.target.value = "";
-                }}
-              />
+          )}
+        </div>
+      );
+    }
+
+    case "phone":
+      return (
+        <label className="login-field">
+          <span className="sr-only">Phone number</span>
+          <input
+            type="tel"
+            className="login-field__input"
+            value={state.phone}
+            onChange={(e) => onPatch({ phone: e.target.value })}
+            autoComplete="tel"
+            placeholder="(555) 555-5555"
+            aria-required="true"
+          />
+        </label>
+      );
+
+    case "photo":
+      return (
+        <div className="interview-photo-setup">
+          <input
+            ref={profileInputRef}
+            type="file"
+            accept="image/*"
+            className="interview-cover-photos__input"
+            aria-label="Profile photo"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) handleProfilePhotoFile(file);
+              event.target.value = "";
+            }}
+          />
+          <div className="interview-profile-row">
+            <span className="interview-profile-ring">
               {state.media.profilePhotoUrl ? (
-                <div className="wizard-profile-photo-preview">
+                <button
+                  type="button"
+                  className="interview-profile-photo"
+                  onClick={() => profileInputRef.current?.click()}
+                  aria-label="Replace profile photo"
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={state.media.profilePhotoUrl}
-                    alt="Profile preview"
+                    alt=""
                     className="wizard-profile-photo-preview__img"
                   />
-                  <button
-                    type="button"
-                    className="wizard-edit-crop-link"
-                    onClick={handleEditProfilePhotoCrop}
-                  >
-                    Edit crop
-                  </button>
-                </div>
-              ) : (
-                <p className="wizard-field-hint">
-                  Add a clear face or brand photo — clients see this on your card.
-                </p>
-              )}
-            </label>
-          </div>
-        </WizardStepPanel>
-      );
-
-    case 3:
-      return (
-        <WizardStepPanel stepKey="sp-3">
-          <WizardStepHeading
-            title="Where do you work with clients?"
-            subtitle="Enter your ZIP so clients can find you. Street address is optional."
-          />
-          <SpecialistServiceAreaFields state={state} onPatch={onPatch} />
-        </WizardStepPanel>
-      );
-
-    case 4:
-      return (
-        <WizardStepPanel stepKey="sp-4">
-          <WizardStepHeading
-            title="Your specialties"
-            subtitle="Select the areas you coach. You can refine these anytime from your dashboard."
-          />
-          <p className="login-field__label">
-            Specialties
-            <RequiredMark />
-          </p>
-          <div
-            className="wizard-pill-grid wizard-pill-grid--wide"
-            role="group"
-            aria-label="Specialties"
-            aria-required="true"
-          >
-            {SPECIALIST_SPECIALTY_OPTIONS.map((specialty) => {
-              const active = state.specialties.includes(specialty);
-              return (
-                <button
-                  key={specialty}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    onPatch({
-                      specialties: toggleInList(state.specialties, specialty),
-                    })
-                  }
-                  className={cn(
-                    "wizard-pill",
-                    active && "wizard-pill--active"
-                  )}
-                >
-                  {specialty}
                 </button>
-              );
-            })}
+              ) : (
+                <button
+                  type="button"
+                  className="interview-profile-slot"
+                  onClick={() => profileInputRef.current?.click()}
+                  aria-label="Add profile photo"
+                >
+                  <span aria-hidden>+</span>
+                </button>
+              )}
+            </span>
+            <div className="interview-profile-copy">
+              <p className="interview-profile-copy__name">
+                {state.displayName.trim() || "Your business"}
+              </p>
+              <p className="interview-profile-copy__type">
+                {state.professionalType.trim() || "Specialist"}
+              </p>
+              {state.media.profilePhotoUrl ? (
+                <button
+                  type="button"
+                  className="wizard-edit-crop-link"
+                  onClick={handleEditProfilePhotoCrop}
+                >
+                  Edit crop
+                </button>
+              ) : null}
+            </div>
           </div>
-          <div className="login-fields" style={{ marginTop: "1.25rem" }}>
-            <p className="wizard-step-subsection-title">Certifications</p>
-            {certRows.map((cert, index) => (
-              <div key={`cert-${index}`} className="login-field">
-                <span className="login-field__label">
-                  {certRows.length > 1
-                    ? `Certification ${index + 1}`
-                    : "Certification"}
-                </span>
-                <input
-                  className="login-field__input"
-                  value={cert.name}
-                  onChange={(e) =>
-                    setCertifications(
-                      certRows.map((row, i) =>
-                        i === index
-                          ? {
-                              ...row,
-                              name: e.target.value,
-                              issuer: "",
-                              year: row.year || new Date().getFullYear(),
-                            }
-                          : row
-                      )
-                    )
-                  }
-                  placeholder="e.g. NASM-CPT"
-                />
-                {certRows.length > 1 ? (
-                  <button
-                    type="button"
-                    className="wizard-cert-block__remove"
-                    onClick={() =>
-                      setCertifications(certRows.filter((_, i) => i !== index))
-                    }
-                  >
-                    Remove
-                  </button>
-                ) : null}
-              </div>
-            ))}
-            <button
-              type="button"
-              className="smoac-control wizard-add-row-btn"
-              onClick={() =>
-                setCertifications([...certRows, { ...EMPTY_CERTIFICATION }])
-              }
-            >
-              Add another certification
-            </button>
-            <p className="wizard-field-hint">
-              You can add or edit these anytime from your profile after approval.
+
+          <div className="interview-cover-photos">
+            <p className="interview-cover-photos__title">Cover photos</p>
+            <p className="interview-cover-photos__hint">
+              Optional. Add up to 3 to start strong — you can add more later.
             </p>
+            <div className="interview-cover-photos__row">
+              {Array.from({ length: COVER_PHOTO_LIMIT }, (_, index) => {
+                const photo = coverPhotos[index];
+                if (!photo) {
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      className="interview-cover-slot"
+                      onClick={() => openCoverPicker(coverPhotos.length)}
+                      aria-label={`Add cover photo ${coverPhotos.length + 1} of ${COVER_PHOTO_LIMIT}`}
+                    >
+                      <span aria-hidden>+</span>
+                    </button>
+                  );
+                }
+                return (
+                  <div key={index} className="interview-cover-slot interview-cover-slot--filled">
+                    <button
+                      type="button"
+                      className="interview-cover-slot__photo"
+                      onClick={() => openCoverPicker(index)}
+                      aria-label={`Replace cover photo ${index + 1}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo} alt="" />
+                    </button>
+                    <button
+                      type="button"
+                      className="interview-cover-slot__remove"
+                      onClick={() => removeCoverPhoto(index)}
+                      aria-label={`Remove cover photo ${index + 1}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/*"
+              className="interview-cover-photos__input"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) handleCoverPhotoFile(file);
+                event.target.value = "";
+              }}
+            />
           </div>
-        </WizardStepPanel>
+        </div>
       );
 
-    case 5:
+    case "service-type":
       return (
-        <WizardStepPanel stepKey="sp-5">
-          <WizardStepHeading
-            title="Intro & session rate"
-            subtitle="A short bio and your typical 1:1 rate — enough for clients once you’re approved and live."
-          />
-          <div className="login-fields">
+        <SpecialistServiceAreaFields
+          state={state}
+          onPatch={onPatch}
+          invalidFieldLabels={invalidFieldLabels}
+          focus="service-type"
+        />
+      );
+
+    case "location":
+      return (
+        <SpecialistServiceAreaFields
+          state={state}
+          onPatch={onPatch}
+          invalidFieldLabels={invalidFieldLabels}
+          focus="location"
+        />
+      );
+
+    case "street":
+      return (
+        <SpecialistServiceAreaFields
+          state={state}
+          onPatch={onPatch}
+          invalidFieldLabels={invalidFieldLabels}
+          focus="street"
+        />
+      );
+
+    case "service-area":
+      return (
+        <SpecialistServiceAreaFields
+          state={state}
+          onPatch={onPatch}
+          invalidFieldLabels={invalidFieldLabels}
+          focus="description"
+        />
+      );
+
+    case "specialties":
+      return (
+        <MarketplaceSpecialtyPicker
+          variant="wizard"
+          required
+          selected={state.specialties}
+          homepageSpecialties={state.homepageSpecialties}
+          onChange={({ specialty, homepageSpecialties }) =>
+            onPatch({
+              specialties: specialty,
+              homepageSpecialties,
+            })
+          }
+        />
+      );
+
+    case "bio":
+      return (
+        <div className="login-fields">
+          <label className="login-field">
+            <span className="sr-only">Short bio</span>
+            <textarea
+              className="login-field__input wizard-textarea"
+              value={state.bio}
+              onChange={(e) => onPatch({ bio: e.target.value })}
+              rows={5}
+              placeholder="Who you help, what you specialize in, and what clients can expect."
+              aria-required="true"
+            />
+          </label>
+          <p className="wizard-field-hint">
+            About 40+ characters · {state.bio.trim().length} entered
+          </p>
+        </div>
+      );
+
+    case "training-options":
+      return (
+        <SpecialistTrainingOptionsFields
+          value={state.trainingOptions}
+          onChange={(trainingOptions) => onPatch({ trainingOptions })}
+          hideLabel
+        />
+      );
+
+    case "pricing":
+      return (
+        <div className="login-fields">
+          <div className="session-price-range-fields">
+            <p className="sr-only">1:1 session price</p>
             <label className="login-field">
-              <span className="login-field__label">
-                Short bio
-                <RequiredMark />
-              </span>
-              <textarea
-                className="login-field__input wizard-textarea"
-                value={state.bio}
-                onChange={(e) => onPatch({ bio: e.target.value })}
-                rows={5}
-                placeholder="Who you help, what you specialize in, and what clients can expect."
-                required
-                aria-required="true"
-              />
-            </label>
-            <p className="wizard-field-hint">
-              About 40+ characters · {state.bio.trim().length} entered
-            </p>
-            <label className="login-field">
-              <span className="login-field__label">
-                1:1 session price
-                <RequiredMark />
-              </span>
+              <span className="login-field__label">From</span>
               <input
                 className="login-field__input"
                 inputMode="decimal"
-                value={state.pricing.oneOnOnePrice}
+                value={state.pricing.oneOnOnePriceMin}
                 onChange={(e) =>
                   onPatch({
-                    pricing: {
-                      ...state.pricing,
-                      oneOnOnePrice: e.target.value,
-                    },
+                    pricing: applicationPricingFromRange(
+                      e.target.value,
+                      state.pricing.oneOnOnePriceMax,
+                      state.pricing
+                    ),
+                  })
+                }
+                placeholder="$80"
+                aria-required="true"
+                aria-label="Session price from"
+              />
+            </label>
+            <span className="session-price-range-fields__dash" aria-hidden="true">
+              –
+            </span>
+            <label className="login-field">
+              <span className="login-field__label">To</span>
+              <input
+                className="login-field__input"
+                inputMode="decimal"
+                value={state.pricing.oneOnOnePriceMax}
+                onChange={(e) =>
+                  onPatch({
+                    pricing: applicationPricingFromRange(
+                      state.pricing.oneOnOnePriceMin,
+                      e.target.value,
+                      state.pricing
+                    ),
                   })
                 }
                 placeholder="$120"
-                required
                 aria-required="true"
+                aria-label="Session price to"
               />
             </label>
-            <p className="wizard-field-hint">
-              Shown on your Marketplace card after approval. You can update it
-              anytime from Edit profile.
-            </p>
-            <label className="login-field">
-              <span className="login-field__label">Instagram</span>
-              <input
-                className="login-field__input"
-                value={state.social.instagram ?? ""}
-                onChange={(e) =>
-                  onPatch({ social: { ...state.social, instagram: e.target.value } })
-                }
-                placeholder="@yourhandle"
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">Website</span>
-              <input
-                className="login-field__input"
-                value={state.social.website ?? ""}
-                onChange={(e) =>
-                  onPatch({ social: { ...state.social, website: e.target.value } })
-                }
-                placeholder="https://"
-              />
-            </label>
-            <p className="wizard-field-hint">
-              Availability, extra media, and coaching style can be deepened
-              anytime after you’re live. Google Reviews connect is available later
-              on SMOAC Pro from your dashboard.
-            </p>
           </div>
-        </WizardStepPanel>
+          <p className="wizard-field-hint">
+            Shown as a range on your Marketplace card after approval, e.g.
+            $80–$120 / session.
+          </p>
+        </div>
       );
 
-    case 6:
+    case "preview":
       return (
-        <WizardStepPanel stepKey="sp-6">
-          <WizardStepHeading
-            title="Preview & submit"
-            subtitle="We’ll review this application. When approved, your profile goes live on Marketplace."
-          />
+        <div className="wizard-preview-scroll">
           <SpecialistApplicationPreview
             state={state}
             onEditCrop={
@@ -586,20 +621,16 @@ export function SpecialistOnboardingSteps({
                 : undefined
             }
           />
-          <p className="wizard-field-hint" style={{ marginTop: "1rem" }}>
-            After approval you&apos;re discoverable — deepen availability,
-            photos, and credentials anytime from Edit profile.
-          </p>
           <div className="wizard-preview-actions">
             <button
               type="button"
               className="wizard-nav__back wizard-preview-actions__edit"
-              onClick={() => onEditStep(2)}
+              onClick={() => onEditBeat("full-name")}
             >
               Edit account details
             </button>
           </div>
-        </WizardStepPanel>
+        </div>
       );
 
     default:

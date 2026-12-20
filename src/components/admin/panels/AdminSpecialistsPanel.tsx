@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { DashboardSection } from "@/components/dashboard";
 import { AdminCollapsible } from "@/components/admin/AdminCollapsible";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
@@ -14,12 +14,6 @@ import {
   type SpecialistTierCategory,
 } from "@/lib/admin-specialist-tier-groups";
 import { formatBillingCents } from "@/lib/admin-specialist-billing-service";
-import {
-  computeProTrialConversion,
-  entitlementToTrialFields,
-  formatProTrialDaysLabel,
-  type AdminSpecialistEntitlement,
-} from "@/lib/admin-specialist-trial-service";
 import type { AdminSpecialistRow } from "@/hooks/useAdminDashboard";
 import type { AdminSpecialistVisibility } from "@/types/admin";
 import type { AdminPermissions } from "@/types/admin-permissions";
@@ -29,6 +23,10 @@ import {
   SPECIALIST_TRAVEL_RADIUS_OPTIONS,
 } from "@/types/specialist-service-area";
 import { purgeSpecialistFromMarketplace } from "@/lib/admin-specialist-purge-client";
+import { AdminChangePlanModal } from "@/components/admin/specialists/AdminChangePlanModal";
+import { AdminSpecialistListAnalytics } from "@/components/admin/specialists/AdminSpecialistListAnalytics";
+import { isMonetizationEnabled } from "@/lib/monetization";
+import { parseMembershipPlan, formatProTrialBadgeLabel } from "@/lib/specialist-premium";
 
 interface AdminSpecialistsPanelProps {
   specialists: AdminSpecialistRow[];
@@ -73,6 +71,7 @@ function SpecialistCard({
   onBasicsChange,
   onProtectedChange,
   onAccountKindChange,
+  onChangePlan,
 }: {
   row: AdminSpecialistRow;
   billing?: SpecialistBillingRecord;
@@ -87,6 +86,7 @@ function SpecialistCard({
   onBasicsChange: AdminSpecialistsPanelProps["onBasicsChange"];
   onProtectedChange: AdminSpecialistsPanelProps["onProtectedChange"];
   onAccountKindChange: AdminSpecialistsPanelProps["onAccountKindChange"];
+  onChangePlan: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -129,7 +129,7 @@ function SpecialistCard({
               .filter(Boolean)
               .join(" · ") || "—"}
           </p>
-          {showBilling && billing && !row.premiumTrialActive ? (
+          {showBilling && billing ? (
             <p className="admin-entity-card__sub admin-entity-card__sub--billing">
               {billing.tierLabel} ·{" "}
               {formatBillingCents(billing.totalMonthlyCents, { decimals: 0 })}
@@ -140,15 +140,18 @@ function SpecialistCard({
                   }`
                 : ""}
             </p>
-          ) : row.premiumTrialActive ? (
-            <p className="admin-entity-card__sub admin-entity-card__sub--billing">
-              {formatProTrialDaysLabel(row.premiumTrialDaysRemaining ?? null)}
-            </p>
           ) : locationLine ? (
             <p className="admin-entity-card__sub">{locationLine}</p>
           ) : null}
         </div>
-        <AdminStatusBadge label={row.visibility} />
+        <div className="admin-entity-card__head-badges">
+          {row.premiumTrialActive ? (
+            <span className="admin-chip admin-chip--trial">
+              {formatProTrialBadgeLabel(row.premiumTrialDaysRemaining)}
+            </span>
+          ) : null}
+          <AdminStatusBadge label={row.visibility} />
+        </div>
       </div>
 
       <div className="admin-entity-card__actions admin-entity-card__actions--row">
@@ -158,6 +161,15 @@ function SpecialistCard({
         >
           Profile
         </Link>
+        {permissions.canEditSpecialists ? (
+          <button
+            type="button"
+            className="admin-btn admin-btn--compact admin-btn--primary smoac-control"
+            onClick={onChangePlan}
+          >
+            Upgrade
+          </button>
+        ) : null}
         {permissions.canEditSpecialists ? (
           <button
             type="button"
@@ -192,8 +204,14 @@ function SpecialistCard({
             {row.topRanked ? (
               <span className="admin-chip">Top ranked</span>
             ) : null}
-            {row.premiumTrialActive ? (
-              <span className="admin-chip">Pro trial</span>
+            {!isMonetizationEnabled() ? (
+              <span className="admin-chip">Pro</span>
+            ) : row.membershipPlan === "platinum" ? (
+              <span className="admin-chip">PRO+</span>
+            ) : row.premiumTrialActive ? (
+              <span className="admin-chip admin-chip--trial">
+                {formatProTrialBadgeLabel(row.premiumTrialDaysRemaining)}
+              </span>
             ) : row.isPremium ? (
               <span className="admin-chip">Pro</span>
             ) : null}
@@ -412,69 +430,21 @@ export function AdminSpecialistsPanel({
   const showTierBilling = isOwnerAdmin && billingById != null;
   const canDelete = isOwnerAdmin;
   const [activeCategory, setActiveCategory] =
-    useState<SpecialistTierCategory>("free");
+    useState<SpecialistTierCategory>(
+      isMonetizationEnabled() ? "free" : "premium"
+    );
   const [search, setSearch] = useState("");
-  const [entitlementsById, setEntitlementsById] = useState<
-    Record<string, AdminSpecialistEntitlement>
-  >({});
-
-  useEffect(() => {
-    if (!showTierBilling) return;
-    let cancelled = false;
-    void fetch("/api/admin/specialist-entitlements", {
-      credentials: "include",
-    })
-      .then((res) => res.json())
-      .then(
-        (body: {
-          ok?: boolean;
-          byProfileId?: Record<string, AdminSpecialistEntitlement>;
-        }) => {
-          if (cancelled || !body?.ok || !body.byProfileId) return;
-          setEntitlementsById(body.byProfileId);
-        }
-      )
-      .catch(() => {
-        if (!cancelled) setEntitlementsById({});
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showTierBilling, specialists.length]);
-
-  const roster = useMemo(
-    () =>
-      specialists.map((row) => ({
-        ...row,
-        ...entitlementToTrialFields(entitlementsById[row.id]),
-      })),
-    [specialists, entitlementsById]
-  );
-
-  const trialConversion = useMemo(
-    () => computeProTrialConversion(roster),
-    [roster]
-  );
+  const [planTargetId, setPlanTargetId] = useState<string | null>(null);
 
   const tierCounts = useMemo(() => {
     if (!billingById) return null;
-    return countSpecialistsByTierCategory(roster, billingById);
-  }, [roster, billingById]);
+    return countSpecialistsByTierCategory(specialists, billingById);
+  }, [specialists, billingById]);
 
-  const filteredSpecialists = useMemo(() => {
-    const byTier =
-      showTierBilling && billingById
-        ? filterSpecialistsByTierCategory(
-            roster,
-            billingById,
-            activeCategory
-          )
-        : roster;
-
+  const searchedSpecialists = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return byTier;
-
-    return byTier.filter((row) => {
+    if (!query) return specialists;
+    return specialists.filter((row) => {
       const name = row.name.toLowerCase();
       const email = row.email.toLowerCase();
       const profession = row.profession.toLowerCase();
@@ -484,19 +454,34 @@ export function AdminSpecialistsPanel({
         profession.includes(query)
       );
     });
+  }, [specialists, search]);
+
+  const filteredSpecialists = useMemo(() => {
+    if (!showTierBilling || !billingById) return searchedSpecialists;
+    return filterSpecialistsByTierCategory(
+      searchedSpecialists,
+      billingById,
+      activeCategory
+    );
   }, [
-    roster,
+    searchedSpecialists,
     billingById,
     showTierBilling,
     activeCategory,
-    search,
   ]);
 
   const activeMeta = SPECIALIST_TIER_CATEGORIES.find(
     (c) => c.id === activeCategory
   );
+  const planTarget = planTargetId
+    ? specialists.find((row) => row.id === planTargetId) ?? null
+    : null;
+  const planTargetBilling = planTarget
+    ? billingById?.get(planTarget.id)
+    : undefined;
 
   return (
+    <>
     <DashboardSection
       title="Specialists"
       description={
@@ -505,33 +490,6 @@ export function AdminSpecialistsPanel({
           : "Manage visibility and profile basics."
       }
     >
-      {showTierBilling && tierCounts ? (
-        <>
-          <p className="admin-status-note">
-            Paid Pro and add-on dollars are Stripe-settled. Pro trial is the
-            complimentary 30-day window — it is not counted as paid Pro.
-          </p>
-          <AdminSpecialistsTierNav
-            activeCategory={activeCategory}
-            counts={tierCounts}
-            trialConversion={trialConversion}
-            onSelect={setActiveCategory}
-          />
-          <p className="admin-tier-section__summary">
-            <strong>{activeMeta?.label}</strong>
-            <span className="admin-tier-section__summary-meta">
-              {filteredSpecialists.length} specialist
-              {filteredSpecialists.length === 1 ? "" : "s"}
-              {search.trim() ? " matching" : ""}
-              {activeCategory === "pro_trial" &&
-              trialConversion.startedCount > 0
-                ? ` · ${trialConversion.convertedCount} of ${trialConversion.startedCount} trials converted to paid Pro (${trialConversion.conversionPercent ?? 0}%)`
-                : ""}
-            </span>
-          </p>
-        </>
-      ) : null}
-
       <div className="admin-specialists-search">
         <input
           className="admin-field"
@@ -542,6 +500,30 @@ export function AdminSpecialistsPanel({
           aria-label="Search specialists by name"
         />
       </div>
+
+      <AdminSpecialistListAnalytics specialists={searchedSpecialists} />
+
+      {showTierBilling && tierCounts ? (
+        <>
+          <p className="admin-status-note">
+            Entitlement projection from placement flags. Stripe settlement is on
+            Revenue when connected.
+          </p>
+          <AdminSpecialistsTierNav
+            activeCategory={activeCategory}
+            counts={tierCounts}
+            onSelect={setActiveCategory}
+          />
+          <p className="admin-tier-section__summary">
+            <strong>{activeMeta?.label}</strong>
+            <span className="admin-tier-section__summary-meta">
+              {filteredSpecialists.length} specialist
+              {filteredSpecialists.length === 1 ? "" : "s"}
+              {search.trim() ? " matching" : ""}
+            </span>
+          </p>
+        </>
+      ) : null}
 
       {filteredSpecialists.length === 0 ? (
         <p className="admin-empty">
@@ -569,6 +551,7 @@ export function AdminSpecialistsPanel({
               onBasicsChange={onBasicsChange}
               onProtectedChange={onProtectedChange}
               onAccountKindChange={onAccountKindChange}
+              onChangePlan={() => setPlanTargetId(row.id)}
             />
           ))}
         </ul>
@@ -594,45 +577,32 @@ export function AdminSpecialistsPanel({
               <tbody>
                 {filteredSpecialists.map((row) => {
                   const billing = billingById?.get(row.id);
-                  if (!billing && !row.premiumTrialActive) return null;
-                  const onTrial = Boolean(row.premiumTrialActive);
+                  if (!billing) return null;
                   return (
                     <tr key={`billing-${row.id}`}>
+                      <td>{row.name}</td>
+                      <td>{billing.tierLabel}</td>
                       <td>
-                        {row.name}
-                        {onTrial ? (
-                          <div className="admin-card__meta">
-                            {formatProTrialDaysLabel(
-                              row.premiumTrialDaysRemaining ?? null
-                            )}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td>{onTrial ? "Pro trial" : billing?.tierLabel ?? "—"}</td>
-                      <td>
-                        {onTrial
-                          ? "$0.00"
-                          : formatBillingCents(billing?.tierMonthlyCents ?? 0, {
-                              decimals: 2,
-                            })}
+                        {formatBillingCents(billing.tierMonthlyCents, {
+                          decimals: 2,
+                        })}
                       </td>
                       <td>
-                        {billing && billing.activeAddOns.length > 0
+                        {billing.activeAddOns.length > 0
                           ? billing.activeAddOns.map((a) => a.label).join(", ")
                           : "—"}
                       </td>
                       <td>
-                        {billing && billing.addOnMonthlyCents > 0
+                        {billing.addOnMonthlyCents > 0
                           ? formatBillingCents(billing.addOnMonthlyCents, {
                               decimals: 0,
                             })
                           : "—"}
                       </td>
                       <td className="admin-table__money">
-                        {formatBillingCents(
-                          onTrial ? billing?.addOnMonthlyCents ?? 0 : billing?.totalMonthlyCents ?? 0,
-                          { decimals: 2 }
-                        )}
+                        {formatBillingCents(billing.totalMonthlyCents, {
+                          decimals: 2,
+                        })}
                       </td>
                     </tr>
                   );
@@ -731,7 +701,9 @@ export function AdminSpecialistsPanel({
                       )}
                     </td>
                     <td>
-                      {permissions.canFeatureSpecialists ? (
+                      {row.premiumTrialActive
+                        ? formatProTrialBadgeLabel(row.premiumTrialDaysRemaining)
+                        : permissions.canFeatureSpecialists ? (
                         <label className="admin-check">
                           <input
                             type="checkbox"
@@ -789,5 +761,18 @@ export function AdminSpecialistsPanel({
         </AdminCollapsible>
       )}
     </DashboardSection>
+    {permissions.canEditSpecialists ? (
+      <AdminChangePlanModal
+        open={Boolean(planTarget)}
+        specialistId={planTarget?.id ?? ""}
+        specialistName={planTarget?.name ?? ""}
+        specialistEmail={planTarget?.email ?? ""}
+        currentPlan={parseMembershipPlan(
+          planTargetBilling?.tier ?? planTarget?.membershipPlan
+        )}
+        onClose={() => setPlanTargetId(null)}
+      />
+    ) : null}
+    </>
   );
 }

@@ -1,5 +1,5 @@
+import { fetchApprovedCatalogFromApp } from "@/lib/profiles/fetch-approved-catalog-client";
 import {
-  fetchApprovedSpecialistProfiles,
   fetchSpecialistModerationSnapshot,
   setSpecialistProfileStatus,
   upsertSpecialistProfile,
@@ -32,6 +32,7 @@ let cachedProfiles: Record<string, Trainer> = EMPTY_SNAPSHOT;
 let hydrated = false;
 let hydrating = false;
 let loadGeneration = 0;
+let hydratePromise: Promise<void> | null = null;
 
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -82,10 +83,17 @@ function profilesSignature(profiles: Record<string, Trainer>): string {
         id,
         t?.name ?? "",
         t?.pricePerSession ?? 0,
+        t?.pricePerSessionMin ?? "",
+        t?.pricePerSessionMax ?? "",
         t?.latitude ?? "",
         t?.longitude ?? "",
         t?.zipCode ?? "",
         t?.locationPrecision ?? "",
+        t?.isPremium ? "1" : "0",
+        t?.membershipPlan ?? "",
+        t?.featured ? "1" : "0",
+        t?.sponsored ? "1" : "0",
+        t?.topRanked ? "1" : "0",
       ].join(":");
     })
     .join("|");
@@ -167,15 +175,23 @@ async function syncModerationMirrorsFromRemote(
   await refreshAdminSpecialistDirectoryFromRemote();
 }
 
-async function hydrateFromSupabase(): Promise<void> {
+async function hydrateFromSupabase(force = false): Promise<void> {
   if (typeof window === "undefined") return;
+  if (!force && hydratePromise) return hydratePromise;
+  const run = runCatalogHydrate(force).finally(() => {
+    if (hydratePromise === run) hydratePromise = null;
+  });
+  hydratePromise = run;
+  return run;
+}
+
+async function runCatalogHydrate(fresh = false): Promise<void> {
   if (!isMarketplaceSupabaseActive()) {
     applyCache(readLocalProfiles());
     setPublicCatalogMode("seed");
     markHydratedAndNotify();
     return;
   }
-  if (hydrating) return;
 
   const generation = ++loadGeneration;
   hydrating = true;
@@ -191,14 +207,9 @@ async function hydrateFromSupabase(): Promise<void> {
   }, HYDRATE_MS);
 
   try {
-    if (!supabase) {
-      /* Live mode: rely on SSR prime / empty — never promote localStorage */
-      setPublicCatalogMode("live");
-      markHydratedAndNotify();
-      return;
-    }
-
-    const result = await fetchApprovedSpecialistProfiles(supabase);
+    /* Public list comes from /api/catalog/approved so the phone never
+     * downloads embedded photo bytes. Auth client is only for admin mirrors. */
+    const result = await fetchApprovedCatalogFromApp({ fresh });
 
     if (generation !== loadGeneration) return;
 
@@ -219,6 +230,12 @@ async function hydrateFromSupabase(): Promise<void> {
     }
     applyCache(next);
     writeLocalProfiles(next);
+    if (Object.keys(result.overridesById).length > 0) {
+      const { hydrateTrainerProfileOverrides } = await import(
+        "@/lib/specialist-profile-store"
+      );
+      hydrateTrainerProfileOverrides(result.overridesById);
+    }
     /* Paint Marketplace rails as soon as the approved catalog is in memory.
      * Admin/moderation mirrors can finish afterward — blocking here left
      * iPhone reloads sitting on Hero + categories with empty rails. */
@@ -226,7 +243,7 @@ async function hydrateFromSupabase(): Promise<void> {
     markHydratedAndNotify();
 
     try {
-      await syncModerationMirrorsFromRemote(supabase);
+      if (supabase) await syncModerationMirrorsFromRemote(supabase);
     } catch (err) {
       console.warn(
         "[SMOAC profiles] moderation mirror sync failed:",
@@ -242,7 +259,7 @@ async function hydrateFromSupabase(): Promise<void> {
 }
 
 function ensureHydrated(): void {
-  if (hydrated || hydrating) return;
+  if (hydrated || hydrating || hydratePromise) return;
   void hydrateFromSupabase();
 }
 
@@ -376,7 +393,11 @@ export async function saveApprovedSpecialistProfileAsync(
   writeLocalProfiles(next);
   const result = await persistRemoteApprovedAsync(trainer, overrides);
   if (result.ok) {
-    await refreshApprovedSpecialistProfilesFromRemoteAsync();
+    const { requestPublicCatalogRevalidate } = await import(
+      "@/lib/profiles/request-catalog-revalidate"
+    );
+    await requestPublicCatalogRevalidate();
+    await refreshApprovedSpecialistProfilesFromRemoteAsync(true);
   }
   return result;
 }
@@ -467,13 +488,63 @@ export async function restoreApprovedSpecialistProfileAsync(
 }
 
 export function refreshApprovedSpecialistProfilesFromRemote(): void {
-  hydrated = false;
   void hydrateFromSupabase();
 }
 
-export async function refreshApprovedSpecialistProfilesFromRemoteAsync(): Promise<void> {
-  hydrated = false;
-  await hydrateFromSupabase();
+export async function refreshApprovedSpecialistProfilesFromRemoteAsync(
+  force = false
+): Promise<void> {
+  await hydrateFromSupabase(force);
+}
+
+/** Immediate in-memory patch so public cards/profiles update before the remote refetch lands. */
+export function patchApprovedSpecialistProfileFields(
+  id: string,
+  patch: Partial<Trainer>
+): void {
+  const current = cachedProfiles[id];
+  if (!current) return;
+  applyCache({
+    ...cachedProfiles,
+    [id]: { ...current, ...patch },
+  });
+}
+
+/**
+ * Overlay a fresh SSR listing into the client catalog so Explore/profile
+ * don’t keep a pre-plan-change snapshot (verified badge, membership).
+ */
+export function mergeApprovedSpecialistProfileLocal(trainer: Trainer): void {
+  if (typeof window === "undefined") return;
+  const current = cachedProfiles[trainer.id];
+  if (!current) {
+    applyCache({
+      ...cachedProfiles,
+      [trainer.id]: trainer,
+    });
+    return;
+  }
+  applyCache({
+    ...cachedProfiles,
+    [trainer.id]: {
+      ...current,
+      isPremium: trainer.isPremium,
+      membershipPlan: trainer.membershipPlan,
+      verified: trainer.verified,
+      social: {
+        ...(current.social ?? {}),
+        ...(trainer.social?.googlePlaceId
+          ? {
+              googlePlaceId: trainer.social.googlePlaceId,
+              googleReviewsUrl: trainer.social.googleReviewsUrl,
+              googleRating: trainer.social.googleRating,
+              googleReviewCount: trainer.social.googleReviewCount,
+              googleFetchedAt: trainer.social.googleFetchedAt,
+            }
+          : {}),
+      },
+    },
+  });
 }
 
 /** True after first local or Supabase catalog hydrate finishes (client). */

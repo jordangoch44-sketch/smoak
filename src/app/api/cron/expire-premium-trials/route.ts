@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { expireDueAdminPlanOverrides } from "@/lib/admin-specialist-plan-change";
 import { processPremiumTrialLifecycle } from "@/lib/specialist-premium-trial";
+import { expireEndedBoostCampaigns } from "@/lib/stripe/activate-boost-campaign";
 
 export const runtime = "nodejs";
 
@@ -16,6 +18,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const overrideExpired = await expireDueAdminPlanOverrides();
   const { reminders, expired } = await processPremiumTrialLifecycle();
-  return NextResponse.json({ ok: true, reminders, expired });
+  const boostExpired = await expireEndedBoostCampaigns();
+  return NextResponse.json({
+    ok: true,
+    reminders,
+    expired,
+    overrideExpired,
+    boostExpired,
+  });
 }

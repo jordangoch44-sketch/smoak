@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import {
   DEMO_SPECIALIST_ID,
   DEV_SPECIALIST_DASHBOARD_ID,
@@ -15,14 +16,21 @@ import {
 import { fetchSpecialistReviewAggregates } from "@/lib/reviews/specialist-reviews-client";
 import { getLiveTrainerCityRanking } from "@/lib/smoac-rankings";
 import { useAuthSession } from "@/hooks/useAuthSession";
+import {
+  getApprovedSpecialistProfilesHydratedServerSnapshot,
+  getApprovedSpecialistProfilesHydratedSnapshot,
+  getApprovedSpecialistProfilesServerSnapshot,
+  getApprovedSpecialistProfilesSnapshot,
+  subscribeApprovedSpecialistProfiles,
+} from "@/lib/approved-specialist-profiles-store";
 import { useManagedSpecialistProfile } from "@/hooks/useManagedSpecialistProfile";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { afterLogoutNavigation } from "@/lib/logout-with-toast";
 import {
-  buildProfileCompletionChecklist,
   isDemoSpecialistDashboard,
   profileStatusToLabel,
 } from "@/lib/managed-specialist-profile";
+import { buildProfileWelcomeTasks } from "@/lib/specialist-profile-welcome";
 import {
   resolveSpecialistDashboardMode,
   type SpecialistDashboardMode,
@@ -31,10 +39,19 @@ import { getSpecialistSubscriptionForSession } from "@/lib/specialist-dashboard-
 import { isSpecialistPremium } from "@/lib/specialist-premium";
 import {
   loadSpecialistInquiryLeads,
-  markAllSpecialistInquiriesRead,
   markSpecialistInquiryRead,
 } from "@/lib/inquiry/inquiry-inbox";
-import { markAllSpecialistInquiryNotificationsRead } from "@/lib/inquiry/specialist-inquiry-notifications";
+import {
+  hideInquiryForViewer,
+  persistInquiryMarkedUnread,
+  subscribeInquiryInbox,
+} from "@/lib/inquiry/inquiry-inbox-state";
+import { listHiddenInquiryIds } from "@/lib/inquiry/inquiry-hidden-store";
+import {
+  isInquiryFlaggedUnread,
+  unflagInquiryUnread,
+} from "@/lib/inquiry/inquiry-unread-flag-store";
+import { ensureSpecialistWelcomeInquiry } from "@/lib/inquiry/specialist-welcome-inquiry";
 import type {
   SpecialistDashboardRanking,
   SpecialistLead,
@@ -61,12 +78,29 @@ export function useSpecialistDashboard() {
     trainer: managedTrainer,
     formDefaults,
     profileCompletion,
+    isHydrated,
   } = useManagedSpecialistProfile();
 
   const useDemoData = isDemoSpecialistDashboard(trainerId, session?.email);
+  const catalogSnapshot = useSyncExternalStore(
+    subscribeApprovedSpecialistProfiles,
+    getApprovedSpecialistProfilesSnapshot,
+    getApprovedSpecialistProfilesServerSnapshot
+  );
+  const catalogHydrated = useSyncExternalStore(
+    subscribeApprovedSpecialistProfiles,
+    getApprovedSpecialistProfilesHydratedSnapshot,
+    getApprovedSpecialistProfilesHydratedServerSnapshot
+  );
+  const catalogPublished = useDemoData
+    ? true
+    : Boolean(trainerId && catalogSnapshot[trainerId]);
+  const catalogKnown = useDemoData || catalogHydrated;
   const demoData = getDemoSpecialistDashboardData(session);
 
   const [inquiryLeads, setInquiryLeads] = useState<SpecialistLead[]>([]);
+  const [inquiriesReady, setInquiriesReady] = useState(false);
+  const [welcomeSettled, setWelcomeSettled] = useState(false);
   const [liveRanking, setLiveRanking] =
     useState<SpecialistDashboardRanking | null>(null);
   const [smoacRating, setSmoacRating] = useState<number | null>(null);
@@ -74,6 +108,19 @@ export function useSpecialistDashboard() {
   const [liveAnalytics, setLiveAnalytics] = useState<SpecialistProfileAnalytics | null>(
     null
   );
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const surface = (event as CustomEvent<{ surface?: string }>).detail?.surface;
+      if (surface !== "business" && surface !== "inquiries" && surface !== "live") {
+        return;
+      }
+      setRefreshTick((tick) => tick + 1);
+    };
+    window.addEventListener(PULL_REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(PULL_REFRESH_EVENT, onRefresh);
+  }, []);
 
   const data = useDemoData
     ? demoData
@@ -122,7 +169,7 @@ export function useSpecialistDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [trainerId, useDemoData, managedTrainer?.id, managedTrainer?.city]);
+  }, [trainerId, useDemoData, managedTrainer?.id, managedTrainer?.city, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,16 +191,25 @@ export function useSpecialistDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [trainerId, useDemoData, profileCompletion, liveRanking?.rank]);
+  }, [trainerId, useDemoData, profileCompletion, liveRanking?.rank, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
+    let generation = 0;
     if (!trainerId) return;
 
     function loadLeads() {
-      void loadSpecialistInquiryLeads(trainerId).then((leads) => {
-        if (!cancelled) setInquiryLeads(leads);
-      });
+      const request = ++generation;
+      void loadSpecialistInquiryLeads(trainerId)
+        .then((leads) => {
+          if (cancelled || request !== generation) return;
+          setInquiryLeads(leads);
+          setInquiriesReady(true);
+        })
+        .catch(() => {
+          if (cancelled || request !== generation) return;
+          setInquiriesReady(true);
+        });
     }
 
     loadLeads();
@@ -166,15 +222,22 @@ export function useSpecialistDashboard() {
     document.addEventListener("visibilitychange", onVisible);
     /* Same-browser refresh signal after a new inquiry is written. */
     window.addEventListener("smoac:specialist-inquiry-notifications", loadLeads);
+    window.addEventListener("smoac:inquiry-updated", loadLeads);
+    const unsubscribe = subscribeInquiryInbox({
+      column: "specialist_id",
+      value: trainerId,
+    });
 
     return () => {
       cancelled = true;
+      unsubscribe();
       window.removeEventListener("focus", loadLeads);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(
         "smoac:specialist-inquiry-notifications",
         loadLeads
       );
+      window.removeEventListener("smoac:inquiry-updated", loadLeads);
     };
   }, [trainerId]);
 
@@ -188,15 +251,41 @@ export function useSpecialistDashboard() {
     );
   }
 
-  async function handleDismissInquiryNotifications() {
+  async function handleHideInquiry(conversationId: string) {
+    if (!trainerId || !conversationId) return;
+    unflagInquiryUnread(trainerId, conversationId);
+    setInquiryLeads((prev) => prev.filter((item) => item.id !== conversationId));
+    await hideInquiryForViewer("specialist", trainerId, conversationId);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("smoac:inquiry-updated"));
+    }
+  }
+
+  async function handleMarkInquiriesRead(conversationIds: string[]) {
     if (!trainerId) return;
-    const unreadIds = inquiryLeads
-      .filter((lead) => lead.unread)
-      .map((lead) => lead.id);
-    await markAllSpecialistInquiriesRead(trainerId, unreadIds);
-    markAllSpecialistInquiryNotificationsRead(trainerId);
+    const ids = [...new Set(conversationIds.filter(Boolean))];
+    if (ids.length === 0) return;
+    await Promise.all(
+      ids.map((conversationId) =>
+        markSpecialistInquiryRead(trainerId, conversationId)
+      )
+    );
     setInquiryLeads((prev) =>
-      prev.map((item) => (item.unread ? { ...item, unread: false } : item))
+      prev.map((item) =>
+        ids.includes(item.id) ? { ...item, unread: false } : item
+      )
+    );
+  }
+
+  async function handleMarkInquiriesUnread(conversationIds: string[]) {
+    if (!trainerId) return;
+    const ids = [...new Set(conversationIds.filter(Boolean))];
+    if (ids.length === 0) return;
+    await persistInquiryMarkedUnread("specialist", trainerId, ids);
+    setInquiryLeads((prev) =>
+      prev.map((item) =>
+        ids.includes(item.id) ? { ...item, unread: true } : item
+      )
     );
   }
 
@@ -227,10 +316,17 @@ export function useSpecialistDashboard() {
     "Specialist";
 
   const profileStatusLabel = profileStatusToLabel(application?.profileStatus);
-  const completionChecklist =
-    formDefaults != null
-      ? buildProfileCompletionChecklist(formDefaults, trainer)
-      : [];
+  const welcomeTasks = buildProfileWelcomeTasks(formDefaults);
+  const welcomeAvatarUrl =
+    formDefaults?.profilePhotoUrl?.trim() ||
+    trainer?.image?.trim() ||
+    application?.media.profilePhotoUrl?.trim() ||
+    "";
+  const welcomeDisplayName =
+    formDefaults?.name?.trim() ||
+    trainer?.name?.trim() ||
+    application?.fullName?.trim() ||
+    firstName;
 
   const isPremium = isSpecialistPremium(data.subscription);
 
@@ -241,27 +337,81 @@ export function useSpecialistDashboard() {
     subscription: data.subscription,
   });
 
+  useEffect(() => {
+    if (!trainerId || !session?.userId) return;
+    const canReceiveWelcome =
+      dashboardMode === "approved-free" ||
+      dashboardMode === "approved-premium" ||
+      dashboardMode === "demo-premium";
+    if (!canReceiveWelcome) return;
+
+    let cancelled = false;
+    setWelcomeSettled(false);
+    void ensureSpecialistWelcomeInquiry({
+      specialistId: trainerId,
+      specialistName:
+        managedTrainer?.name?.trim() ||
+        application?.fullName?.trim() ||
+        "Specialist",
+      specialistUserId: session.userId,
+      firstName:
+        session.firstName?.trim() ||
+        application?.fullName.trim().split(/\s+/)[0] ||
+        "",
+    })
+      .then(async (result) => {
+        if (cancelled) return;
+        if (result.created) {
+          const leads = await loadSpecialistInquiryLeads(trainerId);
+          if (!cancelled) setInquiryLeads(leads);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setWelcomeSettled(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    trainerId,
+    dashboardMode,
+    session?.userId,
+    session?.firstName,
+    managedTrainer?.name,
+    application?.fullName,
+  ]);
+
+  const welcomeEligible =
+    dashboardMode === "approved-free" ||
+    dashboardMode === "approved-premium" ||
+    dashboardMode === "demo-premium";
+  const inquiriesLoading =
+    (Boolean(trainerId) || !isHydrated) &&
+    (!inquiriesReady || (isHydrated && welcomeEligible && !welcomeSettled));
+
   /* Prefer real inquiries; demo leads only when demo mode has nothing live. */
+  const hiddenIds =
+    isHydrated && trainerId
+      ? new Set(listHiddenInquiryIds(trainerId))
+      : new Set<string>();
   const mergedLeads =
-    inquiryLeads.length > 0
+    (inquiryLeads.length > 0
       ? inquiryLeads
       : useDemoData
         ? data.newLeads
-        : [];
+        : []
+    ).filter((lead) => !hiddenIds.has(lead.id))
+    .map((lead) =>
+      trainerId && isInquiryFlaggedUnread(trainerId, lead.id)
+        ? { ...lead, unread: true }
+        : lead
+    );
 
   async function handleSignOut() {
     await signOut();
     afterLogoutNavigation("/profile");
   }
-
-  const unreadInquiryLeads = mergedLeads.filter((lead) => lead.unread);
-  const inquiryUnreadCount = unreadInquiryLeads.length;
-  const latestInquirySummary =
-    unreadInquiryLeads[0] != null
-      ? `${unreadInquiryLeads[0].name} · ${
-          unreadInquiryLeads[0].messagePreview || unreadInquiryLeads[0].intent
-        }`
-      : null;
 
   return {
     isReady,
@@ -273,18 +423,25 @@ export function useSpecialistDashboard() {
     trainer,
     trainerId,
     application,
-    profileCompletion,
-    completionChecklist,
+    formDefaults,
+    catalogPublished,
+    catalogKnown,
+    welcomeTasks,
+    welcomeAvatarUrl,
+    welcomeDisplayName,
     profileStatusLabel,
     analytics,
     rankingRating,
     isPremium,
     dashboardMode,
     firstName,
-    inquiryUnreadCount,
-    latestInquirySummary,
     handleSignOut,
     handleOpenInquiryLead,
-    handleDismissInquiryNotifications,
+    handleHideInquiry,
+    handleMarkInquiriesRead,
+    handleMarkInquiriesUnread,
+    isHydrated,
+    inquiriesLoading,
+    showSampleMetrics: useDemoData,
   };
 }

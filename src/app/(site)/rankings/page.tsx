@@ -4,6 +4,7 @@ import {
   loadSmoacReviewAggregatesForServer,
 } from "@/lib/reviews/load-review-aggregates-server";
 import { serializeReviewAggregates } from "@/lib/reviews/specialist-review-types";
+import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 export const metadata = {
   title: "City Rankings",
@@ -20,10 +21,13 @@ export default async function RankingsPage() {
   );
 
   return (
+    <>
+    <MetaViewContent contentType="landing" />
     <RankingsPageClient
       initialCatalog={trainers}
       catalogMode={mode}
       initialAggregates={serializeReviewAggregates(aggregates)}
     />
+    </>
   );
 }

@@ -6,6 +6,7 @@
 import { CITY_NEIGHBORHOODS, MARKETPLACE_CITIES } from "@/data/locations";
 import { marketplaceSpecialtyOptions } from "@/data/marketplace-specialties";
 import { MAIN_PROFESSION_CATEGORIES } from "@/data/professions";
+import { listLocalZipPlaces } from "@/lib/geo/zip-place-names";
 
 export const SEARCH_STOP_WORDS = new Set([
   "a",
@@ -71,6 +72,25 @@ function neighborhoodEntries(): SearchMappingEntry[] {
       });
     }
   }
+  for (const place of listLocalZipPlaces()) {
+    if (place.state !== "CA" || !/^9(19|20|21)/.test(place.zip)) continue;
+    if ((MARKETPLACE_CITIES as readonly string[]).includes(place.placeName)) {
+      continue;
+    }
+    const phrase = place.placeName
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "");
+    if (seen.has(phrase)) continue;
+    seen.add(phrase);
+    entries.push({
+      phrase,
+      kind: "neighborhood",
+      label: place.placeName,
+      city: "San Diego",
+      neighborhood: place.placeName,
+    });
+  }
   return entries;
 }
 
@@ -125,71 +145,75 @@ const PROFESSION_MAPPINGS: {
   label: string;
 }[] = [
   {
-    phrases: ["physical therapist", "physiotherapist", "physical therapy"],
-    profession: "Physical Therapist",
-    label: "Physical Therapist",
-  },
-  {
-    phrases: ["chiropractor", "chiropractic"],
-    profession: "Chiropractor",
-    label: "Chiropractor",
-  },
-  {
-    phrases: [
-      "nutrition coach",
-      "nutritionist",
-      "nutrition",
-      "dietitian",
-      "diet coach",
-    ],
-    profession: "Nutritionist",
-    label: "Nutritionist",
-  },
-  {
-    phrases: ["recovery specialist", "recovery coach"],
-    profession: "Recovery Specialist",
-    label: "Recovery Specialist",
-  },
-  {
-    phrases: ["massage therapist", "licensed massage therapist", "lmt", "massage"],
-    profession: "Massage Therapist",
-    label: "Massage Therapist",
-  },
-  {
     phrases: [
       "personal trainer",
       "personal training",
       "fitness coach",
-      "sports performance coach",
-      "performance coach",
+      "hybrid coach",
     ],
-    profession: "Personal Trainer",
-    label: "Personal Trainer",
+    profession: "Personal Training",
+    label: "Personal Training",
   },
   {
-    phrases: ["strength coach", "strength coaching"],
-    profession: "Strength Coach",
-    label: "Strength Coach",
+    phrases: ["physical therapist", "physiotherapist", "physical therapy"],
+    profession: "Physical Therapy",
+    label: "Physical Therapy",
   },
   {
-    phrases: ["wellness coach", "wellness coaching", "mobility specialist", "movement specialist"],
-    profession: "Wellness Coach",
-    label: "Wellness Coach",
+    phrases: ["massage therapist", "licensed massage therapist", "lmt", "massage therapy", "massage"],
+    profession: "Massage Therapy",
+    label: "Massage Therapy",
+  },
+  {
+    phrases: ["bodywork", "recovery specialist", "recovery coach"],
+    profession: "Bodywork",
+    label: "Bodywork",
+  },
+  {
+    phrases: ["chiropractor", "chiropractic"],
+    profession: "Chiropractic",
+    label: "Chiropractic",
+  },
+  {
+    phrases: ["nutrition & dietetics", "nutrition and dietetics"],
+    profession: "Nutrition & Dietetics",
+    label: "Nutrition & Dietetics",
   },
   {
     phrases: ["yoga instructor", "yoga teacher", "yoga"],
-    profession: "Yoga Instructor",
-    label: "Yoga Instructor",
+    profession: "Yoga",
+    label: "Yoga",
+  },
+  {
+    phrases: ["pilates instructor", "pilates"],
+    profession: "Pilates",
+    label: "Pilates",
   },
   {
     phrases: [
-      "running coach",
-      "run coach",
-      "marathon coach",
-      "endurance coach",
+      "mental health",
+      "mental health & therapy",
+      "wellness coach",
+      "wellness coaching",
+      "mental performance coach",
     ],
-    profession: "Running Coach",
-    label: "Running Coach",
+    profession: "Mental Health & Therapy",
+    label: "Mental Health & Therapy",
+  },
+  {
+    phrases: ["iv wellness", "iv therapy", "medical wellness", "medical & iv wellness"],
+    profession: "Medical & IV Wellness",
+    label: "Medical & IV Wellness",
+  },
+  {
+    phrases: [
+      "sports/endurance coaching",
+      "sports endurance coaching",
+      "sports coaching",
+      "sports performance coach",
+    ],
+    profession: "Sports/Endurance Coaching",
+    label: "Sports/Endurance Coaching",
   },
 ];
 
@@ -205,14 +229,41 @@ const SPECIALTY_MAPPINGS: {
     label: "Sports Rehab",
   },
   { phrases: ["mobility", "flexibility", "back pain", "posture"], specialty: "Mobility", label: "Mobility" },
-  { phrases: ["weight loss", "fat loss", "lose weight"], specialty: "Weight Loss", label: "Weight Loss" },
-  { phrases: ["strength training", "strength coaching", "strength"], specialty: "Strength Coaching", label: "Strength Coaching" },
+  {
+    phrases: [
+      "weight loss",
+      "fat loss",
+      "lose weight",
+      "get back in shape",
+      "back in shape",
+    ],
+    specialty: "Weight Loss",
+    label: "Weight Loss",
+  },
+  {
+    phrases: [
+      "strength training",
+      "strength coaching",
+      "strength coach",
+      "build muscle",
+      "gain muscle",
+      "build strength",
+      "hypertrophy",
+      "strength",
+    ],
+    specialty: "Strength Coaching",
+    label: "Strength Coaching",
+  },
   { phrases: ["nutrition coaching", "meal planning"], specialty: "Nutrition Coaching", label: "Nutrition Coaching" },
   { phrases: ["recovery", "soft tissue"], specialty: "Recovery", label: "Recovery" },
   { phrases: ["sports performance", "athletic performance"], specialty: "Sports Performance", label: "Sports Performance" },
   { phrases: ["athletic development"], specialty: "Athletic Development", label: "Athletic Development" },
   { phrases: ["hyrox"], specialty: "HYROX", label: "HYROX" },
-  { phrases: ["boxing", "boxer"], specialty: "Boxing", label: "Boxing" },
+  {
+    phrases: ["boxing coach", "boxing trainer", "boxing", "boxer"],
+    specialty: "Boxing",
+    label: "Boxing",
+  },
   { phrases: ["women's health", "womens health", "women health"], specialty: "Women's Health", label: "Women's Health" },
   { phrases: ["senior fitness", "senior training"], specialty: "Senior Fitness", label: "Senior Fitness" },
   { phrases: ["corrective exercise"], specialty: "Corrective Exercise", label: "Corrective Exercise" },
@@ -221,9 +272,11 @@ const SPECIALTY_MAPPINGS: {
     phrases: [
       "running coach",
       "run coach",
-      "running",
+      "train for a marathon",
       "marathon coach",
       "endurance coach",
+      "marathon",
+      "running",
     ],
     specialty: "Sports Performance",
     label: "Running Coach",

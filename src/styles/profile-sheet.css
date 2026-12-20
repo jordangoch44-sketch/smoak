@@ -32,6 +32,124 @@
   visibility: hidden;
 }
 
+/* Desktop soft-nav: thinner centered popup over still-mounted Search. */
+.profile-intercept-page {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-profile-sheet);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.profile-intercept-page__backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  background: rgba(6, 6, 10, 0.72);
+  cursor: pointer;
+  touch-action: manipulation;
+  animation: profile-sheet-backdrop-in 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.profile-intercept-dialog {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: min(calc(100% - 3rem), 40rem);
+  max-height: min(90dvh, 52rem);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 1.35rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #080b10;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 28px 80px rgba(0, 0, 0, 0.55);
+  animation: profile-intercept-rise 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes profile-intercept-rise {
+  from {
+    transform: translate3d(0, calc(100dvh + 2rem), 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.profile-intercept-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+
+.profile-intercept-dialog .profile-hero__stage {
+  height: 22rem;
+  min-height: 22rem;
+  max-height: 22rem;
+}
+
+.profile-intercept-dialog .profile-hero__name {
+  font-size: 1.45rem;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.profile-intercept-dialog .profile-hero__name-row {
+  flex-wrap: wrap;
+}
+
+.profile-intercept-dialog .profile-hero__identity-row {
+  gap: 0.85rem;
+  margin-bottom: -2.4rem;
+}
+
+.profile-intercept-dialog .profile-hero__avatar {
+  width: 6.5rem !important;
+  height: 6.5rem !important;
+}
+
+.profile-intercept-dialog .profile-hero__identity-copy {
+  min-width: 0;
+}
+
+.profile-intercept-dialog .profile-hero__content {
+  padding-top: 2.95rem;
+}
+
+.profile-intercept-dialog .profile-page--styled > .mx-auto {
+  max-width: none;
+  padding-left: 1.35rem;
+  padding-right: 1.35rem;
+  padding-top: 0.75rem;
+  padding-bottom: 2rem;
+}
+
+.profile-intercept-dialog .profile-toolbar--in-sheet {
+  --profile-toolbar-top: 0.85rem;
+}
+
+.profile-intercept-dialog .profile-toolbar--in-sheet .profile-toolbar__close {
+  left: 0.85rem;
+}
+
+.profile-intercept-dialog .profile-toolbar--in-sheet .profile-toolbar__actions {
+  right: 0.85rem;
+}
+
+body.profile-desktop-popup-open,
+html.profile-desktop-popup-open {
+  overflow: hidden;
+}
+
 .profile-sheet__backdrop {
   position: absolute;
   inset: 0;
@@ -51,7 +169,7 @@
 }
 
 .profile-sheet__backdrop--fade-in {
-  animation: profile-sheet-backdrop-in 0.28s ease both;
+  animation: profile-sheet-backdrop-in 0.85s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 @keyframes profile-sheet-backdrop-in {
@@ -63,12 +181,28 @@
   }
 }
 
+.profile-sheet-root--dismissing .profile-sheet__backdrop {
+  animation: profile-sheet-backdrop-out 0.36s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes profile-sheet-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 .profile-sheet {
   position: relative;
   z-index: 1;
   display: flex;
   width: 100%;
-  max-height: min(96dvh, 100%);
+  /* Locked height so translate % cannot jump while the profile paints. */
+  flex: 0 0 auto;
+  height: 96dvh;
+  max-height: 96dvh;
   flex-direction: column;
   overflow: hidden;
   border-radius: 1.5rem 1.5rem 0 0;
@@ -79,23 +213,54 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 -20px 64px rgba(0, 0, 0, 0.45);
   touch-action: pan-y;
-  will-change: transform;
-  transform: translate3d(0, 0, 0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  contain: layout paint;
+  /* Fully below the page until --to. A missing class cannot flash the open sheet. */
+  transform: translate3d(0, 110%, 0);
 }
 
-/* During slide — drop expensive shadows so the compositor stays smooth */
+/*
+ * Slide on the compositor. A JS tween stalled whenever the profile painted.
+ * Percent travel clears the sheet even when Safari's visual viewport is short.
+ */
 .profile-sheet--animating {
-  box-shadow: none;
-  border-color: rgba(255, 255, 255, 0.08);
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+/* A live scroll layer inside a moving sheet is what makes the slide stutter. */
+.profile-sheet--animating .profile-sheet__body {
+  overflow: hidden;
+}
+
+.profile-sheet--animating.profile-sheet--from {
+  transform: translate3d(0, 110%, 0);
+  transition: none;
+}
+
+/* Even rise from the bottom, then a soft landing. The old 0.5s curve
+   covered most of the distance in the first 150ms and read as a jump. */
+.profile-sheet--animating.profile-sheet--to {
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.85s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.profile-sheet--animating.profile-sheet--dismiss {
+  transform: translate3d(0, 112%, 0);
+  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* At rest: drop the compositor transform so iOS hit-tests X / heart / tabs. */
+.profile-sheet--settled {
+  transform: none !important;
+  transition: none !important;
+  will-change: auto;
 }
 
 /* Full-height sheet on phone — nearly edge-to-edge like Maps/Zillow */
 @media (max-width: 767px) {
   .profile-sheet {
-    max-height: 100dvh;
+    height: 100%;
+    max-height: 100%;
     border-radius: 1.25rem 1.25rem 0 0;
   }
 }
@@ -137,11 +302,15 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
-/* Host for X / action bar — same transform as .profile-sheet */
+/* Host for X / action bar — height 0 so it cannot swallow sheet taps on iOS */
 .profile-sheet__toolbar-host {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  left: 0;
   z-index: 40;
+  height: 0;
+  overflow: visible;
   pointer-events: none;
 }
 
@@ -166,18 +335,34 @@ html.profile-sheet-open {
   overscroll-behavior: none;
 }
 
-body.profile-sheet-open .mobile-bottom-nav {
+body.profile-sheet-open .mobile-bottom-nav,
+body.profile-sheet-open #site-header,
+body.profile-sheet-open .site-footer {
+  pointer-events: none;
+}
+
+/*
+ * Visual hides wait for `profile-sheet-covered` (set once the slide-up
+ * lands, cleared the moment dismiss starts) so the page never blanks out
+ * behind a sheet that is still moving.
+ */
+body.profile-sheet-open.profile-sheet-covered .mobile-bottom-nav {
   display: none !important;
 }
 
-body.profile-sheet-open #site-header {
+body.profile-sheet-open.profile-sheet-covered #site-header,
+body.profile-sheet-open.profile-sheet-covered .site-footer {
   visibility: hidden;
-  pointer-events: none;
 }
 
-body.profile-sheet-open footer {
-  visibility: hidden;
-  pointer-events: none;
+/*
+ * Search stays mounted under the intercept sheet. site-chrome forces
+ * buttons/links to pointer-events:auto !important, so disable the whole
+ * page tree or map chrome still steals taps on iOS.
+ */
+body.profile-sheet-open .app-main,
+body.profile-sheet-open .app-main * {
+  pointer-events: none !important;
 }
 
 /*
@@ -200,16 +385,19 @@ body.profile-sheet-dismissing {
   }
 }
 
-/* Soft-nav can keep the React tree briefly — never leave a painted remnant. */
+/* Soft-nav can keep the React tree briefly — never leave a painted remnant.
+ * Descendants need none too: site-chrome forces controls to auto !important. */
 .profile-sheet-root--pass-through.profile-sheet-root--exited,
-.profile-sheet-root--exited {
+.profile-sheet-root--exited,
+.profile-sheet-root--exited * {
   visibility: hidden !important;
   opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 @media (max-width: 1023px) {
-  body.profile-sheet-open #root.app-shell,
-  body.profile-sheet-open .app-shell {
+  body.profile-sheet-open.profile-sheet-covered #root.app-shell,
+  body.profile-sheet-open.profile-sheet-covered .app-shell {
     padding-bottom: 0 !important;
   }
 }
@@ -222,11 +410,24 @@ body.profile-sheet-dismissing {
   body.profile-sheet-open .app-main {
     overflow: hidden;
     overscroll-behavior: none;
+    pointer-events: none;
   }
+
+  /* Do not hide .app-main here. visibility:hidden unloaded the marketplace
+     cards, and they flashed back in when the sheet closed. The search map is
+     hidden on its own so pinch-zoom cannot re-rasterize it. */
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .profile-sheet__backdrop--fade-in {
+  .profile-sheet__backdrop--fade-in,
+  .profile-sheet-root--dismissing .profile-sheet__backdrop,
+  .profile-intercept-page__backdrop,
+  .profile-intercept-dialog {
     animation: none;
+  }
+
+  .profile-sheet--animating.profile-sheet--to,
+  .profile-sheet--animating.profile-sheet--dismiss {
+    transition: none;
   }
 }

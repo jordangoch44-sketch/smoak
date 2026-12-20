@@ -4,8 +4,10 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -15,9 +17,12 @@ import {
   useReducedMotion,
   type PanInfo,
 } from "framer-motion";
-import Link from "next/link";
 import { SmoacSavingOverlay } from "@/components/brand/SmoacSavingMark";
-import { CloseIcon } from "@/components/ui/icons";
+import { InquiryAvatar } from "@/components/inquiry/InquiryAvatar";
+import { InquirySentMoment } from "@/components/inquiry/InquirySentMoment";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
+import { CheckIcon, CloseIcon, LockIcon, SendIcon } from "@/components/ui/icons";
 import {
   QuickClientAccountAuthActions,
   QuickClientAccountAuthError,
@@ -25,24 +30,32 @@ import {
   QuickClientAccountSignupFields,
 } from "@/components/auth/QuickClientAccountAuthUI";
 import { useAuthSession } from "@/hooks/useAuthSession";
+import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
+import {
+  useCoarsePointer,
+  useInquiryAccountKeyboard,
+  useInquirySheetScroll,
+} from "@/hooks/useInquiryAccountKeyboard";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth-routes";
 import { buildLeaveReviewHref } from "@/lib/reviews/leave-review-href";
 import {
+  QUICK_CLIENT_PASSWORD_MIN_LENGTH,
+  quickClientSignupPasswordError,
   startInquiryQuickAccount,
   signInClientForInquiry,
 } from "@/lib/auth/inquiry-auth";
 import { setAuthSession } from "@/lib/auth-session-store";
+import { isConsultationRequestMessage } from "@/lib/consultation-request";
 import { trackInquiryEvent } from "@/lib/inquiry/inquiry-analytics";
-import { recordSpecialistEngagement } from "@/lib/specialist-engagement-tracking";
+import { trackSignupStarted } from "@/lib/analytics/meta";
 import {
   draftToSubmitInput,
   submitSpecialistInquiry,
 } from "@/lib/inquiry/inquiry-submit";
 import {
-  INQUIRY_ACTIONS,
+  DEFAULT_INQUIRY_ACTION,
   INQUIRY_MESSAGE_MAX_LENGTH,
-  getInquiryTopicsForProfession,
-  type InquiryActionId,
+  getInquiryTopicOptions,
   type InquiryTopicId,
 } from "@/lib/inquiry-options";
 import {
@@ -52,11 +65,62 @@ import {
   writePendingInquiryDraft,
   type PendingInquiryDraft,
 } from "@/lib/pending-inquiry-storage";
-import { skipNextProfileSheetPopstate } from "@/lib/nested-sheet-history";
+import { AGE_CONFIRMATION_ERROR } from "@/components/legal/LegalAgreementNotice";
 import { cn } from "@/lib/utils";
 
 const DISMISS_OFFSET_PX = 110;
 const DISMISS_VELOCITY = 650;
+const KEYBOARD_INSET_PX = 80;
+/** Extra sheet color below the visual viewport so the page cannot show above the keys. */
+const KEYBOARD_BLEED_PX = 320;
+
+function topicDisplayLabel(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return label;
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
+function isEditableField(target: EventTarget | null): target is HTMLElement {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement) return true;
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLSelectElement) return true;
+  return target.isContentEditable;
+}
+
+function readKeyboardViewport(restingLayout: number): {
+  inset: number;
+  top: number;
+  height: number;
+} {
+  const viewport = window.visualViewport;
+  const height = viewport?.height ?? window.innerHeight;
+  const top = viewport?.offsetTop ?? 0;
+  const layout = window.innerHeight;
+  const inset = Math.max(0, layout - height - top);
+  const resting = Math.max(restingLayout, layout);
+  /* Layout viewport already ends at the keyboard (interactive-widget).
+     A shorter fixed sheet leaves the profile visible above the keys. */
+  if (resting - layout > KEYBOARD_INSET_PX && inset <= KEYBOARD_INSET_PX) {
+    return { inset: 0, top: 0, height: layout };
+  }
+  return {
+    inset: inset > KEYBOARD_INSET_PX ? inset : 0,
+    top,
+    height,
+  };
+}
+
+/** Drop a stuck document scroll. Do not fight the keyboard pan (offsetTop > 0) — that leaves a gap above the keys. */
+function pinInquiryPageScroll(): void {
+  const offset = window.visualViewport?.offsetTop ?? 0;
+  if (offset > 1 || window.scrollY <= 1) return;
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  } catch {
+    window.scrollTo(0, 0);
+  }
+}
 
 type SheetView = "compose" | "signup" | "signin" | "awaiting_email" | "success";
 
@@ -65,23 +129,28 @@ interface SpecialistInquirySheetProps {
   onClose: () => void;
   specialistId: string;
   specialistName: string;
+  specialistImage?: string;
   specialistProfession?: string;
   profilePath: string;
-  /** Pre-select action when opening from Book Consultation */
-  initialAction?: InquiryActionId;
+  offersFreeFirstSession?: boolean;
+  /** When opening from the profile claim CTA, pre-check this topic if allowed. */
+  preselectTopicId?: string;
 }
 
 function emptyDraft(
   specialistId: string,
   specialistName: string,
-  profilePath: string,
-  initialAction: InquiryActionId
+  profilePath: string
 ): PendingInquiryDraft {
   const existing = readPendingInquiryDraft();
-  if (existing && existing.specialistId === specialistId) {
+  if (
+    existing &&
+    existing.specialistId === specialistId &&
+    !isConsultationRequestMessage(existing.message)
+  ) {
     return {
       ...existing,
-      inquiryAction: initialAction || existing.inquiryAction,
+      inquiryAction: DEFAULT_INQUIRY_ACTION,
       specialistName,
       profilePath,
     };
@@ -89,7 +158,7 @@ function emptyDraft(
   return {
     specialistId,
     specialistName,
-    inquiryAction: initialAction,
+    inquiryAction: DEFAULT_INQUIRY_ACTION,
     inquiryTopics: [],
     message: "",
     profilePath,
@@ -97,50 +166,87 @@ function emptyDraft(
   };
 }
 
+function draftWithAllowedTopics(
+  draft: PendingInquiryDraft,
+  allowedIds: Set<string>,
+  preselectTopicId?: string
+): PendingInquiryDraft {
+  const inquiryTopics = draft.inquiryTopics.filter((id) => allowedIds.has(id));
+  if (
+    preselectTopicId &&
+    allowedIds.has(preselectTopicId) &&
+    !inquiryTopics.includes(preselectTopicId)
+  ) {
+    inquiryTopics.unshift(preselectTopicId);
+  }
+  return { ...draft, inquiryTopics };
+}
+
 export function SpecialistInquirySheet({
   open,
   onClose,
   specialistId,
   specialistName,
+  specialistImage = "",
   specialistProfession = "",
   profilePath,
-  initialAction = "ask_question",
+  offersFreeFirstSession = false,
+  preselectTopicId,
 }: SpecialistInquirySheetProps) {
   const titleId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const dragControls = useDragControls();
   const reduceMotion = useReducedMotion();
-  const historyPushedRef = useRef(false);
-  const openedAtRef = useRef(0);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const { session, isSignedIn, refreshSession } = useAuthSession();
-  const topicOptions = getInquiryTopicsForProfession(specialistProfession);
+  const topicOptions = getInquiryTopicOptions(specialistProfession, {
+    offersFreeFirstSession,
+  });
 
   const [view, setView] = useState<SheetView>("compose");
   const [draft, setDraft] = useState<PendingInquiryDraft>(() =>
-    emptyDraft(specialistId, specialistName, profilePath, initialAction)
+    emptyDraft(specialistId, specialistName, profilePath)
   );
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [emailMode, setEmailMode] = useState<"resend" | "console" | null>(null);
+  const backdropDismiss = useOwnPointerDismiss(() => {
+    if (!sending) onClose();
+  });
   const [firstName, setFirstName] = useState("");
   const [email, setEmail] = useState("");
+  const [ofAge, setOfAge] = useState(false);
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordMismatchAttempt, setPasswordMismatchAttempt] = useState(0);
   const [syncedOpenKey, setSyncedOpenKey] = useState("");
   const submittingRef = useRef(false);
+  const [keyboardViewport, setKeyboardViewport] = useState({
+    inset: 0,
+    top: 0,
+    height: 0,
+    cover: 0,
+  });
+  const keyboardFrameRef = useRef(keyboardViewport);
+  keyboardFrameRef.current = keyboardViewport;
+  const restingLayoutRef = useRef(0);
+  /** iOS is sliding the keyboard down. Leave layout alone until that finishes. */
+  const keyboardDismissRef = useRef(false);
+  const keyboardObstructionRef = useRef(0);
+  const authStepRef = useRef(false);
+  const coarsePointer = useCoarsePointer();
 
   const openKey = open
-    ? `${specialistId}:${initialAction}:${profilePath}`
+    ? `${specialistId}:${profilePath}:${preselectTopicId ?? ""}`
     : "";
 
   if (open && syncedOpenKey !== openKey) {
     setSyncedOpenKey(openKey);
-    const next = emptyDraft(
-      specialistId,
-      specialistName,
-      profilePath,
-      initialAction
+    const next = draftWithAllowedTopics(
+      emptyDraft(specialistId, specialistName, profilePath),
+      new Set(topicOptions.map((topic) => topic.id)),
+      preselectTopicId
     );
     setDraft(next);
     setView("compose");
@@ -156,11 +262,29 @@ export function SpecialistInquirySheet({
     setDraft(next);
   }, []);
 
+  useEffect(() => {
+    if (!open || view !== "signup") return;
+    trackSignupStarted("consumer");
+  }, [open, view]);
+
   /* Persist outside render — localStorage can throw (quota / private mode). */
   useEffect(() => {
     if (!open || !syncedOpenKey) return;
+    const stored = readPendingInquiryDraft();
+    if (
+      stored &&
+      stored.specialistId === specialistId &&
+      isConsultationRequestMessage(stored.message) &&
+      !draft.message.trim() &&
+      draft.inquiryTopics.length === 0
+    ) {
+      if (stored.inquiryAction !== "book_consultation") {
+        clearPendingInquiryDraft();
+      }
+      return;
+    }
     writePendingInquiryDraft(draft);
-  }, [open, syncedOpenKey, draft]);
+  }, [open, syncedOpenKey, draft, specialistId]);
 
   useEffect(() => {
     document.body.classList.toggle("inquiry-sheet-open", open);
@@ -171,42 +295,219 @@ export function SpecialistInquirySheet({
     };
   }, [open]);
 
-  /* onClose is read via ref so parent re-renders (live catalog/reviews) don't pop history. */
-  useEffect(() => {
-    if (!open) return;
-
-    openedAtRef.current = Date.now();
-    window.history.pushState({ smoacInquirySheet: true }, "");
-    historyPushedRef.current = true;
-
-    function onPopState() {
-      historyPushedRef.current = false;
-      onCloseRef.current();
-    }
-
-    window.addEventListener("popstate", onPopState);
-    return () => {
-      window.removeEventListener("popstate", onPopState);
-      if (historyPushedRef.current) {
-        historyPushedRef.current = false;
-        /* Popping inquiry history must not also dismiss the mobile profile sheet. */
-        skipNextProfileSheetPopstate();
-        window.history.back();
-      }
-    };
-  }, [open]);
-
+  /*
+   * Do not pushState / history.back() while this overlay is open. The
+   * specialist profile intercept already owns that history entry; a dummy
+   * back() closes the profile and can land on Home / Explore instead of
+   * the specialist the user was messaging.
+   */
   useEffect(() => {
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function scrollFieldAboveFooter(field: HTMLElement) {
+      const scroller = field.closest(".inquiry-sheet__body");
+      if (!(scroller instanceof HTMLElement)) return;
+      const footer = scroller.parentElement?.querySelector(
+        ".inquiry-sheet__footer"
+      );
+      const fieldRect = field.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      const footerTop =
+        footer instanceof HTMLElement
+          ? footer.getBoundingClientRect().top
+          : scrollerRect.bottom;
+      const limitBottom = Math.min(scrollerRect.bottom, footerTop) - 16;
+      const limitTop = scrollerRect.top + 12;
+      const overflowBottom = fieldRect.bottom - limitBottom;
+      const overflowTop = limitTop - fieldRect.top;
+      if (overflowBottom > 1) scroller.scrollTop += overflowBottom;
+      else if (overflowTop > 1) scroller.scrollTop -= overflowTop;
+    }
+
+    /** How much of the screen the keyboard still covers, including resizes-content. */
+    function keyboardObstruction(): number {
+      const viewport = window.visualViewport;
+      const layout = window.innerHeight;
+      const resting = Math.max(restingLayoutRef.current, layout);
+      const height = viewport?.height ?? layout;
+      const top = viewport?.offsetTop ?? 0;
+      const overlap = Math.max(0, layout - height - top);
+      const shrink = Math.max(0, resting - layout);
+      return Math.max(overlap, shrink);
+    }
+
+    function releaseKeyboardPin() {
+      setKeyboardViewport({ inset: 0, top: 0, height: 0, cover: 0 });
+    }
+
+    function syncKeyboardViewport() {
+      /* Last step keeps Continue & Send planted. Don't lift the sheet. */
+      if (authStepRef.current) {
+        if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
+        return;
+      }
+      const layout = window.innerHeight;
+      if (restingLayoutRef.current === 0) restingLayoutRef.current = layout;
+      const keys = keyboardObstruction();
+      const previous = keyboardObstructionRef.current;
+      const closing =
+        keyboardDismissRef.current ||
+        (previous > KEYBOARD_INSET_PX && keys < previous - 0.5);
+      keyboardObstructionRef.current = keys;
+
+      /* Checkmark dismiss: iOS is already sliding the keys. Updating the
+         sheet, scrolling the field, or running a second animation on each
+         viewport tick makes that slide stutter. */
+      if (closing) {
+        keyboardDismissRef.current = keys > 1;
+        if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
+        if (!keyboardDismissRef.current) {
+          const active = document.activeElement;
+          const editing =
+            active instanceof HTMLElement &&
+            Boolean(rootRef.current?.contains(active)) &&
+            isEditableField(active);
+          if (!editing) {
+            restingLayoutRef.current = layout;
+            document.documentElement.classList.remove("inquiry-keyboard-open");
+            document.body.classList.remove("inquiry-keyboard-open");
+          }
+        }
+        return;
+      }
+
+      pinInquiryPageScroll();
+      const frame = readKeyboardViewport(restingLayoutRef.current);
+      if (frame.inset === 0) {
+        restingLayoutRef.current = Math.max(restingLayoutRef.current, layout);
+      }
+
+      if (frame.inset > 0) {
+        setKeyboardViewport((current) => {
+          /* Tapping the next field pans offsetTop without resizing the keys.
+             Following that pan shifts the whole sheet, then it snaps back. */
+          const keyboardSettled = current.inset > KEYBOARD_INSET_PX;
+          const insetStable = Math.abs(current.inset - frame.inset) < 24;
+          if (keyboardSettled && insetStable) return current;
+          return { ...frame, cover: current.cover };
+        });
+        return;
+      }
+    }
+
+    let keyboardPaintTimer = 0;
+    function paintInquiryKeyboard() {
+      document.documentElement.classList.add("inquiry-keyboard-open");
+      document.body.classList.add("inquiry-keyboard-open");
+    }
+    function clearInquiryKeyboard() {
+      document.documentElement.classList.remove("inquiry-keyboard-open");
+      document.body.classList.remove("inquiry-keyboard-open");
+    }
+    function fieldStillEditing(): boolean {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        Boolean(rootRef.current?.contains(active)) &&
+        isEditableField(active)
+      );
+    }
+    function focusStaysInSheet(event: FocusEvent): boolean {
+      const next = event.relatedTarget;
+      return (
+        next instanceof HTMLElement &&
+        Boolean(rootRef.current?.contains(next)) &&
+        isEditableField(next)
+      );
+    }
+    function onFocusIn(event: FocusEvent) {
+      if (!isEditableField(event.target)) return;
+      if (!rootRef.current?.contains(event.target)) return;
+      if (authStepRef.current) return;
+      keyboardDismissRef.current = false;
+      window.clearTimeout(keyboardPaintTimer);
+      paintInquiryKeyboard();
+      /* Keyboard is already up — don't scroll the page again for the next field. */
+      if (keyboardObstructionRef.current > KEYBOARD_INSET_PX) return;
+      const field = event.target;
+      /* Move the field once, after the keys have finished rising. */
+      keyboardPaintTimer = window.setTimeout(() => {
+        if (keyboardDismissRef.current) return;
+        pinInquiryPageScroll();
+        scrollFieldAboveFooter(field);
+      }, 320);
+    }
+    function onFocusOut(event: FocusEvent) {
+      if (!isEditableField(event.target)) return;
+      if (!rootRef.current?.contains(event.target)) return;
+      if (authStepRef.current) return;
+      if (focusStaysInSheet(event)) return;
+      window.clearTimeout(keyboardPaintTimer);
+      keyboardDismissRef.current = true;
+      if (keyboardFrameRef.current.inset > 0) releaseKeyboardPin();
+      /* Keep the scrim until the keys have finished their slide. */
+      keyboardPaintTimer = window.setTimeout(() => {
+        if (fieldStillEditing()) {
+          keyboardDismissRef.current = false;
+          return;
+        }
+        keyboardDismissRef.current = false;
+        keyboardObstructionRef.current = 0;
+        restingLayoutRef.current = window.innerHeight;
+        clearInquiryKeyboard();
+      }, 400);
+    }
+
+    syncKeyboardViewport();
+    window.visualViewport?.addEventListener("resize", syncKeyboardViewport);
+    window.visualViewport?.addEventListener("scroll", syncKeyboardViewport);
+    window.addEventListener("resize", syncKeyboardViewport);
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+
+    return () => {
+      window.clearTimeout(keyboardPaintTimer);
+      clearInquiryKeyboard();
+      window.visualViewport?.removeEventListener("resize", syncKeyboardViewport);
+      window.visualViewport?.removeEventListener("scroll", syncKeyboardViewport);
+      window.removeEventListener("resize", syncKeyboardViewport);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open) return;
+    restingLayoutRef.current = 0;
+    keyboardDismissRef.current = false;
+    keyboardObstructionRef.current = 0;
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open || keyboardViewport.inset <= 0) return;
+    const sheet = sheetRef.current;
+    const viewport = window.visualViewport;
+    if (!sheet || !viewport) return;
+    /* visualViewport and getBoundingClientRect share the same origin. */
+    const gap = viewport.height - sheet.getBoundingClientRect().bottom;
+    if (gap <= 1) return;
+    const cover = Math.min(320, keyboardViewport.cover + Math.ceil(gap));
+    setKeyboardViewport((current) =>
+      current.cover === cover ? current : { ...current, cover }
+    );
+  }, [open, keyboardViewport]);
 
   const handleDragEnd = useCallback(
     (_: unknown, info: PanInfo) => {
@@ -215,10 +516,10 @@ export function SpecialistInquirySheet({
         info.offset.y > DISMISS_OFFSET_PX ||
         info.velocity.y > DISMISS_VELOCITY
       ) {
-        onClose();
+        onCloseRef.current();
       }
     },
-    [onClose]
+    []
   );
 
   const sendInquiry = useCallback(async () => {
@@ -242,8 +543,9 @@ export function SpecialistInquirySheet({
     const result = await submitSpecialistInquiry(
       draftToSubmitInput(draft, {
         userId: session.userId,
-        firstName: session.firstName?.trim() || firstName || "Client",
+        firstName: session.firstName?.trim() || "Client",
         email: session.email,
+        avatarUrl: session.avatarUrl,
       })
     );
 
@@ -256,9 +558,8 @@ export function SpecialistInquirySheet({
     }
 
     clearPendingInquiryDraft();
-    setEmailMode(result.emailMode ?? null);
     setView("success");
-  }, [draft, session, specialistId, firstName]);
+  }, [draft, session, specialistId]);
 
   const handleSendClick = () => {
     void sendInquiry();
@@ -266,6 +567,25 @@ export function SpecialistInquirySheet({
 
   const handleQuickSignup = async () => {
     if (submittingRef.current) return;
+    if (!ofAge) {
+      setError(AGE_CONFIRMATION_ERROR);
+      return;
+    }
+    if (!firstName.trim()) {
+      setError("Enter your first name.");
+      return;
+    }
+    const passwordError = quickClientSignupPasswordError(password, confirmPassword);
+    if (passwordError) {
+      setError(passwordError);
+      if (
+        password.trim().length >= QUICK_CLIENT_PASSWORD_MIN_LENGTH &&
+        password !== confirmPassword
+      ) {
+        setPasswordMismatchAttempt((attempt) => attempt + 1);
+      }
+      return;
+    }
     const validation = validateInquiryDraft(draft);
     if (!validation.ok) {
       setError(validation.message);
@@ -279,8 +599,9 @@ export function SpecialistInquirySheet({
     writePendingInquiryDraft(draft);
 
     const result = await startInquiryQuickAccount({
-      firstName,
+      firstName: firstName.trim(),
       email,
+      password,
       returnPath: profilePath,
     });
 
@@ -307,8 +628,9 @@ export function SpecialistInquirySheet({
     const sendResult = await submitSpecialistInquiry(
       draftToSubmitInput(draft, {
         userId: result.session.userId,
-        firstName: firstName.trim() || result.session.firstName || "Client",
+        firstName: firstName.trim() || result.session.firstName?.trim() || "Client",
         email: result.session.email,
+        avatarUrl: result.session.avatarUrl,
       })
     );
 
@@ -322,7 +644,6 @@ export function SpecialistInquirySheet({
 
     clearPendingInquiryDraft();
     await refreshSession();
-    setEmailMode(sendResult.emailMode ?? null);
     setView("success");
   };
 
@@ -351,6 +672,7 @@ export function SpecialistInquirySheet({
         userId: result.session.userId,
         firstName: result.session.firstName?.trim() || "Client",
         email: result.session.email,
+        avatarUrl: result.session.avatarUrl,
       })
     );
 
@@ -364,7 +686,6 @@ export function SpecialistInquirySheet({
 
     clearPendingInquiryDraft();
     await refreshSession();
-    setEmailMode(sendResult.emailMode ?? null);
     setView("success");
   };
 
@@ -377,6 +698,19 @@ export function SpecialistInquirySheet({
     trackInquiryEvent("inquiry_topic_selected", { topicId });
   };
 
+  const accountStep = view === "signup" || view === "signin";
+  authStepRef.current = accountStep;
+  const accountHold = open && accountStep && coarsePointer;
+  useInquiryAccountKeyboard(accountHold, rootRef, sheetRef, restingLayoutRef);
+  useInquirySheetScroll(open, rootRef);
+
+  useEffect(() => {
+    if (!accountHold) return;
+    setKeyboardViewport({ inset: 0, top: 0, height: 0, cover: 0 });
+    document.documentElement.classList.remove("inquiry-keyboard-open");
+    document.body.classList.remove("inquiry-keyboard-open");
+  }, [accountHold]);
+
   if (typeof document === "undefined") return null;
 
   const sheetTransition = reduceMotion
@@ -388,11 +722,39 @@ export function SpecialistInquirySheet({
     : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
 
   const messageLen = draft.message.length;
+  const keyboardOpen = keyboardViewport.inset > 0 && !accountHold;
 
   return createPortal(
+    <>
+    <div className="inquiry-keyboard-scrim" aria-hidden />
     <AnimatePresence>
       {open ? (
-        <div className="inquiry-sheet-root" role="presentation">
+        <div
+          ref={rootRef}
+          className={cn(
+            "inquiry-sheet-root",
+            accountHold && "inquiry-sheet-root--account-hold",
+            keyboardOpen && "inquiry-sheet-root--keyboard"
+          )}
+          role="presentation"
+          style={
+            keyboardOpen
+              ? ({
+                  top: keyboardViewport.top,
+                  height:
+                    keyboardViewport.height +
+                    keyboardViewport.cover +
+                    KEYBOARD_BLEED_PX,
+                  bottom: "auto",
+                  "--inquiry-keyboard-pane": `${Math.round(keyboardViewport.height + keyboardViewport.cover)}px`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
+          {keyboardOpen ? (
+            <div className="inquiry-sheet__keyboard-fill" aria-hidden />
+          ) : null}
+
           <motion.button
             type="button"
             aria-label="Close inquiry"
@@ -401,17 +763,19 @@ export function SpecialistInquirySheet({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={backdropTransition}
-            onClick={() => {
-              if (sending) return;
-              /* Ignore the opening tap / iOS delayed click so Contact doesn't instantly dismiss. */
-              if (Date.now() - openedAtRef.current < 450) return;
-              onClose();
-            }}
+            onPointerDown={backdropDismiss.onPointerDown}
+            onPointerUp={backdropDismiss.onPointerUp}
+            onClick={backdropDismiss.onClick}
           />
 
           <motion.div
             ref={sheetRef}
-            className="inquiry-sheet"
+            className={cn(
+              "inquiry-sheet",
+              view === "compose" && "inquiry-sheet--compose",
+              accountHold && "inquiry-sheet--account-hold",
+              keyboardOpen && "inquiry-sheet--keyboard"
+            )}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
@@ -419,6 +783,7 @@ export function SpecialistInquirySheet({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={sheetTransition}
+            style={keyboardOpen || accountHold ? undefined : { height: "auto" }}
             drag="y"
             dragControls={dragControls}
             dragListener={false}
@@ -438,123 +803,134 @@ export function SpecialistInquirySheet({
               >
                 <span className="inquiry-sheet__handle" aria-hidden />
               </button>
-              <div className="inquiry-sheet__header">
-                <h2 id={titleId} className="inquiry-sheet__title">
-                  {view === "success"
-                    ? "You're all set"
-                    : view === "awaiting_email"
-                      ? "Check your email"
-                      : view === "signup"
-                        ? "One quick step"
-                        : view === "signin"
-                          ? "Sign in to send"
-                          : "How can we help you?"}
-                </h2>
-                <button
-                  type="button"
-                  onClick={onClose}
+              <div
+                className={cn(
+                  "inquiry-sheet__header",
+                  view === "success" && "inquiry-sheet__header--quiet"
+                )}
+              >
+                <div className="inquiry-sheet__heading">
+                  {view === "compose" ? (
+                    <>
+                      <p className="inquiry-sheet__eyebrow">New inquiry</p>
+                      <div className="inquiry-sheet__identity">
+                        <InquiryAvatar
+                          name={specialistName}
+                          src={specialistImage}
+                          size="md"
+                        />
+                        <div className="inquiry-sheet__identity-copy">
+                          <h2 id={titleId} className="inquiry-sheet__title">
+                            {specialistName}
+                          </h2>
+                          <p className="inquiry-sheet__subtitle">
+                            Send a private message to this specialist.
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  ) : view === "signup" ? (
+                    <div className="inquiry-sheet__identity inquiry-sheet__identity--title">
+                      <InquiryAvatar
+                        name={specialistName}
+                        src={specialistImage}
+                        size="md"
+                      />
+                      <div className="inquiry-sheet__identity-copy">
+                        <h2 id={titleId} className="inquiry-sheet__title">
+                          Last Step
+                          <span className="inquiry-sheet__title-send" aria-hidden>
+                            <SendIcon />
+                          </span>
+                        </h2>
+                        <p className="inquiry-sheet__support">
+                          {"Your message is ready "}<span className="inquiry-sheet__ready-check" aria-hidden>✓</span>
+                        </p>
+                      </div>
+                    </div>
+                  ) : view === "success" ? null : (
+                    <h2 id={titleId} className="inquiry-sheet__title">
+                      {view === "awaiting_email"
+                        ? "Check your email"
+                        : "Sign in to send"}
+                    </h2>
+                  )}
+                </div>
+                <FastActivateButton
+                  onActivate={onClose}
                   className="smoac-control inquiry-sheet__close"
                   aria-label="Close"
                   disabled={sending}
                   data-sheet-initial-focus
                 >
-                  <CloseIcon className="h-5 w-5" />
-                </button>
+                  <CloseIcon className="h-4 w-4" />
+                </FastActivateButton>
               </div>
             </div>
 
             <div className="inquiry-sheet__body">
               {view === "compose" ? (
                 <>
-                  <div className="inquiry-sheet__actions" role="tablist" aria-label="Inquiry type">
-                    {INQUIRY_ACTIONS.map((action) => (
-                      <button
-                        key={action.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={draft.inquiryAction === action.id}
-                        className={cn(
-                          "smoac-control inquiry-sheet__action",
-                          draft.inquiryAction === action.id &&
-                            "inquiry-sheet__action--selected"
-                        )}
-                        onClick={() => {
-                          persistDraft({ ...draft, inquiryAction: action.id });
-                          trackInquiryEvent("inquiry_action_selected", {
-                            action: action.id,
-                          });
-                          if (
-                            action.id === "book_call" ||
-                            action.id === "book_consultation"
-                          ) {
-                            recordSpecialistEngagement({
-                              event: "booking_click",
-                              specialistId,
-                              surface: "profile",
-                              inquiryAction: action.id,
-                              oncePerSession: true,
-                            });
-                          }
-                        }}
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <p className="inquiry-sheet__label">
-                    What would you like to ask about?
-                  </p>
-                  <div className="inquiry-sheet__topics">
-                    {topicOptions.map((topic) => {
-                      const selected = draft.inquiryTopics.includes(topic.id);
-                      return (
-                        <button
-                          key={topic.id}
-                          type="button"
-                          aria-pressed={selected}
-                          className={cn(
-                            "smoac-control inquiry-sheet__topic",
-                            selected && "inquiry-sheet__topic--selected"
-                          )}
-                          onClick={() => toggleTopic(topic.id)}
-                        >
-                          <span
+                  <div className="inquiry-sheet__section">
+                    <p className="inquiry-sheet__section-title">
+                      What are you interested in?
+                    </p>
+                    <p className="inquiry-sheet__section-hint">
+                      Select all that apply.
+                    </p>
+                    <div className="inquiry-sheet__topics">
+                      {topicOptions.map((topic) => {
+                        const selected = draft.inquiryTopics.includes(topic.id);
+                        return (
+                          <FastActivateButton
+                            key={topic.id}
+                            aria-pressed={selected}
                             className={cn(
-                              "inquiry-sheet__check",
-                              selected && "inquiry-sheet__check--on"
+                              "smoac-control inquiry-sheet__topic",
+                              selected && "inquiry-sheet__topic--selected"
                             )}
-                            aria-hidden
-                          />
-                          {topic.label}
-                        </button>
-                      );
-                    })}
+                            onActivate={() => toggleTopic(topic.id)}
+                          >
+                            {selected ? (
+                              <CheckIcon className="inquiry-sheet__topic-check" />
+                            ) : null}
+                            {topicDisplayLabel(topic.label)}
+                          </FastActivateButton>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <label className="inquiry-sheet__label" htmlFor="inquiry-message">
-                    Your Question
-                  </label>
-                  <textarea
-                    id="inquiry-message"
-                    className="inquiry-sheet__textarea"
-                    rows={5}
-                    maxLength={INQUIRY_MESSAGE_MAX_LENGTH}
-                    placeholder="Tell the specialist what you’re looking for or what you’d like help with."
-                    value={draft.message}
-                    onChange={(event) =>
-                      persistDraft({
-                        ...draft,
-                        message: event.target.value.slice(
-                          0,
-                          INQUIRY_MESSAGE_MAX_LENGTH
-                        ),
-                      })
-                    }
-                  />
-                  <p className="inquiry-sheet__count">
-                    {messageLen}/{INQUIRY_MESSAGE_MAX_LENGTH}
-                  </p>
+                  <div className="inquiry-sheet__section">
+                    <label
+                      className="inquiry-sheet__section-title"
+                      htmlFor="inquiry-message"
+                    >
+                      Your message
+                    </label>
+                    <div className="inquiry-sheet__field">
+                      <textarea
+                        id="inquiry-message"
+                        className="inquiry-sheet__textarea"
+                        rows={4}
+                        maxLength={INQUIRY_MESSAGE_MAX_LENGTH}
+                        placeholder="Hi! I’d love to learn more about your training options..."
+                        value={draft.message}
+                        onChange={(event) =>
+                          persistDraft({
+                            ...draft,
+                            message: event.target.value.slice(
+                              0,
+                              INQUIRY_MESSAGE_MAX_LENGTH
+                            ),
+                          })
+                        }
+                      />
+                      <p className="inquiry-sheet__count">
+                        {messageLen}/{INQUIRY_MESSAGE_MAX_LENGTH}
+                      </p>
+                    </div>
+                  </div>
                 </>
               ) : null}
 
@@ -564,9 +940,16 @@ export function SpecialistInquirySheet({
                   idPrefix="inquiry"
                   firstName={firstName}
                   email={email}
+                  password={password}
+                  confirmPassword={confirmPassword}
                   onFirstNameChange={setFirstName}
                   onEmailChange={setEmail}
-                  supportText={`Your message is ready. Enter your name and email so we can send it to ${specialistName} and they can reply.`}
+                  onPasswordChange={setPassword}
+                  onConfirmPasswordChange={setConfirmPassword}
+                  ofAge={ofAge}
+                  onOfAgeChange={setOfAge}
+                  passwordMismatchAttempt={passwordMismatchAttempt}
+                  supportText={`Enter your email and a password so we can send it to ${specialistName}.`}
                 />
               ) : null}
 
@@ -636,38 +1019,48 @@ export function SpecialistInquirySheet({
 
               {view === "success" ? (
                 <div className="inquiry-sheet__state">
-                  <p className="inquiry-sheet__success">
-                    Sent to {specialistName}. They’ll reply by email.
-                  </p>
-                  <p className="inquiry-sheet__support">
-                    {emailMode === "resend"
-                      ? "We also emailed you a confirmation."
-                      : "Your inquiry is saved in your SMOAC account."}
-                  </p>
-                  <Link
+                  <InquirySentMoment
+                    clientName={
+                      session?.firstName?.trim() ||
+                      session?.displayName?.trim() ||
+                      "You"
+                    }
+                    clientImage={session?.avatarUrl}
+                    specialistName={specialistName}
+                    specialistImage={specialistImage}
+                  />
+                  <div className="inquiry-sent-copy">
+                    <h2 id={titleId} className="inquiry-sent__title">
+                      All set!
+                    </h2>
+                    <p className="inquiry-sent__note">
+                      <strong>{specialistName}</strong> has received your message
+                      and will respond via email and app inquiries.
+                    </p>
+                  </div>
+                  <HeaderChromeLink
                     href={`${CLIENT_DASHBOARD_PATH}?tab=messages`}
                     className="smoac-control inquiry-sheet__submit"
-                    onClick={onClose}
+                    onActivate={onClose}
                   >
-                    View your inquiry
-                  </Link>
-                  <button
-                    type="button"
+                    View messages
+                  </HeaderChromeLink>
+                  <FastActivateButton
                     className="smoac-control inquiry-sheet__text-btn"
-                    onClick={onClose}
+                    onActivate={onClose}
                   >
                     Done
-                  </button>
+                  </FastActivateButton>
                   <p className="inquiry-sheet__helper inquiry-sheet__helper--tight">
                     After you connect, you’re welcome to leave a review.
                   </p>
-                  <Link
+                  <HeaderChromeLink
                     href={buildLeaveReviewHref(specialistId)}
                     className="smoac-control inquiry-sheet__secondary-link"
-                    onClick={onClose}
+                    onActivate={onClose}
                   >
                     Leave a review later
-                  </Link>
+                  </HeaderChromeLink>
                 </div>
               ) : null}
 
@@ -678,17 +1071,25 @@ export function SpecialistInquirySheet({
               <div className="inquiry-sheet__footer">
                 {view === "compose" ? (
                   <>
-                    <button
-                      type="button"
+                    <FastActivateButton
                       className="smoac-control inquiry-sheet__submit"
                       disabled={sending}
-                      onClick={handleSendClick}
+                      onActivate={handleSendClick}
                     >
-                      {sending ? "Sending…" : "Send Message"}
-                    </button>
+                      {sending ? "Sending…" : "Send Inquiry"}
+                      {sending ? null : (
+                        <span className="inquiry-sheet__submit-arrow" aria-hidden>
+                          →
+                        </span>
+                      )}
+                    </FastActivateButton>
+                    <p className="inquiry-sheet__privacy">
+                      <LockIcon className="inquiry-sheet__privacy-icon" />
+                      Your message goes directly to the specialist.
+                    </p>
                     {!isSignedIn ? (
                       <p className="inquiry-sheet__helper">
-                        Next you’ll add your name and email — then we send it.
+                        Next you’ll add your email and a password — then we send it.
                       </p>
                     ) : null}
                   </>
@@ -696,13 +1097,12 @@ export function SpecialistInquirySheet({
 
                 {view === "awaiting_email" ? (
                   <>
-                    <button
-                      type="button"
+                    <FastActivateButton
                       className="smoac-control inquiry-sheet__submit"
-                      onClick={onClose}
+                      onActivate={onClose}
                     >
                       Got it — I’ll check my email
-                    </button>
+                    </FastActivateButton>
                     <p className="inquiry-sheet__helper">
                       After you tap the link, come back to SMOAC and your message
                       sends on its own.
@@ -717,6 +1117,7 @@ export function SpecialistInquirySheet({
                     sending={sending}
                     signupCta="Continue & Send"
                     signInCta="Sign in & Send"
+                    signupDisabled={!ofAge}
                     onSignup={() => void handleQuickSignup()}
                     onSignIn={() => void handleSignIn()}
                     onSwitchToSignin={() => {
@@ -748,7 +1149,8 @@ export function SpecialistInquirySheet({
           </motion.div>
         </div>
       ) : null}
-    </AnimatePresence>,
+    </AnimatePresence>
+    </>,
     document.body
   );
 }

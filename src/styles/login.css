@@ -100,6 +100,13 @@ body:has(.login-page) main {
   }
 }
 
+html.native-app .login-page:not(.login-page--wizard) {
+  box-sizing: border-box;
+  min-height: 100svh;
+  padding-top: calc(var(--site-header-total-height, 0px) + 0.75rem);
+  padding-bottom: calc(var(--mobile-bottom-nav-offset, 0px) + 1rem);
+}
+
 .login-page__canvas {
   position: absolute;
   inset: 0;
@@ -242,6 +249,10 @@ body:has(.login-page) main {
   line-height: 1.2;
   letter-spacing: -0.025em;
   color: #fff;
+}
+
+.login-card__wait {
+  padding: 0.35rem 0 0.15rem;
 }
 
 .login-card--minimal {

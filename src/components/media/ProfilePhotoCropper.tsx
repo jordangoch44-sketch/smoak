@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import { createPortal } from "react-dom";
 import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
@@ -10,28 +10,12 @@ import type { ProfilePhotoCropSettings } from "@/types/specialist-application";
 import { cn } from "@/lib/utils";
 import "@/styles/profile-photo-cropper.css";
 
-export interface AspectRatioPreset {
-  id: string;
-  label: string;
-  value: number | undefined; // undefined for unconstrained / free crop
-}
-
-export const GALLERY_ASPECT_PRESETS: AspectRatioPreset[] = [
-  { id: "4-5", label: "4:5 Portrait", value: 4 / 5 },
-  { id: "1-1", label: "1:1 Square", value: 1 },
-  { id: "16-9", label: "16:9 Wide", value: 16 / 9 },
-  { id: "4-3", label: "4:3 Classic", value: 4 / 3 },
-  { id: "free", label: "Free", value: undefined },
-];
-
 export interface ProfilePhotoCropperProps {
   imageSrc: string;
   initialCrop?: Point;
   initialZoom?: number;
   initialRotation?: number;
   aspect?: number;
-  aspectPresets?: AspectRatioPreset[];
-  showAspectPresets?: boolean;
   /** Circular mask for avatar preview (output file remains square). */
   cropShape?: "rect" | "round";
   title?: string;
@@ -39,12 +23,18 @@ export interface ProfilePhotoCropperProps {
   stepBadge?: string;
   confirmLabel?: string;
   confirmingLabel?: string;
-  skipLabel?: string;
-  onSkip?: () => void | Promise<void>;
-  /** When `frame-preview`, saves the original image + pan/zoom settings (no file crop). */
-  exportMode?: "crop" | "frame-preview";
   /** Hide rotate / reset controls (slideshow framing). */
   hideToolbarExtras?: boolean;
+  /**
+   * Record the crop window and keep `imageSrc`.
+   * Used by the slideshow so a later edit still has the original photo.
+   */
+  preserveSource?: boolean;
+  /** Saved slideshow window, as percentages of the original. */
+  initialCroppedAreaPercentages?: Area;
+  className?: string;
+  /** Extra controls shown with the crop, such as cover and pin. */
+  actions?: ReactNode;
   onCancel: () => void;
   /**
    * Called after the crop is rendered.
@@ -55,7 +45,8 @@ export interface ProfilePhotoCropperProps {
     croppedImageData: string,
     cropSettings: ProfilePhotoCropSettings,
     croppedAreaPixels: Area,
-    rotation?: number
+    rotation?: number,
+    reportProgress?: (percent: number) => void
   ) => void | Promise<void>;
 }
 
@@ -65,45 +56,58 @@ export function ProfilePhotoCropper({
   initialZoom = 1,
   initialRotation = 0,
   aspect = 1,
-  aspectPresets,
-  showAspectPresets = false,
   cropShape = "rect",
   title = "Adjust Photo",
   lead = "Drag to reposition. Pinch or use the slider to zoom.",
   stepBadge,
   confirmLabel = "Confirm Crop",
   confirmingLabel = "Processing…",
-  skipLabel = "Skip Crop",
-  onSkip,
-  exportMode = "crop",
   hideToolbarExtras = false,
+  preserveSource = false,
+  initialCroppedAreaPercentages,
+  className,
+  actions,
   onCancel,
   onSave,
 }: ProfilePhotoCropperProps) {
   const [crop, setCrop] = useState<Point>(initialCrop);
   const [zoom, setZoom] = useState(initialZoom);
   const [rotation, setRotation] = useState(initialRotation);
-  const [currentAspect, setCurrentAspect] = useState<number | undefined>(aspect);
+  const [croppedArea, setCroppedArea] = useState<Area | null>(null);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
-  const [croppedAreaPercent, setCroppedAreaPercent] = useState<Area | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const resolvedPresets =
-    aspectPresets ?? (showAspectPresets ? GALLERY_ASPECT_PRESETS : undefined);
+  const restoreKey = initialCroppedAreaPercentages
+    ? [
+        initialCroppedAreaPercentages.x,
+        initialCroppedAreaPercentages.y,
+        initialCroppedAreaPercentages.width,
+        initialCroppedAreaPercentages.height,
+      ].join(",")
+    : "";
 
   useEffect(() => {
-    setCrop(initialCrop);
-    setZoom(initialZoom);
-    setRotation(initialRotation);
-    setCurrentAspect(aspect);
+    if (!restoreKey) {
+      setCrop(initialCrop);
+      setZoom(initialZoom);
+      setRotation(preserveSource ? 0 : initialRotation);
+    }
     setError(null);
-  }, [imageSrc, initialCrop.x, initialCrop.y, initialZoom, initialRotation, aspect]);
+  }, [
+    imageSrc,
+    initialCrop.x,
+    initialCrop.y,
+    initialZoom,
+    initialRotation,
+    preserveSource,
+    restoreKey,
+  ]);
 
   useBlockingModalOpen(true);
 
-  const onCropComplete = useCallback((_area: Area, pixels: Area) => {
-    setCroppedAreaPercent(_area);
+  const onCropComplete = useCallback((area: Area, pixels: Area) => {
+    setCroppedArea(area);
     setCroppedAreaPixels(pixels);
   }, []);
 
@@ -115,32 +119,37 @@ export function ProfilePhotoCropper({
     setCrop({ x: 0, y: 0 });
     setZoom(1);
     setRotation(0);
-    setCurrentAspect(aspect);
+  }
+
+  function reportUploadProgress(percent: number) {
+    if (!Number.isFinite(percent)) return;
+    const next = Math.max(0, Math.min(100, Math.round(percent)));
+    setUploadProgress((current) => (current === next ? current : next));
   }
 
   async function handleConfirm() {
     if (!croppedAreaPixels || saving) return;
+    if (preserveSource && !croppedArea) return;
     setSaving(true);
+    setUploadProgress(null);
     setError(null);
     try {
-      if (exportMode === "frame-preview") {
+      if (preserveSource && croppedArea) {
+        const round = (value: number) => Math.round(value * 10000) / 10000;
         await onSave(
           imageSrc,
           {
             x: crop.x,
             y: crop.y,
             zoom,
-            ...(croppedAreaPercent
-              ? {
-                  areaX: croppedAreaPercent.x,
-                  areaY: croppedAreaPercent.y,
-                  areaWidth: croppedAreaPercent.width,
-                  areaHeight: croppedAreaPercent.height,
-                }
-              : {}),
+            areaX: round(croppedArea.x),
+            areaY: round(croppedArea.y),
+            areaWidth: round(croppedArea.width),
+            areaHeight: round(croppedArea.height),
           },
           croppedAreaPixels,
-          rotation
+          0,
+          reportUploadProgress
         );
         return;
       }
@@ -156,7 +165,8 @@ export function ProfilePhotoCropper({
         croppedImageData,
         { x: crop.x, y: crop.y, zoom },
         croppedAreaPixels,
-        rotation
+        rotation,
+        reportUploadProgress
       );
     } catch (saveError) {
       setError(
@@ -166,29 +176,13 @@ export function ProfilePhotoCropper({
       );
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleSkip() {
-    if (!onSkip || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await onSkip();
-    } catch (skipError) {
-      setError(
-        skipError instanceof Error
-          ? skipError.message
-          : "Could not proceed with original photo."
-      );
-    } finally {
-      setSaving(false);
+      setUploadProgress(null);
     }
   }
 
   const modal = (
     <div
-      className="profile-photo-cropper"
+      className={cn("profile-photo-cropper", className)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-photo-crop-title"
@@ -219,47 +213,26 @@ export function ProfilePhotoCropper({
           image={imageSrc}
           crop={crop}
           zoom={zoom}
-          rotation={rotation}
-          aspect={currentAspect}
+          rotation={preserveSource ? 0 : rotation}
+          aspect={aspect}
           cropShape={cropShape}
+          objectFit={cropShape === "round" ? "cover" : "contain"}
           showGrid={true}
-          restrictPosition={currentAspect !== undefined}
+          restrictPosition={true}
+          initialCroppedAreaPercentages={initialCroppedAreaPercentages}
+          style={
+            cropShape === "round"
+              ? { mediaStyle: { maxWidth: "none", maxHeight: "none" } }
+              : {}
+          }
           onCropChange={setCrop}
           onZoomChange={setZoom}
-          onRotationChange={setRotation}
+          onRotationChange={preserveSource ? undefined : setRotation}
           onCropComplete={onCropComplete}
         />
       </div>
 
       <div className="profile-photo-cropper__controls">
-        {resolvedPresets && resolvedPresets.length > 0 ? (
-          <div className="profile-photo-cropper__aspect-block">
-            <span className="profile-photo-cropper__aspect-label">Aspect ratio</span>
-            <div className="profile-photo-cropper__aspect-row" role="radiogroup" aria-label="Aspect ratio">
-              {resolvedPresets.map((preset) => {
-                const isActive =
-                  currentAspect === preset.value ||
-                  (currentAspect === undefined && preset.value === undefined);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    disabled={saving}
-                    className={`profile-photo-cropper__aspect-btn ${
-                      isActive ? "profile-photo-cropper__aspect-btn--active" : ""
-                    }`}
-                    onClick={() => setCurrentAspect(preset.value)}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
         <div className="profile-photo-cropper__toolbar">
           {!hideToolbarExtras ? (
             <div className="profile-photo-cropper__tool-actions">
@@ -328,10 +301,21 @@ export function ProfilePhotoCropper({
           </p>
         ) : null}
 
+        {actions ? (
+          <div
+            className={cn(
+              "profile-photo-cropper__photo-actions",
+              saving && "profile-photo-cropper__photo-actions--busy"
+            )}
+          >
+            {actions}
+          </div>
+        ) : null}
+
         <footer
           className={cn(
             "profile-photo-cropper__footer",
-            !onSkip && "profile-photo-cropper__footer--simple"
+            "profile-photo-cropper__footer--simple"
           )}
         >
           <button
@@ -342,16 +326,6 @@ export function ProfilePhotoCropper({
           >
             Cancel
           </button>
-          {onSkip ? (
-            <button
-              type="button"
-              className="profile-photo-cropper__btn profile-photo-cropper__btn--skip"
-              disabled={saving}
-              onClick={() => void handleSkip()}
-            >
-              {skipLabel}
-            </button>
-          ) : null}
           <button
             type="button"
             className="profile-photo-cropper__btn profile-photo-cropper__btn--confirm"
@@ -365,7 +339,10 @@ export function ProfilePhotoCropper({
 
       {saving ? (
         <div className="profile-photo-cropper__saving">
-          <SmoacSavingMark label={confirmingLabel.replace("…", "")} />
+          <SmoacSavingMark
+            label={confirmingLabel.replace("…", "")}
+            progress={uploadProgress}
+          />
         </div>
       ) : null}
     </div>

@@ -1,17 +1,50 @@
+import {
+  emailInlineAttachmentsForHtml,
+  rewriteEmailBrandImagesToCid,
+} from "@/lib/email/email-inline-images";
+import { privateInquiryEmail } from "@/lib/inquiry/inquiry-destination";
+import { SUPPORT_EMAIL } from "@/lib/site-contact";
+
+/** Inquiry notices stay in-app — do not route Hit Reply to support. */
+const NO_DEFAULT_REPLY_TO_KINDS = new Set([
+  "inquiry_client",
+  "inquiry_specialist",
+  /* Recipient is already support — reply goes to the person who signed up or paid. */
+  "ops_alert",
+]);
+
 export interface OutboundEmail {
   to: string;
   subject: string;
   text: string;
   /** Branded HTML multipart body — always prefer sending with text fallback */
   html?: string;
-  /** Sets Resend reply_to so specialists can hit Reply in their inbox */
+  /**
+   * Resend reply_to. Informational mail defaults to `support@smoac.com`.
+   * Inquiry notifications omit it so people reply in SMOAC, not email.
+   */
   replyTo?: string;
+  /** Overrides EMAIL_FROM for this send only. */
+  from?: string;
   kind: string;
+  tags?: Array<{ name: string; value: string }>;
+}
+
+/** Reply-To for transactional mail. From-address stays EMAIL_FROM (noreply). */
+export function resolveTransactionalReplyTo(
+  kind: string,
+  explicit?: string
+): string | undefined {
+  const override = explicit?.trim().toLowerCase();
+  if (override) return override;
+  if (NO_DEFAULT_REPLY_TO_KINDS.has(kind)) return undefined;
+  return process.env.EMAIL_REPLY_TO?.trim().toLowerCase() || SUPPORT_EMAIL;
 }
 
 export interface EmailSendResult {
   success: boolean;
   mode: EmailTransportMode;
+  providerId?: string;
 }
 
 export type EmailTransportMode = "resend" | "console";
@@ -37,11 +70,25 @@ export async function sendOutboundEmail(
     return { success: false, mode };
   }
 
+  if (
+    payload.kind === "inquiry_specialist" &&
+    !privateInquiryEmail(to)
+  ) {
+    console.warn("[SMOAC EMAIL] Trainer inquiry was not sent", {
+      kind: payload.kind,
+    });
+    return { success: false, mode };
+  }
+
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from =
-    process.env.EMAIL_FROM?.trim() || "SMOAC <onboarding@resend.dev>";
-  const html = payload.html?.trim() || undefined;
-  const replyTo = payload.replyTo?.trim().toLowerCase() || undefined;
+    payload.from?.trim() ||
+    process.env.EMAIL_FROM?.trim() ||
+    "SMOAC <onboarding@resend.dev>";
+  const rawHtml = payload.html?.trim() || undefined;
+  const html = rawHtml ? rewriteEmailBrandImagesToCid(rawHtml) : undefined;
+  const brandAttachments = html ? emailInlineAttachmentsForHtml(html) : [];
+  const replyTo = resolveTransactionalReplyTo(payload.kind, payload.replyTo);
 
   if (apiKey) {
     try {
@@ -57,7 +104,13 @@ export async function sendOutboundEmail(
           subject: payload.subject,
           text: payload.text,
           ...(html ? { html } : {}),
+          ...(brandAttachments.length > 0
+            ? { attachments: brandAttachments }
+            : {}),
           ...(replyTo ? { reply_to: replyTo } : {}),
+          ...(payload.tags && payload.tags.length > 0
+            ? { tags: payload.tags }
+            : {}),
         }),
       });
 
@@ -71,13 +124,21 @@ export async function sendOutboundEmail(
         return { success: false, mode };
       }
 
+      const sentBody = (await response.json().catch(() => null)) as {
+        id?: string;
+      } | null;
+      const providerId =
+        typeof sentBody?.id === "string" ? sentBody.id : undefined;
+
       console.info("[SMOAC EMAIL] Sent via Resend", {
         kind: payload.kind,
         to,
         subject: payload.subject,
         html: Boolean(html),
+        replyTo: replyTo ?? null,
+        providerId,
       });
-      return { success: true, mode };
+      return { success: true, mode, providerId };
     } catch (error) {
       console.warn("[SMOAC EMAIL] Resend request error", error);
       return { success: false, mode };
@@ -93,6 +154,7 @@ export async function sendOutboundEmail(
     to,
     subject: payload.subject,
     html: Boolean(html),
+    replyTo: replyTo ?? null,
     bodyPreview: payload.text.split("\n").slice(0, 6).join(" "),
     fullText: payload.text,
   });
@@ -122,6 +184,11 @@ export async function dispatchTransactionalEmail(
       return {
         success: Boolean(response.ok && data?.success),
         mode: data?.mode === "resend" ? "resend" : "console",
+        providerId:
+          typeof (data as { providerId?: string } | null)?.providerId ===
+          "string"
+            ? (data as { providerId?: string }).providerId
+            : undefined,
       };
     }
 

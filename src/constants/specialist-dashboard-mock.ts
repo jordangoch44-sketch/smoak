@@ -26,7 +26,10 @@ export const DEMO_SPECIALIST_LEADS: SpecialistLead[] = [
     clientEmail: "jordan.m@example.com",
     actionLabel: "Ask a question",
     topicLabels: ["Sports performance"],
+    replyTurn: "yours",
     messagePreview: "Looking for North Park sessions twice a week.",
+    avatarUrl: "",
+    clientUserId: "",
     messageBody:
       "New inquiry from Jordan M.\n\nInterested in: Ask a question\n\nTopics:\n- Sports performance\n\nMessage:\nLooking for North Park sessions twice a week.",
   },
@@ -39,7 +42,10 @@ export const DEMO_SPECIALIST_LEADS: SpecialistLead[] = [
     clientEmail: "priya.s@example.com",
     actionLabel: "Book a consult",
     topicLabels: ["Strength coaching"],
+    replyTurn: "yours",
     messagePreview: "Interested in Mission Valley availability.",
+    avatarUrl: "",
+    clientUserId: "",
     messageBody:
       "New inquiry from Priya S.\n\nInterested in: Book a consult\n\nTopics:\n- Strength coaching\n\nMessage:\nInterested in Mission Valley availability.",
   },
@@ -52,7 +58,10 @@ export const DEMO_SPECIALIST_LEADS: SpecialistLead[] = [
     clientEmail: "chris.l@example.com",
     actionLabel: "Ask a question",
     topicLabels: ["HYROX prep"],
+    replyTurn: "yours",
     messagePreview: "Hillcrest — race prep over 8 weeks.",
+    avatarUrl: "",
+    clientUserId: "",
     messageBody:
       "New inquiry from Chris L.\n\nInterested in: Ask a question\n\nTopics:\n- HYROX prep\n\nMessage:\nHillcrest — race prep over 8 weeks.",
   },

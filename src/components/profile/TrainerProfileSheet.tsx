@@ -9,89 +9,94 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
-import {
-  animate,
-  motion,
-  useMotionValue,
-  useReducedMotion,
-} from "framer-motion";
+import { usePathname, useRouter } from "next/navigation";
+import { useReducedMotion } from "framer-motion";
 import { useHydrated } from "@/hooks/useHydrated";
+import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { useTabletViewport } from "@/hooks/useTabletViewport";
-import { shouldSkipProfileSheetPopstate } from "@/lib/nested-sheet-history";
-import { SITE_ROUTES } from "@/lib/navigation";
+import { restoreListingPointerAccess } from "@/lib/chrome-body-classes";
+import { clearDesktopProfilePopup } from "@/lib/desktop-profile-popup";
+import { isTrainerProfilePath } from "@/lib/motion";
+import {
+  navigateToProfileSheetReturn,
+  noteProfileSheetHistoryPop,
+  reapplyProfileSheetListingScroll,
+} from "@/lib/profile-sheet-return";
 import { ProfileSheetDismissProvider } from "./ProfileSheetDismissContext";
 import {
   ProfileSheetToolbarHostProvider,
   useProfileSheetToolbarHost,
 } from "./ProfileSheetToolbarHostContext";
-import type { MotionValue } from "framer-motion";
 
-/** GPU tween — smooth slide-up; no spring overshoot. */
-const OPEN_TRANSITION = {
-  type: "tween" as const,
-  duration: 0.34,
-  ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
-};
-const DISMISS_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
-/** Unified exit — entire sheet + floating chrome slide down together. */
-const DISMISS_DURATION = 0.26;
-/** Extra travel so iOS visualViewport < 100dvh never leaves a stuck strip. */
-const DISMISS_OVERFLOW_PX = 96;
+/**
+ * Compositor slide. JS tweens dropped frames while the profile painted.
+ * Durations match `.profile-sheet--to` / `.profile-sheet--dismiss`.
+ * Open is a long rise so the sheet is visibly traveling, not popping.
+ */
+const OPEN_MS = 850;
+const DISMISS_MS = 360;
+type SheetMotion = "from" | "to" | "dismiss" | "rest";
 
 interface TrainerProfileSheetProps {
   children: ReactNode;
   label?: string;
-  /** Specialist id — reserved for callers; sheet open is route-driven. */
+  /** Specialist id — used to reset sheet scroll when Picks swap in-place. */
   trainerId?: string;
+  /** Soft-nav from a listing — cover the still-mounted previous page on desktop. */
+  intercept?: boolean;
 }
 
-function viewportHeight(): number {
-  if (typeof window === "undefined") return 800;
-  return Math.max(
-    window.visualViewport?.height ?? 0,
-    window.innerHeight ?? 0,
-    document.documentElement?.clientHeight ?? 0,
-    800
-  );
-}
+/**
+ * Which sheet instance currently owns listing chrome (`inert` / body class).
+ * An older unmount must not unlock a newer open — that left Marketplace
+ * cards with a stuck `inert` app-main after a few open/close cycles.
+ */
+let sheetChromeLockOwner = 0;
 
-/** How far to slide so the sheet fully clears the screen (Safari chrome safe). */
-function dismissTravelPx(root: HTMLElement | null, yNow: number): number {
-  const sheet = root?.querySelector(".profile-sheet");
-  const sheetH =
-    sheet instanceof HTMLElement
-      ? Math.max(sheet.offsetHeight, sheet.getBoundingClientRect().height)
-      : 0;
-  const vh = viewportHeight();
-  return Math.max(sheetH, vh, yNow + 48) + DISMISS_OVERFLOW_PX;
-}
-
-/** Blocks remount re-lock while soft-nav still holds the sheet tree. */
-let chromeUnlockGuardUntil = 0;
-/** True while a dismiss animation owns chrome — remounts must not re-lock. */
-let sheetChromeDismissing = false;
-
-function lockSheetChrome() {
-  if (sheetChromeDismissing || Date.now() < chromeUnlockGuardUntil) return;
+function lockSheetChrome(): number {
   document.body.classList.add("profile-sheet-open");
   document.documentElement.classList.add("profile-sheet-open");
-  document.body.classList.remove("profile-sheet-dismissing");
+  document.body.classList.remove("profile-sheet-dismissing", "profile-sheet-covered");
+  document.querySelector(".app-main")?.setAttribute("inert", "");
+  sheetChromeLockOwner += 1;
+  return sheetChromeLockOwner;
 }
 
-function unlockSheetChrome() {
-  document.body.classList.remove("profile-sheet-open");
+/** Sheet fully covers the page — safe to hide Search / map / header paint. */
+function markSheetCovered(owner: number) {
+  if (owner !== sheetChromeLockOwner) return;
+  document.body.classList.add("profile-sheet-covered");
+}
+
+/**
+ * Start a tween only after the restyle from lock/unlock has painted, so the
+ * first animation frames are not dropped (reads as a jump on iOS).
+ */
+function afterNextPaint(callback: () => void): () => void {
+  let second = 0;
+  const first = requestAnimationFrame(() => {
+    second = requestAnimationFrame(callback);
+  });
+  return () => {
+    cancelAnimationFrame(first);
+    cancelAnimationFrame(second);
+  };
+}
+
+function unlockSheetChrome(owner?: number) {
+  if (owner != null && owner !== sheetChromeLockOwner) return;
+  document.body.classList.remove("profile-sheet-open", "profile-sheet-covered");
   document.documentElement.classList.remove("profile-sheet-open");
-  chromeUnlockGuardUntil = Date.now() + 400;
+  document.querySelector(".app-main")?.removeAttribute("inert");
+  restoreListingPointerAccess({ forceNudge: true });
 }
 
 function markSheetDismissing() {
-  sheetChromeDismissing = true;
   document.body.classList.add("profile-sheet-dismissing");
 }
 
-function clearSheetDismissing() {
-  sheetChromeDismissing = false;
+function clearSheetDismissing(owner?: number) {
+  if (owner != null && owner !== sheetChromeLockOwner) return;
   document.body.classList.remove("profile-sheet-dismissing");
 }
 
@@ -99,61 +104,72 @@ function clearSheetDismissing() {
  * Mobile/tablet: bottom sheet over the still-mounted previous page
  * (`@modal` intercept). Close via X / backdrop / Escape / browser back.
  * No swipe-drag dismissal — one unified slide-down exit.
- * Desktop: pass-through.
+ * Desktop intercept: thinner centered popup over Search.
  */
 export function TrainerProfileSheet({
   children,
   label = "Specialist profile",
+  trainerId,
+  intercept = false,
 }: TrainerProfileSheetProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const hydrated = useHydrated();
   const isSheetViewport = useTabletViewport(true);
   const reduceMotion = useReducedMotion();
-  const [entering, setEntering] = useState(true);
-  /* Start off-screen so the first paint never flashes the open sheet. */
-  const y = useMotionValue(
-    typeof window !== "undefined" ? viewportHeight() : 800
-  );
-  const vhRef = useRef(viewportHeight());
+  const onProfilePath = isTrainerProfilePath(pathname);
+  const overlayActive = !intercept || onProfilePath;
+  const lockOwnerRef = useRef(0);
+  const wasOnProfilePathRef = useRef(onProfilePath);
+  /* True while the sheet is translating. At rest we drop the transform so
+   * iOS hit-tests the X / heart / tabs / photos (transformed overlays swallow taps). */
+  const [sheetMoving, setSheetMoving] = useState(true);
+  /* Off-screen until the first paint, then a CSS transform transition. */
+  const [motionPhase, setMotionPhase] = useState<SheetMotion>("from");
   const rootRef = useRef<HTMLDivElement>(null);
   const dismissingRef = useRef(false);
   const finishOnceRef = useRef(false);
   const openAnimRef = useRef<{ stop: () => void } | null>(null);
   const programmaticNavRef = useRef(false);
+  const dismissFinishRef = useRef<(() => void) | null>(null);
+  const motionPhaseRef = useRef<SheetMotion>("from");
+  motionPhaseRef.current = motionPhase;
   /** Drop portal DOM after slide so soft-nav cannot leave a stuck strip. */
   const [exited, setExited] = useState(false);
 
   const navigateAway = useCallback(() => {
     programmaticNavRef.current = true;
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-      return;
-    }
-    router.push(SITE_ROUTES.explore);
+    navigateToProfileSheetReturn(router);
   }, [router]);
 
   const runDismissAnimation = useCallback(
     (options: { navigate: boolean }) => {
       openAnimRef.current?.stop();
       openAnimRef.current = null;
-      setEntering(false);
+      setSheetMoving(true);
 
       /*
        * Restore site chrome immediately. Soft-nav can keep this tree mounted
        * for seconds after the slide; waiting for animation/unmount left the
        * bottom nav and header missing for 10s+.
        */
-      unlockSheetChrome();
+      unlockSheetChrome(lockOwnerRef.current);
+      reapplyProfileSheetListingScroll();
       markSheetDismissing();
       const root = rootRef.current;
-      root?.classList.add("profile-sheet-root--pass-through");
+      root?.classList.add(
+        "profile-sheet-root--pass-through",
+        "profile-sheet-root--dismissing"
+      );
       root?.setAttribute("inert", "");
 
       finishOnceRef.current = false;
       const finish = () => {
         if (finishOnceRef.current) return;
         finishOnceRef.current = true;
-        clearSheetDismissing();
+        dismissFinishRef.current = null;
+        clearSheetDismissing(lockOwnerRef.current);
+        reapplyProfileSheetListingScroll();
         root?.classList.add("profile-sheet-root--exited");
         /* Unmount portal before/while soft-nav clears @modal — prevents
          * a 1‑frame remnant strip under the bottom nav on iOS. */
@@ -161,25 +177,23 @@ export function TrainerProfileSheet({
         if (options.navigate) navigateAway();
       };
 
-      const target = dismissTravelPx(root, y.get());
-
-      if (reduceMotion) {
-        y.set(target);
+      /* Still off-screen — nothing to slide down. */
+      if (reduceMotion || motionPhaseRef.current === "from") {
         finish();
         return;
       }
 
-      const safety = window.setTimeout(finish, DISMISS_DURATION * 1000 + 160);
-      void animate(y, target, {
-        type: "tween",
-        duration: DISMISS_DURATION,
-        ease: DISMISS_EASE,
-      }).then(() => {
-        window.clearTimeout(safety);
-        finish();
+      dismissFinishRef.current = finish;
+      /* Hold at the open position for one paint, then transition down.
+       * Changing transform in the same frame the transition is added skips it. */
+      setMotionPhase("to");
+      const cancelStart = afterNextPaint(() => {
+        if (!dismissingRef.current) return;
+        setMotionPhase("dismiss");
       });
+      openAnimRef.current = { stop: cancelStart };
     },
-    [navigateAway, reduceMotion, y]
+    [navigateAway, reduceMotion]
   );
 
   const dismiss = useCallback(() => {
@@ -187,67 +201,155 @@ export function TrainerProfileSheet({
     dismissingRef.current = true;
     runDismissAnimation({ navigate: true });
   }, [exited, runDismissAnimation]);
+  const backdropDismiss = useOwnPointerDismiss(dismiss);
 
   useLayoutEffect(() => {
-    if (!isSheetViewport) return;
-
-    const syncVh = () => {
-      vhRef.current = viewportHeight();
+    if (isSheetViewport || !intercept || !overlayActive) return;
+    clearDesktopProfilePopup();
+    document.body.classList.add("profile-desktop-popup-open");
+    document.documentElement.classList.add("profile-desktop-popup-open");
+    return () => {
+      document.body.classList.remove("profile-desktop-popup-open");
+      document.documentElement.classList.remove("profile-desktop-popup-open");
+      reapplyProfileSheetListingScroll();
     };
-    syncVh();
-    window.addEventListener("resize", syncVh);
-    window.visualViewport?.addEventListener("resize", syncVh);
+  }, [intercept, isSheetViewport, overlayActive]);
+
+  /*
+   * Next.js can keep `@modal` mounted after replace() back to Marketplace /
+   * Search. If the URL is no longer a profile, drop the overlay and reset so
+   * the next card tap can open again instead of looking like a dead tap.
+   */
+  useLayoutEffect(() => {
+    const wasOnProfile = wasOnProfilePathRef.current;
+    wasOnProfilePathRef.current = onProfilePath;
+
+    if (!intercept) return;
+
+    if (!onProfilePath) {
+      dismissingRef.current = false;
+      programmaticNavRef.current = false;
+      if (!exited) setExited(true);
+      unlockSheetChrome(lockOwnerRef.current);
+      clearSheetDismissing(lockOwnerRef.current);
+      restoreListingPointerAccess();
+      return;
+    }
+
+    if (!wasOnProfile && (exited || dismissingRef.current)) {
+      dismissingRef.current = false;
+      finishOnceRef.current = false;
+      programmaticNavRef.current = false;
+      setMotionPhase("from");
+      setSheetMoving(true);
+      setExited(false);
+    }
+  }, [exited, intercept, onProfilePath, trainerId]);
+
+  useLayoutEffect(() => {
+    /* Direct /trainers/[slug] is a real page. The off-screen sheet is only
+     * the soft-nav intercept, so crawlers are not left on a hidden shell. */
+    if (!intercept || !isSheetViewport || !overlayActive) return;
 
     if (dismissingRef.current || exited) {
+      const owner = lockOwnerRef.current;
       return () => {
-        window.removeEventListener("resize", syncVh);
-        window.visualViewport?.removeEventListener("resize", syncVh);
-        unlockSheetChrome();
-        clearSheetDismissing();
+        unlockSheetChrome(owner);
+        clearSheetDismissing(owner);
       };
     }
 
     dismissingRef.current = false;
     finishOnceRef.current = false;
-    sheetChromeDismissing = false;
-    chromeUnlockGuardUntil = 0;
     programmaticNavRef.current = false;
     /* Fresh open — never keep a prior exit's pass-through / inert. */
     const root = rootRef.current;
-    root?.classList.remove("profile-sheet-root--pass-through");
+    root?.classList.remove(
+      "profile-sheet-root--pass-through",
+      "profile-sheet-root--dismissing"
+    );
     root?.removeAttribute("inert");
-    lockSheetChrome();
+    lockOwnerRef.current = lockSheetChrome();
+    const owner = lockOwnerRef.current;
 
     if (reduceMotion) {
-      y.set(0);
-      setEntering(false);
+      setMotionPhase("rest");
+      setSheetMoving(false);
+      markSheetCovered(owner);
     } else {
-      y.set(vhRef.current);
-      setEntering(true);
-      const controls = animate(y, 0, OPEN_TRANSITION);
-      openAnimRef.current = controls;
-      void controls.then(() => {
-        openAnimRef.current = null;
-        setEntering(false);
+      setMotionPhase("from");
+      setSheetMoving(true);
+      /* Paint the off-screen sheet first so iOS does not drop the opening frames. */
+      const cancelStart = afterNextPaint(() => {
+        if (dismissingRef.current) return;
+        setMotionPhase("to");
       });
+      openAnimRef.current = { stop: cancelStart };
     }
 
     return () => {
       openAnimRef.current?.stop();
       openAnimRef.current = null;
-      window.removeEventListener("resize", syncVh);
-      window.visualViewport?.removeEventListener("resize", syncVh);
-      unlockSheetChrome();
-      clearSheetDismissing();
+      unlockSheetChrome(owner);
+      clearSheetDismissing(owner);
+      reapplyProfileSheetListingScroll();
     };
-  }, [exited, isSheetViewport, reduceMotion, y]);
+  }, [exited, intercept, isSheetViewport, overlayActive, reduceMotion]);
+
+  /* CSS transition completion — compositor slide, so this only books the end. */
+  useEffect(() => {
+    if (!intercept || !isSheetViewport || reduceMotion) return;
+    if (motionPhase !== "to" && motionPhase !== "dismiss") return;
+    /* Dismiss parks on "to" for one frame. Don't treat that as the open landing. */
+    if (motionPhase === "to" && dismissingRef.current) return;
+    const sheet = rootRef.current?.querySelector(".profile-sheet");
+    if (!(sheet instanceof HTMLElement)) return;
+
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (motionPhase === "dismiss") {
+        dismissFinishRef.current?.();
+        dismissFinishRef.current = null;
+        return;
+      }
+      if (dismissingRef.current) return;
+      setSheetMoving(false);
+      setMotionPhase("rest");
+      markSheetCovered(lockOwnerRef.current);
+    };
+
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target !== sheet || event.propertyName !== "transform") return;
+      settle();
+    };
+    sheet.addEventListener("transitionend", onEnd);
+    const ms = motionPhase === "dismiss" ? DISMISS_MS : OPEN_MS;
+    const safety = window.setTimeout(settle, ms + 90);
+    return () => {
+      settled = true;
+      sheet.removeEventListener("transitionend", onEnd);
+      window.clearTimeout(safety);
+    };
+  }, [intercept, isSheetViewport, motionPhase, reduceMotion]);
+
+  useLayoutEffect(() => {
+    if (!intercept || !isSheetViewport || !trainerId || exited || dismissingRef.current) {
+      return;
+    }
+    const body = rootRef.current?.querySelector(".profile-sheet__body");
+    if (body instanceof HTMLElement) {
+      body.scrollTop = 0;
+    }
+  }, [exited, hydrated, intercept, isSheetViewport, trainerId]);
 
   useEffect(() => {
-    if (!isSheetViewport) return;
+    if (!intercept || !isSheetViewport) return;
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      /* Nested overlays own Escape while open */
+      /* Nested lightboxes own Escape while open */
       if (
         document.body.classList.contains("gallery-modal-open") ||
         document.body.classList.contains("profile-image-preview-open") ||
@@ -261,33 +363,49 @@ export function TrainerProfileSheet({
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [dismiss, isSheetViewport]);
+  }, [dismiss, intercept, isSheetViewport]);
 
   /*
    * Browser back: soft-nav keeps this tree mounted briefly. Run the same
    * slide-down; skip a second router.back() (history already moved).
    */
   useEffect(() => {
-    if (!isSheetViewport) return;
+    if (!intercept || !isSheetViewport) return;
 
     function onPopState() {
       if (programmaticNavRef.current) return;
       if (dismissingRef.current || exited) return;
-      /* Inquiry (and similar overlays) push/pop history; those pops are not profile Back. */
-      if (shouldSkipProfileSheetPopstate()) return;
+      noteProfileSheetHistoryPop();
       dismissingRef.current = true;
       runDismissAnimation({ navigate: false });
     }
 
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [exited, isSheetViewport, runDismissAnimation]);
+  }, [exited, intercept, isSheetViewport, runDismissAnimation]);
 
-  if (!isSheetViewport) {
+  /* Canonical profile URL — visible document, no sign-in and no map tap. */
+  if (!intercept) {
     return <>{children}</>;
   }
 
-  if (exited) {
+  if (!isSheetViewport) {
+    if (!overlayActive) {
+      return null;
+    }
+
+    return (
+      <ProfileSheetDismissProvider dismiss={navigateAway}>
+        <ProfileSheetToolbarHostProvider>
+          <DesktopProfileIntercept label={label} onDismiss={navigateAway}>
+            {children}
+          </DesktopProfileIntercept>
+        </ProfileSheetToolbarHostProvider>
+      </ProfileSheetDismissProvider>
+    );
+  }
+
+  if (exited || !overlayActive) {
     return null;
   }
 
@@ -307,10 +425,16 @@ export function TrainerProfileSheet({
             type="button"
             className="smoac-control profile-sheet__backdrop profile-sheet__backdrop--fade-in"
             aria-label="Close profile"
-            onClick={dismiss}
+            onPointerDown={backdropDismiss.onPointerDown}
+            onPointerUp={backdropDismiss.onPointerUp}
+            onClick={backdropDismiss.onClick}
           />
 
-          <ProfileSheetChrome label={label} y={y} entering={entering}>
+          <ProfileSheetChrome
+            label={label}
+            motionPhase={motionPhase}
+            sheetMoving={sheetMoving}
+          >
             {children}
           </ProfileSheetChrome>
         </div>
@@ -320,29 +444,93 @@ export function TrainerProfileSheet({
   );
 }
 
-/** Inner chrome so toolbar host callback ref can read context. */
-function ProfileSheetChrome({
+function DesktopProfileIntercept({
   label,
-  y,
-  entering,
+  onDismiss,
   children,
 }: {
   label: string;
-  y: MotionValue<number>;
-  entering: boolean;
+  onDismiss: () => void;
+  children: ReactNode;
+}) {
+  const toolbarHost = useProfileSheetToolbarHost();
+  const backdropDismiss = useOwnPointerDismiss(onDismiss);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (
+        document.body.classList.contains("gallery-modal-open") ||
+        document.body.classList.contains("profile-image-preview-open") ||
+        document.body.classList.contains("inquiry-sheet-open")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onDismiss();
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onDismiss]);
+
+  return (
+    <div className="profile-intercept-page" role="presentation">
+      <button
+        type="button"
+        className="smoac-control profile-intercept-page__backdrop"
+        aria-label="Close profile"
+        onPointerDown={backdropDismiss.onPointerDown}
+        onPointerUp={backdropDismiss.onPointerUp}
+        onClick={backdropDismiss.onClick}
+      />
+      <div
+        className="profile-intercept-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+      >
+        <div
+          ref={toolbarHost?.hostRef}
+          className="profile-sheet__toolbar-host"
+        />
+        <div className="profile-intercept-dialog__body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Inner chrome so toolbar host callback ref can read context. */
+function sheetClassName(phase: SheetMotion, moving: boolean): string {
+  if (!moving || phase === "rest") return "profile-sheet profile-sheet--settled";
+  if (phase === "dismiss") {
+    return "profile-sheet profile-sheet--animating profile-sheet--dismiss";
+  }
+  if (phase === "to") {
+    return "profile-sheet profile-sheet--animating profile-sheet--to";
+  }
+  return "profile-sheet profile-sheet--animating profile-sheet--from";
+}
+
+function ProfileSheetChrome({
+  label,
+  motionPhase,
+  sheetMoving,
+  children,
+}: {
+  label: string;
+  motionPhase: SheetMotion;
+  sheetMoving: boolean;
   children: ReactNode;
 }) {
   const toolbarHost = useProfileSheetToolbarHost();
 
   return (
-    <motion.div
-      className={
-        entering ? "profile-sheet profile-sheet--animating" : "profile-sheet"
-      }
+    <div
+      className={sheetClassName(motionPhase, sheetMoving)}
       role="dialog"
       aria-modal="true"
       aria-label={label}
-      style={{ y }}
     >
       <div className="profile-sheet__chrome" aria-hidden>
         <div className="profile-sheet__handle-hit profile-sheet__handle-hit--static">
@@ -356,6 +544,6 @@ function ProfileSheetChrome({
       />
 
       <div className="profile-sheet__body">{children}</div>
-    </motion.div>
+    </div>
   );
 }

@@ -1,7 +1,11 @@
+"use client";
+
+import { useState } from "react";
 import type { Trainer } from "@/types";
+import { trainingOptionCardsFromTrainer } from "@/lib/profile-details-visual";
 import { ProfileSection } from "./ProfileSection";
 import { ProfileSectionHeader } from "./ProfileSectionHeader";
-import { ProfileSessionIcon } from "./ProfileSessionIcons";
+import { ProfileTrainingOptionRow } from "./ProfileTrainingOptionRow";
 
 interface ProfileSessionExperienceProps {
   trainer: Trainer;
@@ -10,23 +14,24 @@ interface ProfileSessionExperienceProps {
 export function ProfileSessionExperience({
   trainer,
 }: ProfileSessionExperienceProps) {
-  const items = Array.isArray(trainer.sessionExperience)
-    ? trainer.sessionExperience.filter(
-        (item) => typeof item === "string" && item.trim().length > 0
-      )
-    : [];
-
-  if (items.length === 0) return null;
+  const cards = trainingOptionCardsFromTrainer(trainer);
+  const [openId, setOpenId] = useState<string | null>(null);
+  if (cards.length === 0) return null;
 
   return (
-    <ProfileSection variant="panel" aria-label="Session experience">
-      <ProfileSectionHeader title="Session experience" />
-      <ul className="profile-section-body profile-experience-grid">
-        {items.map((item) => (
-          <li key={item} className="profile-experience-card">
-            <ProfileSessionIcon label={item} />
-            <span className="profile-experience-card__label">{item}</span>
-          </li>
+    <ProfileSection variant="panel" aria-label="Training options">
+      <ProfileSectionHeader title="Training options" />
+      <p className="profile-train-lead">Choose your style of training:</p>
+      <ul className="profile-section-body profile-train-tiles">
+        {cards.map((card) => (
+          <ProfileTrainingOptionRow
+            key={card.id}
+            card={card}
+            open={openId === card.id}
+            onToggle={() =>
+              setOpenId((current) => (current === card.id ? null : card.id))
+            }
+          />
         ))}
       </ul>
     </ProfileSection>

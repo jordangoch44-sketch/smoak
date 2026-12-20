@@ -146,7 +146,7 @@ export function CalorieCalculatorPageClient({
   }
 
   function handleContinueToExplore(event: MouseEvent<HTMLAnchorElement>) {
-    /* Avoid Search location gate from this acquisition funnel — map still works via IP. */
+    /* Avoid Search location gate from this acquisition funnel — map still defaults to San Diego. */
     event.preventDefault();
     skipLocationPrompt();
     window.location.assign(SITE_ROUTES.explore);
@@ -157,6 +157,9 @@ export function CalorieCalculatorPageClient({
       <div className="calorie-tool__sky" aria-hidden />
       <div className="calorie-tool__inner">
         <header className="calorie-tool__header">
+          <Link href={SITE_ROUTES.home} className="calorie-tool__back">
+            ← Back to Marketplace
+          </Link>
           <p className="calorie-tool__eyebrow">smoac.com</p>
           <h1 className="calorie-tool__title">
             {result ? "Your calorie plan" : "Calorie calculator"}

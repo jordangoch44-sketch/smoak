@@ -17,6 +17,7 @@ export interface ProfileEditSectionProps {
   saving?: boolean;
   incomplete?: boolean;
   highlighted?: boolean;
+  saveAttention?: boolean;
 }
 
 export function ProfileEditSection({
@@ -32,6 +33,7 @@ export function ProfileEditSection({
   saving = false,
   incomplete,
   highlighted = false,
+  saveAttention = false,
 }: ProfileEditSectionProps) {
   return (
     <section
@@ -98,14 +100,24 @@ export function ProfileEditSection({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            className="dashboard-primary-btn profile-edit-section__save-btn"
-            disabled={saving}
-            onClick={onSave}
+          <div
+            className={cn(
+              "profile-edit-section__save-wrap",
+              saveAttention &&
+                !saving &&
+                "profile-edit-section__save-wrap--attention"
+            )}
           >
-            {saving ? "Saving…" : "Save"}
-          </button>
+            <span className="profile-edit-section__save-glow" aria-hidden />
+            <button
+              type="button"
+              className="dashboard-primary-btn profile-edit-section__save-btn"
+              disabled={saving}
+              onClick={onSave}
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
         </footer>
       ) : null}
     </section>
@@ -171,5 +183,77 @@ export function ProfileEditInputField({
       {children}
       {hint ? <span className="dashboard-edit-hint">{hint}</span> : null}
     </label>
+  );
+}
+
+type ProfileEditChipOption = string | { value: string; label: string };
+
+interface ProfileEditChipGroupProps {
+  label: string;
+  options: readonly ProfileEditChipOption[];
+  selected: readonly string[];
+  onChange: (next: string[]) => void;
+  multiple?: boolean;
+  hint?: string;
+}
+
+function chipOption(option: ProfileEditChipOption): {
+  value: string;
+  label: string;
+} {
+  return typeof option === "string" ? { value: option, label: option } : option;
+}
+
+/** Single- or multi-select chips — used instead of free-text for closed lists. */
+export function ProfileEditChipGroup({
+  label,
+  options,
+  selected,
+  onChange,
+  multiple = false,
+  hint,
+}: ProfileEditChipGroupProps) {
+  return (
+    <div className="login-field">
+      <p className="login-field__label">{label}</p>
+      <div
+        className="dashboard-edit-chip-grid"
+        role={multiple ? "group" : "radiogroup"}
+        aria-label={label}
+      >
+        {options.map((raw) => {
+          const option = chipOption(raw);
+          const active = selected.includes(option.value);
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role={multiple ? undefined : "radio"}
+              aria-checked={multiple ? undefined : active}
+              aria-pressed={multiple ? active : undefined}
+              className={
+                active
+                  ? "dashboard-edit-chip dashboard-edit-chip--active"
+                  : "dashboard-edit-chip"
+              }
+              onClick={() => {
+                if (multiple) {
+                  onChange(
+                    active
+                      ? selected.filter((item) => item !== option.value)
+                      : [...selected, option.value]
+                  );
+                  return;
+                }
+                if (!active) onChange([option.value]);
+              }}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+      {hint ? <p className="wizard-field-hint">{hint}</p> : null}
+    </div>
   );
 }

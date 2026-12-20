@@ -1,38 +1,56 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { AuroraAtmosphere } from "@/components/ui/AuroraAtmosphere";
-import { ExploreRouteLoading } from "@/components/explore/ExploreRouteLoading";
-import { BoostVisibilityModal } from "@/components/dashboard/shared/BoostVisibilityModal";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { HomeBoostRibbon } from "@/components/home/HomeBoostRibbon";
 import { useExploreTrainers } from "@/hooks/useExploreTrainers";
 import { usePublicCatalog } from "@/hooks/usePublicCatalog";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { useTabletViewport } from "@/hooks/useTabletViewport";
+import {
+  clearDesktopProfilePopup,
+  peekDesktopProfilePopup,
+} from "@/lib/desktop-profile-popup";
+import { noteProfileSheetHistoryPush } from "@/lib/profile-sheet-return";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import type { ExploreSearchArea } from "@/lib/explore-map-area";
 import type { ExploreBrowseCategory } from "@/lib/explore-browse-categories";
+import { useDrivingDistances } from "@/hooks/useDrivingDistances";
 import { usePreciseUserCoordinates } from "@/hooks/usePreciseUserCoordinates";
+import type { PublicCatalogMode } from "@/lib/public-catalog-mode";
 import { cn } from "@/lib/utils";
+import type { Trainer } from "@/types/trainer";
 import { ExplorePageHeader } from "./ExplorePageHeader";
 import { ExploreSearchToolbar } from "./ExploreSearchToolbar";
 import { ExploreFiltersDrawer } from "./ExploreFiltersDrawer";
 import { ExploreMap } from "./ExploreMap";
 import { ExploreResults } from "./ExploreResults";
 import { ExploreResultsSheet } from "./ExploreResultsSheet";
-import { SitePromoSlot } from "@/components/promo/SitePromoSlot";
 
-export function ExplorePageClient() {
+export function ExplorePageClient({
+  initialCatalog,
+  catalogMode: ssrCatalogMode,
+}: {
+  initialCatalog?: Trainer[];
+  catalogMode?: PublicCatalogMode;
+} = {}) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const isMobile = useMobileViewport(true);
-  const isCompactAtmosphere = useTabletViewport(true);
-  const isDesktopSplit = !isMobile && !isCompactAtmosphere;
+  const isCompactLayout = useTabletViewport(true);
+  const isDesktopSplit = !isMobile && !isCompactLayout;
   const preciseUserLocation = usePreciseUserCoordinates();
   const pendingMapAreaRef = useRef<ExploreSearchArea | null>(null);
+  const searchIdleTimerRef = useRef<number | null>(null);
   const { trainers, catalogMode, catalogHydrated } = usePublicCatalog();
-  const [boostOpen, setBoostOpen] = useState(false);
-  const [pendingMapArea, setPendingMapArea] =
-    useState<ExploreSearchArea | null>(null);
+  const resolvedCatalog =
+    catalogHydrated && trainers.length > 0
+      ? trainers
+      : (initialCatalog ?? trainers);
+  const resolvedMode = catalogHydrated
+    ? catalogMode
+    : (ssrCatalogMode ?? catalogMode);
   const [mapSearchLoading, setMapSearchLoading] = useState(false);
 
   const {
@@ -43,6 +61,7 @@ export function ExplorePageClient() {
     mobileFiltersOpen,
     setMobileFiltersOpen,
     filtered,
+    pinFaceSeed,
     nearbyExpanded,
     areaEmpty,
     suggestedTrainers,
@@ -63,33 +82,61 @@ export function ExplorePageClient() {
   } = useExploreTrainers({
     initialSpecialty: searchParams.get("specialty") ?? "",
     initialQuery: searchParams.get("q") ?? "",
-    initialCatalog: trainers,
-    catalogMode,
+    initialCatalog: resolvedCatalog,
+    catalogMode: resolvedMode,
   });
+  useDrivingDistances(areaEmpty ? suggestedTrainers : filtered);
 
-  pendingMapAreaRef.current = pendingMapArea;
+  useLayoutEffect(() => {
+    const href = peekDesktopProfilePopup();
+    if (!href) return;
+    clearDesktopProfilePopup();
+    noteProfileSheetHistoryPush();
+    router.push(href, { scroll: false });
+  }, [router]);
+
+  const clearSearchIdleTimer = useCallback(() => {
+    if (searchIdleTimerRef.current == null) return;
+    window.clearTimeout(searchIdleTimerRef.current);
+    searchIdleTimerRef.current = null;
+  }, []);
+
+  useEffect(() => () => clearSearchIdleTimer(), [clearSearchIdleTimer]);
+
+  const handleMapSearchStart = useCallback(() => {
+    setMapSearchLoading(true);
+  }, []);
 
   const handlePendingSearchAreaChange = useCallback(
     (area: ExploreSearchArea | null) => {
-      setPendingMapArea(area);
+      pendingMapAreaRef.current = area;
+      clearSearchIdleTimer();
+      if (!area) {
+        setMapSearchLoading(false);
+        return;
+      }
+      setMapSearchLoading(true);
+      searchIdleTimerRef.current = window.setTimeout(() => {
+        searchIdleTimerRef.current = null;
+        const next = pendingMapAreaRef.current;
+        if (!next) {
+          setMapSearchLoading(false);
+          return;
+        }
+        applyMapSearchArea(next);
+        pendingMapAreaRef.current = null;
+        setMapSearchLoading(false);
+      }, 520);
     },
-    []
+    [applyMapSearchArea, clearSearchIdleTimer]
   );
 
-  const handleSearchHere = useCallback(() => {
-    const area = pendingMapAreaRef.current;
-    if (!area) return;
-    setMapSearchLoading(true);
-    applyMapSearchArea(area);
-    setPendingMapArea(null);
-    window.setTimeout(() => setMapSearchLoading(false), 280);
-  }, [applyMapSearchArea]);
-
   const handleRecenterSearch = useCallback(() => {
-    setPendingMapArea(null);
+    pendingMapAreaRef.current = null;
+    clearSearchIdleTimer();
     setMapSearchLoading(false);
     resetMapSearchArea();
-  }, [resetMapSearchArea]);
+  }, [clearSearchIdleTimer, resetMapSearchArea]);
 
   const handleCategorySelect = useCallback(
     (category: ExploreBrowseCategory) => {
@@ -103,9 +150,15 @@ export function ExplorePageClient() {
     clearFilters();
   }, [clearSearch, clearFilters]);
 
-  if (!catalogHydrated) {
-    return <ExploreRouteLoading mapShell={isMobile} />;
-  }
+  const catalogPending =
+    !catalogHydrated && !(initialCatalog && initialCatalog.length > 0);
+
+  const placeSearch = Boolean(
+    filters.city.trim() || filters.neighborhood.trim()
+  );
+  const resultFrameKey =
+    hasSearch && !placeSearch ? displayQuery.trim() : "";
+  const searchHalf = isMobile && hasSearch;
 
   const searchToolbar = (
     <ExploreSearchToolbar
@@ -122,22 +175,25 @@ export function ExplorePageClient() {
 
   const resultsMain = (
     <main className="explore-page__results" id="explore-results">
-      <SitePromoSlot
-        slotId="explore_results_rail"
-        variant="compact"
-        onOpenBoost={() => setBoostOpen(true)}
-      />
+      <HomeBoostRibbon className="home-boost-card--explore" />
       <div className="explore-results-heading">
-        <h2 className="explore-results-heading__title">Top experts near you</h2>
-        <button
-          type="button"
+        <div className="explore-results-heading__copy">
+          <h2 className="explore-results-heading__title">Top experts near you</h2>
+          {mapSearchLoading && isDesktopSplit ? (
+            <p className="explore-results-heading__searching" aria-live="polite">
+              Searching this area…
+            </p>
+          ) : null}
+        </div>
+        <FastActivateButton
           className="smoac-control explore-results-heading__view-all"
-          onClick={handleViewAll}
+          onActivate={handleViewAll}
         >
           View all
-        </button>
+        </FastActivateButton>
       </div>
       {(filters.profession || filters.specialty) &&
+      !filtered.some((t) => t.sponsored) &&
       filtered.some((t) => t.categorySpotlight) ? (
         <p className="explore-results-heading__note">
           Category spotlight specialists appear first in these results.
@@ -146,6 +202,7 @@ export function ExplorePageClient() {
 
       <ExploreResults
         trainers={filtered}
+        pinFaceSeed={pinFaceSeed}
         suggestedTrainers={suggestedTrainers}
         areaCenter={searchOrigin}
         userLocationDot={preciseUserLocation}
@@ -171,97 +228,81 @@ export function ExplorePageClient() {
     <div
       className={cn(
         "explore-page explore-page--results",
-        isMobile && "explore-page--map-hero explore-page--map-shell"
+        isMobile && "explore-page--map-hero explore-page--map-shell",
+        searchHalf && "explore-page--search-half",
+        isDesktopSplit && "explore-page--desktop-split"
       )}
     >
-      {!isMobile ? (
-        <div className="explore-page__canvas" aria-hidden>
-          {isCompactAtmosphere ? (
-            <>
-              <div className="explore-page__header-glow" />
-              <div className="atmosphere-vignette atmosphere-vignette--soft" />
-            </>
-          ) : (
-            <>
-              <div className="atmosphere-mesh">
-                <div className="atmosphere-blob atmosphere-blob--indigo" />
-                <div className="atmosphere-blob atmosphere-blob--blue" />
-                <div className="atmosphere-blob atmosphere-blob--violet" />
-                <div className="atmosphere-blob atmosphere-blob--magenta" />
-                <div className="atmosphere-blob atmosphere-blob--core" />
-              </div>
-              <AuroraAtmosphere
-                intensity="subtle"
-                starDensity="none"
-                glowPosition="search"
-                glowColor="mixed"
-                enableMotion
-                className="explore-page__cosmic"
-              />
-              <div className="explore-page__header-glow" />
-              <div className="atmosphere-vignette atmosphere-vignette--soft" />
-              <div className="atmosphere-grain" />
-            </>
-          )}
-        </div>
-      ) : null}
-
       <div
         className={cn(
           "explore-page__content",
-          isMobile && "explore-page__content--map-hero"
+          isMobile && "explore-page__content--map-hero",
+          isDesktopSplit && "explore-page__content--desktop-split"
         )}
       >
-        {!isMobile ? <ExplorePageHeader /> : null}
+        {!isMobile && !isDesktopSplit ? <ExplorePageHeader /> : null}
 
         {isMobile ? (
           <section className="explore-map-hero" aria-label="Search map">
             <ExploreMap
               trainers={filtered}
+              pinFaceSeed={pinFaceSeed}
               areaCenter={searchOrigin}
               userLocationDot={preciseUserLocation}
               activeSearchArea={activeSearchArea}
+              onMapSearchStart={handleMapSearchStart}
               onPendingSearchAreaChange={handlePendingSearchAreaChange}
               onRecenterSearch={handleRecenterSearch}
+              searchLoading={mapSearchLoading}
               locked={false}
               variant="hero"
               showNotes={false}
+              resultFrameKey={resultFrameKey}
+              specialistsPending={catalogPending}
             />
             <div className="explore-map-hero__controls">
               {searchToolbar}
             </div>
           </section>
-        ) : (
+        ) : isDesktopSplit ? null : (
           searchToolbar
         )}
 
         {isMobile ? (
-          <ExploreResultsSheet
-            resultCount={filtered.length}
-            showSearchHere={Boolean(pendingMapArea)}
-            searchHereLoading={mapSearchLoading}
-            onSearchHere={handleSearchHere}
-          >
-            {resultsMain}
-          </ExploreResultsSheet>
+          searchHalf ? (
+            <div className="explore-search-half__results">{resultsMain}</div>
+          ) : (
+            <ExploreResultsSheet
+              resultCount={filtered.length}
+              searchLoading={mapSearchLoading}
+              catalogPending={catalogPending}
+            >
+              {resultsMain}
+            </ExploreResultsSheet>
+          )
         ) : isDesktopSplit ? (
           <div className="explore-page__layout explore-page__layout--split">
             <aside className="explore-page__map-rail" aria-label="Search map">
               <div className="explore-page__map-rail-inner">
                 <ExploreMap
                   trainers={filtered}
+                  pinFaceSeed={pinFaceSeed}
                   areaCenter={searchOrigin}
                   userLocationDot={preciseUserLocation}
                   activeSearchArea={activeSearchArea}
+                  onMapSearchStart={handleMapSearchStart}
                   onPendingSearchAreaChange={handlePendingSearchAreaChange}
                   onRecenterSearch={handleRecenterSearch}
-                  showSearchHere={Boolean(pendingMapArea)}
-                  searchHereLoading={mapSearchLoading}
-                  onSearchHere={handleSearchHere}
+                  searchLoading={mapSearchLoading}
                   locked={false}
                   variant="column"
                   showNotes={false}
+                  resultFrameKey={resultFrameKey}
+                  specialistsPending={catalogPending}
                 />
+                <div className="explore-page__map-rail-controls">
+                  {searchToolbar}
+                </div>
               </div>
             </aside>
             <div className="explore-page__results-rail">{resultsMain}</div>
@@ -280,11 +321,6 @@ export function ExplorePageClient() {
         onClearFilters={clearFilters}
         onSelectCategory={handleCategorySelect}
         activeSearchQuery={displayQuery}
-      />
-
-      <BoostVisibilityModal
-        open={boostOpen}
-        onClose={() => setBoostOpen(false)}
       />
     </div>
   );

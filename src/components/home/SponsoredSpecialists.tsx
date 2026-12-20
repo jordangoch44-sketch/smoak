@@ -8,11 +8,16 @@ import {
   useMarketplaceUserCoordinates,
   useMarketplaceUserCoordinatesKey,
 } from "@/hooks/useMarketplaceGeo";
+import {
+  useFrozenTrainerList,
+  useMarketplaceRailEpoch,
+} from "@/hooks/useFrozenTrainerList";
 import { useHydrated } from "@/hooks/useHydrated";
 import { primePublicCatalogFromSSR } from "@/lib/approved-specialist-profiles-store";
 import { listPublicSponsoredTrainers } from "@/lib/marketplace-public-catalog";
 import { selectSponsoredRailTrainers } from "@/lib/sponsored-rail";
 import type { PublicCatalogMode } from "@/lib/public-catalog-mode";
+import { trainerProfilePath } from "@/lib/trainer-profile-path";
 import type { Trainer } from "@/types/trainer";
 import { HomePortraitSpecialistCard } from "./HomePortraitSpecialistCard";
 
@@ -33,6 +38,8 @@ export function SponsoredSpecialists({
     primePublicCatalogFromSSR(initialCatalog, catalogMode);
   }, [initialCatalog, catalogMode]);
 
+  const refreshEpoch = useMarketplaceRailEpoch("home-sponsored");
+
   const sponsoredPool = useMemo(
     () =>
       listPublicSponsoredTrainers({
@@ -48,22 +55,26 @@ export function SponsoredSpecialists({
       selectSponsoredRailTrainers(sponsoredPool, {
         personalizationCity: hydrated ? personalizationCity : null,
         userCoords: hydrated ? userCoords : null,
+        shuffle: hydrated,
       }),
-    [sponsoredPool, hydrated, personalizationCity, coordsKey, userCoords]
+    [sponsoredPool, hydrated, personalizationCity, coordsKey, userCoords, refreshEpoch]
   );
+  const trainers = useFrozenTrainerList(rail.trainers, "home-sponsored", {
+    commit: hydrated,
+  });
 
   useEffect(() => {
-    if (!hydrated || rail.trainers.length === 0) return;
-    for (const trainer of rail.trainers.slice(0, 4)) {
+    if (!hydrated || trainers.length === 0) return;
+    for (const trainer of trainers.slice(0, 4)) {
       try {
-        router.prefetch(`/trainers/${trainer.id}`);
+        router.prefetch(trainerProfilePath(trainer));
       } catch {
         /* prefetch is best-effort */
       }
     }
-  }, [hydrated, rail.trainers, router]);
+  }, [hydrated, trainers, router]);
 
-  if (rail.trainers.length === 0) return null;
+  if (trainers.length === 0) return null;
 
   return (
     <section
@@ -73,26 +84,21 @@ export function SponsoredSpecialists({
       <div className="home-section__inner mx-auto max-w-7xl px-4 sm:px-6">
         <header className="home-section__header">
           <h2 id="home-sponsored-heading" className="home-section__title">
-            {rail.isLocal ? "Sponsored near you" : "Sponsored on SMOAC"}
+            Sponsored Specialists
           </h2>
-          <p className="home-section__subtitle">
-            {rail.isLocal
-              ? "Paid sponsored placements from specialists boosting in your area."
-              : "Paid sponsored profile boosts. Enter your ZIP to see specialists near you."}
-          </p>
         </header>
 
         <HorizontalCarousel
           className="home-sponsored__carousel"
           ariaLabel="Sponsored specialists"
+          desktopArrows
         >
-          {rail.trainers.map((trainer, index) => (
+          {trainers.map((trainer, index) => (
             <HomePortraitSpecialistCard
               key={trainer.id}
               trainer={trainer}
               priority={index < 2}
               impressionSurface="home_sponsored"
-              badgeLabel="Sponsored"
             />
           ))}
         </HorizontalCarousel>

@@ -8,10 +8,62 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  background-color: #080b10;
+}
+
+@media (max-width: 1023px) {
+  .profile-hub {
+    box-sizing: border-box;
+    align-items: stretch;
+    justify-content: flex-start;
+    /* Fill the space between the header and the tab bar. */
+    min-height: calc(
+      100svh - var(--site-header-total-height, 0px) - var(--mobile-bottom-nav-offset, 0px)
+    );
+    padding: 0.85rem 1.35rem 0.15rem;
+  }
+}
+
+html.native-app .profile-hub {
+  min-height: calc(100svh - var(--mobile-bottom-nav-offset, 0px));
+}
+
+.profile-hub__canvas,
+.profile-hub__cosmic,
+.profile-hub__aurora,
+.profile-hub__sheen {
+  display: none;
+}
+
+body:has(.profile-hub) {
+  background-color: #080b10;
+  background-image: none;
+}
+
+body:has(.profile-hub) .site-page-backdrop,
+body:has(.profile-hub) .app-main {
+  background-color: #080b10;
+}
+
+body:has(.profile-hub) .site-page-backdrop__base,
+body:has(.profile-hub) .site-page-backdrop__stars,
+body:has(.profile-hub) .site-page-backdrop__mesh,
+body:has(.profile-hub) .site-page-backdrop__vignette {
+  opacity: 0;
+}
+
+body:has(.profile-hub) .site-footer {
+  background: #080b10;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body:has(.profile-hub) .site-footer__glow {
+  display: none;
 }
 
 .profile-hub--loading {
-  min-height: 40vh;
+  min-height: min(70dvh, 36rem);
 }
 
 .profile-hub__loading-text {
@@ -50,15 +102,16 @@
   padding: 1.75rem 1.35rem 1.5rem;
   text-align: center;
   border-radius: 1.65rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(10, 8, 16, 0.82);
-  backdrop-filter: blur(28px) saturate(1.3);
-  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(180deg, #15151e 0%, #121218 100%)
+    padding-box,
+    var(--smoac-color) border-box;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 0 1px rgba(var(--smoac-color-violet-rgb), 0.16),
-    0 24px 56px rgba(0, 0, 0, 0.5),
-    var(--smoac-color-glow);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
 .profile-hub__aurora {
@@ -106,11 +159,8 @@
   margin: 0 auto 1.15rem;
   border-radius: 9999px;
   color: #fff;
-  background: rgba(18, 12, 28, 0.92);
-  box-shadow:
-    0 0 0 1px rgba(var(--smoac-color-violet-rgb), 0.45),
-    0 0 22px rgba(var(--smoac-color-violet-rgb), 0.45),
-    0 0 42px rgba(var(--smoac-color-rose-rgb), 0.22);
+  background: #121218;
+  box-shadow: none;
 }
 
 .profile-hub__hero-badge-ring {
@@ -167,10 +217,7 @@
   line-height: 1.35;
   letter-spacing: -0.01em;
   color: #39ff87;
-  text-shadow:
-    0 0 12px rgba(57, 255, 135, 0.55),
-    0 0 28px rgba(57, 255, 135, 0.35),
-    0 0 48px rgba(12, 110, 72, 0.28);
+  text-shadow: none;
 }
 
 .profile-hub__divider {
@@ -208,7 +255,7 @@
     0% 50%,
     38% 38%
   );
-  box-shadow: 0 0 12px rgba(var(--smoac-color-violet-rgb), 0.55);
+  box-shadow: none;
 }
 
 .profile-hub__features {
@@ -236,12 +283,10 @@
   width: 2.55rem;
   height: 2.55rem;
   border-radius: 0.8rem;
-  border: 1px solid rgba(var(--smoac-color-violet-rgb), 0.42);
-  background: rgba(var(--smoac-color-violet-rgb), 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #121218;
   color: #e9d5ff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 16px rgba(var(--smoac-color-violet-rgb), 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .profile-hub__feature-glyph {
@@ -299,8 +344,7 @@
   text-decoration: none;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 10px 28px rgba(0, 0, 0, 0.35),
-    var(--smoac-color-glow-strong);
+    0 10px 28px rgba(0, 0, 0, 0.35);
   transition:
     transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.22s ease,
@@ -349,7 +393,7 @@
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
-  box-shadow: var(--smoac-color-glow);
+  box-shadow: none;
   transition:
     color 0.2s ease,
     box-shadow 0.2s ease,
@@ -358,7 +402,7 @@
 
 .profile-hub__cta-secondary:hover {
   color: #fff;
-  box-shadow: var(--smoac-color-glow-strong);
+  box-shadow: none;
 }
 
 .profile-hub__cta-secondary:active {
@@ -392,13 +436,12 @@
 
 @supports (-webkit-touch-callout: none) {
   .profile-hub__card {
-    backdrop-filter: blur(20px) saturate(1.15);
-    -webkit-backdrop-filter: blur(20px) saturate(1.15);
-    background: rgba(10, 8, 16, 0.92);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
   .profile-hub {
     padding-top: 2.75rem;
     padding-bottom: 4rem;
@@ -407,6 +450,182 @@
   .profile-hub__card {
     padding: 2rem 1.65rem 1.7rem;
   }
+
+  html:not(.native-app) .profile-hub {
+    min-height: calc(100svh - var(--site-header-total-height, 0px));
+    padding: 1.5rem 0 2.5rem;
+  }
+
+  html:not(.native-app) .profile-hub__shell {
+    max-width: min(100% - 4rem, 68rem);
+    gap: 1.85rem;
+  }
+
+  html:not(.native-app) .profile-hub__card {
+    display: grid;
+    grid-template-columns: minmax(18rem, 24rem) minmax(22rem, 1fr);
+    grid-template-areas:
+      "badge features"
+      "title features"
+      "lede features"
+      "actions features";
+    column-gap: clamp(2.25rem, 4vw, 3.75rem);
+    align-items: center;
+    padding: 2.85rem 3.15rem 2.55rem;
+    text-align: left;
+  }
+
+  html:not(.native-app) .profile-hub__hero-badge {
+    grid-area: badge;
+    margin: 0 0 1.2rem;
+  }
+
+  html:not(.native-app) .profile-hub__title {
+    grid-area: title;
+    font-size: clamp(2.65rem, 3.4vw, 3.4rem);
+  }
+
+  html:not(.native-app) .profile-hub__lede {
+    grid-area: lede;
+    margin-top: 0.7rem;
+    font-size: 1.05rem;
+  }
+
+  html:not(.native-app) .profile-hub__divider {
+    display: none;
+  }
+
+  html:not(.native-app) .profile-hub__features {
+    grid-area: features;
+    align-self: center;
+    gap: 1.35rem;
+    margin: 0;
+    padding-left: 2.15rem;
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  html:not(.native-app) .profile-hub__feature {
+    align-items: center;
+    gap: 1rem;
+  }
+
+  html:not(.native-app) .profile-hub__feature-icon {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  html:not(.native-app) .profile-hub__feature-glyph {
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+
+  html:not(.native-app) .profile-hub__feature-title {
+    font-size: 1.02rem;
+  }
+
+  html:not(.native-app) .profile-hub__feature-desc {
+    font-size: 0.9rem;
+  }
+
+  html:not(.native-app) .profile-hub__actions {
+    grid-area: actions;
+    align-items: flex-start;
+    margin-top: 1.85rem;
+  }
+
+  html:not(.native-app) .profile-hub__cta-primary {
+    width: min(100%, 18.5rem);
+  }
+
+  html:not(.native-app) .profile-hub__footer-tagline {
+    max-width: 24rem;
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  .profile-hub__shell {
+    flex: 1;
+    max-width: 26rem;
+    min-height: 100%;
+    justify-content: space-between;
+    gap: clamp(1.15rem, 2.8vh, 1.75rem);
+  }
+
+  .profile-hub__card {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 0.35rem 0 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .profile-hub__hero-badge {
+    margin-top: 2.75rem;
+    margin-bottom: 0.95rem;
+  }
+
+  .profile-hub__divider {
+    margin: 0.4rem 0 0;
+  }
+
+  .profile-hub__features {
+    gap: clamp(1.15rem, 2.4vh, 1.5rem);
+    margin-top: 0;
+    padding-top: 0;
+  }
+
+  .profile-hub__feature {
+    align-items: center;
+    gap: 0.95rem;
+  }
+
+  .profile-hub__feature-icon {
+    width: 3.25rem;
+    height: 3.25rem;
+    border-radius: 0.95rem;
+  }
+
+  .profile-hub__feature-glyph {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .profile-hub__feature-copy {
+    gap: 0.28rem;
+    padding-top: 0;
+  }
+
+  .profile-hub__feature-title {
+    font-size: 1.05rem;
+    line-height: 1.25;
+  }
+
+  .profile-hub__feature-desc {
+    font-size: 0.92rem;
+    line-height: 1.35;
+  }
+
+  .profile-hub__actions {
+    margin-top: auto;
+    padding-top: 0.65rem;
+  }
+
+  .profile-hub__footer-brand {
+    padding-top: 0.35rem;
+  }
+
+  body:has(.profile-hub) .site-footer {
+    display: none;
+  }
+}
+
+html.native-app .profile-hub {
+  padding-top: calc(var(--site-header-total-height, 0px) + 0.85rem);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { SiteIntroBoot } from "@/components/layout/SiteIntroBoot";
+import { AppBootSplash } from "@/components/brand/AppBootSplash";
+import { MetaPixel } from "@/components/analytics/MetaPixel";
 
 export const metadata: Metadata = {
   title: {
@@ -46,9 +47,23 @@ export const viewport = {
   viewportFit: "cover" as const,
   themeColor: "#020203",
   /* Keep pinch-zoom. Do not set maximumScale / userScalable — iOS ignores
-   * locks for a11y, and locking causes worse focus/layout bugs. */
+   * locks for a11y, and locking causes worse focus/layout bugs.
+   * Resize the layout to the keyboard so a bottom sheet meets the keys.
+   * A fixed sheet clipped to the visual viewport leaves the profile visible
+   * in the strip above the keyboard. */
+  interactiveWidget: "resizes-content" as const,
 };
 
+
+/**
+ * Parser-blocking on purpose. `next/script` beforeInteractive only queues
+ * onto `__next_s` and runs after the first paint, which let Marketplace
+ * flash before the S. This runs while the head is parsed, before the body.
+ */
+const NATIVE_APP_BOOT_SCRIPT = `try{var c=window.Capacitor;if(c&&typeof c.isNativePlatform==="function"&&c.isNativePlatform()){var h=document.documentElement;h.classList.add("native-app");h.dataset.smoacBoot=String(performance.now())}}catch(e){}`;
+
+/** Cover the viewport before smoac-loader.css arrives. Animation stays in that file. */
+const NATIVE_APP_BOOT_CSS = `#app-boot-splash{display:none}html.native-app #app-boot-splash{display:flex;position:fixed;inset:0;z-index:2000000;align-items:center;justify-content:center;overflow:hidden;background:#020203;pointer-events:auto}html.native-app #app-boot-splash .app-boot-splash__field{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}html.native-app #app-boot-splash .app-boot-splash__mark{position:relative;z-index:2;opacity:0}html.native-app #app-boot-splash .app-boot-splash__mark,html.native-app #app-boot-splash .app-boot-splash__mark svg{width:148px;height:124px;display:block}`;
 
 /** Root shell — no global CSS, providers, or chrome (see (site)/layout and (diagnostics)/tap-test) */
 export default function RootLayout({
@@ -57,9 +72,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-scroll-behavior="smooth">
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: NATIVE_APP_BOOT_SCRIPT }} />
+        <style dangerouslySetInnerHTML={{ __html: NATIVE_APP_BOOT_CSS }} />
+      </head>
       <body style={{ margin: 0, background: "#020203" }}>
-        <SiteIntroBoot />
+        <AppBootSplash />
+        <MetaPixel />
         {children}
       </body>
     </html>

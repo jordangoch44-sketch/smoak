@@ -1,16 +1,16 @@
 "use client";
 
-import { useCallback, useState, type CSSProperties, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import type { Trainer } from "@/types";
 import type { TrainerCityRanking } from "@/data/city-rankings";
-import { formatProviderLocation } from "@/lib/provider-location";
+import { formatIndexableProviderLocation } from "@/lib/seo/specialist-search-places";
 import {
-  buildTrainerGalleryImages,
-  countExtraGalleryPhotos,
   getProfileGalleryMedia,
   resolveGalleryIndexForUrl,
 } from "@/lib/trainer-gallery";
-import { normalizePinnedPhotos } from "@/lib/specialist-media-limits";
+import { formatClipSecondsLabel } from "@/lib/media/video-file";
+import { specialistMediaLimitsForPlan } from "@/lib/specialist-media-limits";
+import { isTrainerProPlus } from "@/lib/specialist-premium";
 import {
   getProfileAccentRgb,
   normalizeProfileStyle,
@@ -18,16 +18,32 @@ import {
 import { isTrainerVerified } from "@/lib/trainer-sponsorship";
 import { SessionPrice } from "@/components/ui/SessionPrice";
 import { VerifiedBadgeMark } from "@/components/ui/VerifiedBadgeMark";
+import {
+  FREE_FIRST_SESSION_CLAIM_LABEL,
+  isTrainerFreeFirstSessionEligible,
+} from "@/lib/free-first-session";
 import { TrainerDistanceLabel } from "@/components/trainers/TrainerDistanceLabel";
 import { TrainerProfessionLabel } from "@/components/trainers/TrainerProfessionLabel";
+import {
+  CalendarIcon,
+  SendIcon,
+  TicketIcon,
+} from "@/components/ui/icons";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { MEDIA_TAP_SLOP_PX } from "@/hooks/useFastActivate";
 import { ProfileHeroCoverGallery } from "./ProfileHeroCoverGallery";
+import { ProfileStill } from "./ProfileMediaShimmer";
 import { ProfileHeroAvatar } from "./ProfileHeroAvatar";
-import { ProfileHeroBio } from "./ProfileHeroBio";
 import { ProfileGalleryModal } from "./ProfileGalleryModal";
 import { ProfileHeroToolbar } from "./ProfileHeroToolbar";
 import { ProfileRankBadge } from "./ProfileRankBadge";
 import { ProfileReviewMeta } from "./ProfileReviewMeta";
 import type { SpecialistReviewAggregate } from "@/lib/reviews/specialist-review-types";
+import {
+  hasSessionPrice,
+  resolveTrainerSessionPriceRange,
+} from "@/lib/session-price";
+import { TRAINER_INQUIRY_UNAVAILABLE_MESSAGE } from "@/lib/inquiry/inquiry-unavailable";
 import { cn } from "@/lib/utils";
 
 interface ProfileHeroProps {
@@ -37,10 +53,16 @@ interface ProfileHeroProps {
   canLeaveReview?: boolean;
   hasOwnReview?: boolean;
   onLeaveReview?: () => void;
-  /** Specialist Live tab — same look, no client toolbar / review actions */
+  /** Dashboard Live tab — same client hero, minus sheet toolbar (close/save would leave the dashboard) */
   variant?: "public" | "specialist-live";
-  /** Live tab — Edit chip on the profile photo */
+  /** Live tab — Edit chip on the circular profile photo */
   onEditProfilePhoto?: () => void;
+  /** Public profile — claim CTA opens inquire */
+  onClaimFreeSession?: () => void;
+  /** Opens the inquiry sheet. */
+  onInquire: () => void;
+  /** Opens the consultation request. */
+  onBookConsultation?: () => void;
 }
 
 export function ProfileHero({
@@ -52,36 +74,59 @@ export function ProfileHero({
   onLeaveReview,
   variant = "public",
   onEditProfilePhoto,
+  onClaimFreeSession,
+  onInquire,
+  onBookConsultation,
 }: ProfileHeroProps) {
   const isSpecialistLive = variant === "specialist-live";
+  const inquiriesOpen =
+    isSpecialistLive || trainer.acceptsInquiries !== false;
   const ranking = cityRanking;
-  const coverImages = buildTrainerGalleryImages(
-    trainer.gallery,
-    trainer.heroImage,
-    trainer.galleryImages
+  const isProPlus = isTrainerProPlus(trainer);
+  const mediaLimits = specialistMediaLimitsForPlan(
+    trainer.isPremium === true || isProPlus,
+    isProPlus
   );
-  const galleryMedia = getProfileGalleryMedia(
+  const rawGalleryMedia = getProfileGalleryMedia(
     trainer.gallery,
     trainer.galleryImages,
     trainer.heroImage
   );
-  const pinnedPhotos =
-    trainer.isPremium === true
-      ? normalizePinnedPhotos(trainer.pinnedPhotos, coverImages)
-      : [];
-  const extraPhotoCount = countExtraGalleryPhotos(galleryMedia, pinnedPhotos);
+  let liveImages = 0;
+  let liveVideos = 0;
+  const galleryMedia = rawGalleryMedia.filter((item) => {
+    if (item.type === "video") {
+      if (!isProPlus || liveVideos >= mediaLimits.videos) return false;
+      liveVideos += 1;
+      return true;
+    }
+    if (liveImages >= mediaLimits.images) return false;
+    liveImages += 1;
+    return true;
+  });
+  const isPaidPlan = trainer.isPremium === true || isProPlus;
+  const showGalleryStrip = galleryMedia.length >= 2;
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
-  const bio = typeof trainer.bio === "string" ? trainer.bio.trim() : "";
+  const [coverReady, setCoverReady] = useState(false);
+  const showSessionPrice = hasSessionPrice(
+    resolveTrainerSessionPriceRange(trainer)
+  );
+  const showFreeSession = isTrainerFreeFirstSessionEligible(trainer);
+  const showPricing = showSessionPrice || showFreeSession;
+  const leaveReview =
+    !isSpecialistLive && canLeaveReview && onLeaveReview
+      ? onLeaveReview
+      : undefined;
+
+  useEffect(() => {
+    setCoverReady(false);
+  }, [trainer.id]);
 
   const openGallery = useCallback(
-    (event: MouseEvent<HTMLButtonElement>, startUrl?: string) => {
-      event.preventDefault();
-      event.stopPropagation();
+    (startUrl?: string) => {
       setGalleryIndex(
-        startUrl
-          ? resolveGalleryIndexForUrl(galleryMedia, startUrl)
-          : 0
+        startUrl ? resolveGalleryIndexForUrl(galleryMedia, startUrl) : 0
       );
       setGalleryOpen(true);
     },
@@ -109,13 +154,31 @@ export function ProfileHero({
         style={styleVars}
         data-profile-accent={style.accent}
         data-profile-name-font={style.nameFont}
+        data-tour={isSpecialistLive ? "client-view" : undefined}
       >
         <div className="profile-hero__stage relative w-full">
+          {isSpecialistLive ? null : (
+            <ProfileHeroToolbar
+              trainerId={trainer.id}
+              trainerName={trainer.name}
+              slug={trainer.slug}
+              instagram={isPaidPlan ? trainer.social?.instagram : null}
+            />
+          )}
           <ProfileHeroCoverGallery
-            images={coverImages}
+            slides={galleryMedia.map((item) =>
+              item.type === "video"
+                ? {
+                    type: "video" as const,
+                    src: item.url,
+                    poster: item.thumbnail,
+                  }
+                : { type: "image" as const, src: item.url }
+            )}
             trainerName={trainer.name}
             fallbackHeroImage={trainer.heroImage}
             slideshowFrames={trainer.gallerySlideshowFrames}
+            onActiveReadyChange={setCoverReady}
           />
           <div
             className="profile-hero__scrim profile-hero__scrim--top absolute inset-x-0 top-0 z-[1] h-[42%]"
@@ -126,9 +189,12 @@ export function ProfileHero({
             className="profile-hero__scrim-fade absolute inset-x-0 bottom-0 z-[1] h-[72%]"
             aria-hidden
           />
+          {coverReady ? null : (
+            <span className="profile-media-shimmer profile-hero-cover-shimmer" aria-hidden />
+          )}
 
           <div className="profile-hero__identity absolute inset-x-0 bottom-0 z-10">
-            <div className="mx-auto max-w-7xl profile-hero__identity-inner px-4 pb-5 sm:px-6 sm:pb-6">
+            <div className="mx-auto max-w-7xl profile-hero__identity-inner px-4 sm:px-6">
               <div className="profile-hero__identity-row">
                 <ProfileHeroAvatar
                   src={trainer.image}
@@ -147,21 +213,19 @@ export function ProfileHero({
                 />
                 <div className="profile-hero__identity-copy min-w-0 flex-1">
                   <div className="profile-hero__name-row">
+                    {isTrainerVerified(trainer) ? (
+                      <VerifiedBadgeMark
+                        className="profile-verified-mark"
+                        iconClassName="profile-verified-mark__icon"
+                      />
+                    ) : null}
                     <h1
                       className={cn(
                         "profile-hero__name",
                         `profile-hero__name--font-${style.nameFont}`
                       )}
                     >
-                      <span className="profile-hero__name-text">
-                        {trainer.name}
-                      </span>
-                      {isTrainerVerified(trainer) ? (
-                        <VerifiedBadgeMark
-                          className="profile-verified-mark"
-                          iconClassName="profile-verified-mark__icon"
-                        />
-                      ) : null}
+                      {trainer.name}
                     </h1>
                   </div>
                   <TrainerProfessionLabel
@@ -169,14 +233,13 @@ export function ProfileHero({
                     className="profile-hero__profession"
                   />
                   <p className="profile-hero__location">
-                    {formatProviderLocation(trainer)}
+                    {formatIndexableProviderLocation(trainer)}
                   </p>
-                  {isSpecialistLive ? null : (
-                    <TrainerDistanceLabel
-                      trainer={trainer}
-                      className="profile-hero__distance"
-                    />
-                  )}
+                  <TrainerDistanceLabel
+                    trainer={trainer}
+                    showIcon
+                    className="profile-hero__distance"
+                  />
                 </div>
               </div>
             </div>
@@ -185,93 +248,119 @@ export function ProfileHero({
 
         <div className="profile-hero__content relative px-4 pb-5 sm:px-6 sm:pb-7 lg:pb-8">
           <div className="mx-auto max-w-7xl">
-            {bio ? (
-              <div className="profile-hero__intro">
-                <ProfileHeroBio bio={bio} />
+            {showGalleryStrip ? (
+              <div
+                className="profile-hero__gallery"
+                aria-label={
+                  galleryMedia.some((item) => item.type === "video")
+                    ? "Photos and videos"
+                    : "Photos"
+                }
+              >
+                <div className="profile-hero__gallery-track">
+                  {galleryMedia.map((item, index) => {
+                    const isVideo = item.type === "video";
+                    const preview = isVideo ? item.thumbnail || "" : item.url;
+                    return (
+                      <FastActivateButton
+                        key={item.id || item.url}
+                        className="profile-hero__gallery-tile"
+                        aria-label={
+                          isVideo
+                            ? `Play video ${index + 1}`
+                            : `Open photo ${index + 1}`
+                        }
+                        slopPx={MEDIA_TAP_SLOP_PX}
+                        onActivate={() => openGallery(item.url)}
+                      >
+                        {preview ? <ProfileStill src={preview} /> : null}
+                        {isVideo ? (
+                          <span className="profile-hero__gallery-seconds">
+                            {formatClipSecondsLabel(item.duration ?? 0)}
+                          </span>
+                        ) : null}
+                      </FastActivateButton>
+                    );
+                  })}
+                </div>
               </div>
             ) : null}
 
-            {isSpecialistLive ? (
-              <div className="profile-hero__meta">
-                <button
-                  type="button"
-                  className="profile-hero__view-gallery"
-                  aria-label="View specialist gallery"
-                  onClick={(event) => openGallery(event)}
-                >
-                  View Gallery
-                </button>
-              </div>
-            ) : (
-              <div className="profile-hero__meta">
-                <div className="profile-hero__meta-primary">
-                  <ProfileReviewMeta
-                    trainer={trainer}
-                    smoacAggregate={smoacAggregate}
-                    canLeaveReview={canLeaveReview}
-                    hasOwnReview={hasOwnReview}
-                    onLeaveReview={onLeaveReview}
-                  />
-                  <SessionPrice
-                    amount={trainer.pricePerSession}
-                    variant="hero"
-                    className="profile-hero__meta-price shrink-0"
-                  />
-                </div>
-                <button
-                  type="button"
-                  className="profile-hero__view-gallery"
-                  aria-label="View specialist gallery"
-                  onClick={(event) => openGallery(event)}
-                >
-                  View Gallery
-                </button>
-              </div>
-            )}
-
-            {pinnedPhotos.length > 0 ? (
-              <div
-                className={cn(
-                  "profile-hero__pinned",
-                  extraPhotoCount > 0 && "profile-hero__pinned--with-more"
-                )}
-                aria-label="Pinned photos"
-              >
-                {pinnedPhotos.map((url, index) => (
-                  <button
-                    key={url}
-                    type="button"
-                    className="profile-hero__pinned-tile"
-                    aria-label={`Open pinned photo ${index + 1}`}
-                    onClick={(event) => openGallery(event, url)}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={url} alt="" />
-                  </button>
-                ))}
-                {extraPhotoCount > 0 ? (
-                  <button
-                    type="button"
-                    className="profile-hero__pinned-tile profile-hero__pinned-more"
-                    aria-label={`View ${extraPhotoCount} more photo${
-                      extraPhotoCount === 1 ? "" : "s"
-                    } in gallery`}
-                    onClick={(event) => openGallery(event)}
-                  >
-                    <span className="profile-hero__pinned-more-stack" aria-hidden>
-                      <span />
-                      <span />
-                    </span>
-                    <span className="profile-hero__pinned-more-count">
-                      +{extraPhotoCount}
-                    </span>
-                    <span className="profile-hero__pinned-more-label">
-                      {extraPhotoCount === 1 ? "photo" : "photos"}
-                    </span>
-                  </button>
+            <div className="profile-hero__offer">
+              <div className="profile-hero__offer-row">
+                <ProfileReviewMeta
+                  trainer={trainer}
+                  smoacAggregate={smoacAggregate}
+                  hasOwnReview={isSpecialistLive ? false : hasOwnReview}
+                  onLeaveReview={leaveReview}
+                />
+                {showPricing ? (
+                  <>
+                    <span className="profile-hero__offer-rule" aria-hidden />
+                    <div className="profile-hero__meta-offer">
+                      {showSessionPrice ? (
+                        <SessionPrice
+                          trainer={trainer}
+                          variant="hero"
+                          className="profile-hero__meta-price shrink-0"
+                        />
+                      ) : null}
+                      {showFreeSession ? (
+                        onClaimFreeSession ? (
+                          <FastActivateButton
+                            className="smoac-control profile-hero__free-session"
+                            aria-label="Free session"
+                            onActivate={onClaimFreeSession}
+                          >
+                            <span className="profile-hero__free-session-label">
+                              {FREE_FIRST_SESSION_CLAIM_LABEL}
+                            </span>
+                            <TicketIcon className="profile-hero__free-session-icon" />
+                          </FastActivateButton>
+                        ) : (
+                          <span className="profile-hero__free-session">
+                            <span className="profile-hero__free-session-label">
+                              {FREE_FIRST_SESSION_CLAIM_LABEL}
+                            </span>
+                            <TicketIcon className="profile-hero__free-session-icon" />
+                          </span>
+                        )
+                      ) : null}
+                    </div>
+                  </>
                 ) : null}
               </div>
-            ) : null}
+              <div className="profile-hero__offer-actions">
+                {inquiriesOpen ? (
+                  <>
+                    <FastActivateButton
+                      className="smoac-control profile-hero__inquire"
+                      onActivate={onInquire}
+                    >
+                      <SendIcon className="profile-hero__offer-icon" />
+                      Contact this trainer
+                    </FastActivateButton>
+                    <FastActivateButton
+                      className="smoac-control profile-hero__consult"
+                      onActivate={onBookConsultation ?? (() => undefined)}
+                    >
+                      <CalendarIcon className="profile-hero__offer-icon" />
+                      Book Consultation
+                    </FastActivateButton>
+                  </>
+                ) : (
+                  <p className="profile-hero__inquiry-closed" role="status">
+                    {TRAINER_INQUIRY_UNAVAILABLE_MESSAGE}
+                  </p>
+                )}
+              </div>
+              {!isSpecialistLive && hasOwnReview ? (
+                <p className="profile-hero__reviewed-status">
+                  You reviewed this specialist
+                </p>
+              ) : null}
+            </div>
+
           </div>
         </div>
       </section>
@@ -284,13 +373,6 @@ export function ProfileHero({
         onClose={closeGallery}
       />
 
-      {isSpecialistLive ? null : (
-        <ProfileHeroToolbar
-          trainerId={trainer.id}
-          trainerName={trainer.name}
-          instagram={trainer.social?.instagram}
-        />
-      )}
     </>
   );
 }

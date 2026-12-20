@@ -16,6 +16,15 @@ import {
   listSpecialistApplications,
 } from "@/lib/specialist-application-storage";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import {
+  decodePublicTrainerKey,
+  findTrainerByPublicKey,
+  hydrateTrainerPublicSlugs,
+  trainerMatchesPublicKey,
+} from "@/lib/trainer-profile-path";
+import { isTrainerSponsored } from "@/lib/trainer-sponsorship";
+import { isTrainerFreeFirstSessionEligible } from "@/lib/free-first-session";
+import { applyPublicMembershipVisibility } from "@/lib/specialist-public-listing";
 import type { ProfileStatus } from "@/types/specialist-application";
 import type { Trainer } from "@/types/trainer";
 
@@ -25,6 +34,16 @@ function applicationBlocksPublicSeed(trainerId: string): boolean {
   const app = getSpecialistApplicationById(trainerId);
   if (!app) return false;
   return !PUBLIC_SPECIALIST_STATUSES.includes(app.profileStatus);
+}
+
+function findApprovedInMap(
+  map: Record<string, Trainer>,
+  key: string
+): Trainer | undefined {
+  return findTrainerByPublicKey(
+    hydrateTrainerPublicSlugs(Object.values(map)),
+    key
+  );
 }
 
 function isTrainerHidden(trainerId: string, hiddenSet: Set<string>): boolean {
@@ -93,33 +112,49 @@ function usesLiveCatalog(options: PublicCatalogOptions): boolean {
   return isSupabaseConfigured();
 }
 
-/** Whether a specialist id should appear on Explore, search, saves, rankings */
+function findApplicationByPublicKey(key: string) {
+  const decoded = decodePublicTrainerKey(key);
+  const byId = getSpecialistApplicationById(decoded);
+  if (byId) return byId;
+  const lower = decoded.toLowerCase();
+  if (!lower) return undefined;
+  return listSpecialistApplications().find(
+    (application) => application.slug?.trim().toLowerCase() === lower
+  );
+}
+
+/** Whether a specialist id or public slug should appear on Explore / profile */
 export function isPublicMarketplaceTrainerId(
   trainerId: string,
   options: PublicCatalogOptions = {}
 ): boolean {
   const live = usesLiveCatalog(options);
+  const approvedMap = resolveApprovedMap(options);
+  const approved = findApprovedInMap(approvedMap, trainerId);
+
   /* Live mode: specialist_profiles.status=approved is the hide gate — skip
    * browser-local hide list so admin moderation is multi-device durable. */
   if (!live && options.includeBrowserState !== false) {
     const hiddenSet = new Set(getHiddenTrainersSnapshot());
-    if (isTrainerHidden(trainerId, hiddenSet)) return false;
+    const hideKey = approved?.id ?? decodePublicTrainerKey(trainerId);
+    if (isTrainerHidden(hideKey, hiddenSet)) return false;
   }
 
-  const approvedMap = resolveApprovedMap(options);
   if (live) {
-    return Boolean(approvedMap[trainerId]);
+    return Boolean(approved);
   }
 
-  const app = getSpecialistApplicationById(trainerId);
+  const app = findApplicationByPublicKey(trainerId);
   if (app) {
     return PUBLIC_SPECIALIST_STATUSES.includes(app.profileStatus);
   }
 
-  const seed = getSeedTrainerById(trainerId);
+  const seed =
+    findTrainerByPublicKey(seedTrainers, trainerId) ??
+    getSeedTrainerById(decodePublicTrainerKey(trainerId));
   if (!seed) return false;
 
-  return !applicationBlocksPublicSeed(trainerId);
+  return !applicationBlocksPublicSeed(seed.id);
 }
 
 export function getPublicMarketplaceTrainerBaseById(
@@ -129,21 +164,28 @@ export function getPublicMarketplaceTrainerBaseById(
   if (!isPublicMarketplaceTrainerId(trainerId, options)) return undefined;
 
   const approvedMap = resolveApprovedMap(options);
-  if (approvedMap[trainerId]) return approvedMap[trainerId];
+  const fromMap = findApprovedInMap(approvedMap, trainerId);
+  if (fromMap) return applyPublicMembershipVisibility(fromMap);
 
-  const approved = getApprovedSpecialistProfileById(trainerId);
-  if (approved) return approved;
+  const approved = getApprovedSpecialistProfileById(
+    decodePublicTrainerKey(trainerId)
+  );
+  if (approved && trainerMatchesPublicKey(approved, trainerId)) {
+    return applyPublicMembershipVisibility(approved);
+  }
 
   if (usesLiveCatalog(options)) {
     return undefined;
   }
 
-  const seed = getSeedTrainerById(trainerId);
-  if (seed) return seed;
+  const seed =
+    findTrainerByPublicKey(seedTrainers, trainerId) ??
+    getSeedTrainerById(decodePublicTrainerKey(trainerId));
+  if (seed) return applyPublicMembershipVisibility(seed);
 
-  const app = getSpecialistApplicationById(trainerId);
+  const app = findApplicationByPublicKey(trainerId);
   if (app && PUBLIC_SPECIALIST_STATUSES.includes(app.profileStatus)) {
-    return applicationToTrainer(app);
+    return applyPublicMembershipVisibility(applicationToTrainer(app));
   }
 
   return undefined;
@@ -180,15 +222,17 @@ export function listPublicMarketplaceTrainers(
     for (const trainer of Object.values(approvedMap)) {
       if (seen.has(trainer.id)) continue;
       seen.add(trainer.id);
-      result.push(trainer);
+      result.push(applyPublicMembershipVisibility(trainer));
     }
 
-    return result;
+    return hydrateTrainerPublicSlugs(result);
   }
 
   /* Seed mode (Supabase not configured) — local demo only */
   if (!includeBrowserState) {
-    return seedTrainers.slice();
+    return hydrateTrainerPublicSlugs(
+      seedTrainers.map(applyPublicMembershipVisibility)
+    );
   }
 
   const seen = new Set<string>();
@@ -199,7 +243,7 @@ export function listPublicMarketplaceTrainers(
     if (isTrainerHidden(seed.id, hiddenSet)) continue;
     if (applicationBlocksPublicSeed(seed.id)) continue;
     seen.add(seed.id);
-    result.push(seed);
+    result.push(applyPublicMembershipVisibility(seed));
   }
 
   if (typeof window !== "undefined") {
@@ -208,19 +252,26 @@ export function listPublicMarketplaceTrainers(
       if (!PUBLIC_SPECIALIST_STATUSES.includes(app.profileStatus)) continue;
       if (isTrainerHidden(app.id, hiddenSet)) continue;
       seen.add(app.id);
-      result.push(applicationToTrainer(app));
+      result.push(applyPublicMembershipVisibility(applicationToTrainer(app)));
     }
   }
 
-  return result;
+  return hydrateTrainerPublicSlugs(result);
 }
 
 /** Homepage Sponsored boost placements only — Pro membership is not enough. */
 export function listPublicSponsoredTrainers(
   options: PublicCatalogOptions = {}
 ): Trainer[] {
+  return listPublicMarketplaceTrainers(options).filter(isTrainerSponsored);
+}
+
+/** Specialists who opted into a free first session. */
+export function listPublicFreeFirstSessionTrainers(
+  options: PublicCatalogOptions = {}
+): Trainer[] {
   return listPublicMarketplaceTrainers(options).filter(
-    (trainer) => trainer.sponsored === true
+    isTrainerFreeFirstSessionEligible
   );
 }
 

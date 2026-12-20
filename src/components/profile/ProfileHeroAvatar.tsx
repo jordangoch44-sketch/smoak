@@ -15,7 +15,14 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { PencilIcon } from "@/components/ui/icons";
 import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
+import {
+  ProfileMediaShimmer,
+  useProfileMediaReady,
+} from "./ProfileMediaShimmer";
+import { useFastActivate, useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { cn } from "@/lib/utils";
 import type { ProfileAvatarFrameId } from "@/lib/specialist-profile-style";
 
@@ -24,6 +31,7 @@ interface ProfileImagePreviewModalProps {
   src: string;
   alt: string;
   onClose: () => void;
+  onEdit?: () => void;
 }
 
 export function ProfileImagePreviewModal({
@@ -31,10 +39,14 @@ export function ProfileImagePreviewModal({
   src,
   alt,
   onClose,
+  onEdit,
 }: ProfileImagePreviewModalProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const { ready, markReady } = useProfileMediaReady(src);
   const reduceMotion = useReducedMotion();
+  const overlayDismiss = useOwnPointerDismiss(onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -49,6 +61,11 @@ export function ProfileImagePreviewModal({
       }
     }
 
+    const img = frameRef.current?.querySelector("img");
+    if (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) {
+      markReady();
+    }
+
     document.body.classList.add("profile-image-preview-open");
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
@@ -56,7 +73,7 @@ export function ProfileImagePreviewModal({
       window.removeEventListener("keydown", onKeyDown, true);
       previous?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open, onClose, markReady]);
 
   if (typeof document === "undefined") return null;
 
@@ -72,26 +89,25 @@ export function ProfileImagePreviewModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reduceMotion ? 0 : 0.2 }}
-          onClick={onClose}
+          onPointerDown={overlayDismiss.onPointerDown}
+          onPointerUp={overlayDismiss.onPointerUp}
+          onClick={overlayDismiss.onClick}
         >
           <div className="profile-image-preview__backdrop" aria-hidden />
           <h2 id={titleId} className="sr-only">
             {alt}
           </h2>
-          <button
+          <FastActivateButton
             ref={closeRef}
-            type="button"
             className="profile-image-preview__close"
             aria-label="Close photo preview"
-            onClick={(event) => {
-              event.stopPropagation();
-              onClose();
-            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onActivate={onClose}
           >
             <span aria-hidden>×</span>
-          </button>
+          </FastActivateButton>
           <motion.div
-            className="profile-image-preview__frame"
+            className="profile-image-preview__stage"
             initial={reduceMotion ? false : { opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={reduceMotion ? undefined : { opacity: 0, scale: 0.94 }}
@@ -100,16 +116,36 @@ export function ProfileImagePreviewModal({
                 ? { duration: 0 }
                 : { type: "spring", stiffness: 380, damping: 28, mass: 0.85 }
             }
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
           >
-            <Image
-              src={src}
-              alt={alt}
-              fill
-              sizes="90vw"
-              className="profile-image-preview__img"
-              priority
-            />
+            <div ref={frameRef} className="profile-image-preview__frame">
+              {ready ? null : <ProfileMediaShimmer />}
+              <Image
+                src={src}
+                alt={alt}
+                fill
+                sizes="min(86vw, 28rem)"
+                className={cn(
+                  "profile-image-preview__img object-cover object-[50%_20%] profile-media-fade",
+                  !ready && "profile-media--pending"
+                )}
+                priority
+                onLoad={markReady}
+                onError={markReady}
+              />
+            </div>
+            {onEdit ? (
+              <FastActivateButton
+                className="smoac-control profile-image-preview__edit"
+                aria-label="Edit profile photo"
+                data-live-edit-ignore
+                stopPropagation
+                onActivate={onEdit}
+              >
+                <PencilIcon className="profile-image-preview__edit-icon" />
+              </FastActivateButton>
+            ) : null}
           </motion.div>
         </motion.div>
       ) : null}
@@ -171,6 +207,13 @@ export function ProfileHeroAvatar({
   }, [animate, canExpand, imageSrc, previewOpen, reduceMotion, scope]);
 
   const closePreview = useCallback(() => setPreviewOpen(false), []);
+  const handlePreviewEdit = useCallback(() => {
+    setPreviewOpen(false);
+    onEdit?.();
+  }, [onEdit]);
+  const avatarActivate = useFastActivate(() => {
+    void handleActivate();
+  });
 
   const thumbClass = cn(
     "profile-hero__avatar",
@@ -195,15 +238,17 @@ export function ProfileHeroAvatar({
             type="button"
             className="profile-hero__avatar-btn"
             aria-label="View larger profile photo"
-            onClick={() => {
-              void handleActivate();
-            }}
+            onPointerDown={avatarActivate.onPointerDown}
+            onPointerCancel={avatarActivate.onPointerCancel}
+            onPointerUp={avatarActivate.onPointerUp}
+            onClick={avatarActivate.onClick}
           >
             <TrainerThumbnail
               src={imageSrc}
               name={name}
               size="square"
               priority
+              shimmer
               className={thumbClass}
             />
           </motion.button>
@@ -218,19 +263,15 @@ export function ProfileHeroAvatar({
           </div>
         )}
         {onEdit ? (
-          <button
-            type="button"
+          <FastActivateButton
             className="smoac-control profile-hero__avatar-edit"
             aria-label="Edit profile photo"
             data-live-edit-ignore
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onEdit();
-            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onActivate={onEdit}
           >
             Edit
-          </button>
+          </FastActivateButton>
         ) : null}
       </div>
 
@@ -240,6 +281,7 @@ export function ProfileHeroAvatar({
           src={imageSrc}
           alt={`${name} profile photo`}
           onClose={closePreview}
+          onEdit={onEdit ? handlePreviewEdit : undefined}
         />
       ) : null}
     </>

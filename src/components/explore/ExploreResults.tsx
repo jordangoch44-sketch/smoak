@@ -1,20 +1,23 @@
 "use client";
 
-import Link from "next/link";
 import { memo, useState } from "react";
 import type { Trainer } from "@/types";
+import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { TrainerList } from "@/components/trainers";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { DEFAULT_EXPLORE_RADIUS_MILES } from "@/lib/explore";
 import type { UserGeoPoint } from "@/lib/trainer-proximity-sort";
+import { partitionSponsoredTrainers } from "@/lib/trainer-sponsorship";
 import { ExploreMap } from "./ExploreMap";
 import { ExploreSuggestedSpecialists } from "./ExploreSuggestedSpecialists";
 
 interface ExploreResultsProps {
   trainers: Trainer[];
+  pinFaceSeed?: number;
   suggestedTrainers?: Trainer[];
   areaCenter?: UserGeoPoint | null;
-  /** Precise GPS only — purple map dot; null when ZIP-only / no device location */
+  /** Precise GPS only — “ME” map dot; null when ZIP-only / no device location */
   userLocationDot?: UserGeoPoint | null;
   /** Active default / map search radius for empty-state + expanded copy */
   searchRadiusMiles?: number;
@@ -22,7 +25,7 @@ interface ExploreResultsProps {
   hasSearch: boolean;
   /** Primary list is empty because nothing is inside the ZIP radius */
   areaEmpty?: boolean;
-  /** Map “Search here” returned no specialists in the visible area */
+  /** Map viewport search returned no specialists in the visible area */
   mapSearchEmpty?: boolean;
   /** User expanded beyond the default ZIP radius */
   nearbyExpanded?: boolean;
@@ -38,8 +41,74 @@ interface ExploreResultsProps {
 
 type ExploreViewMode = "list" | "map";
 
+function ExploreTrainerGroups({
+  trainers,
+  className,
+}: {
+  trainers: Trainer[];
+  className?: string;
+}) {
+  const { sponsored, organic } = partitionSponsoredTrainers(trainers);
+  const sponsoredPriority = Math.min(sponsored.length, 4);
+  const organicPriority = Math.max(0, 4 - sponsoredPriority);
+
+  if (sponsored.length === 0) {
+    return (
+      <TrainerList
+        trainers={organic}
+        variant="explore"
+        priorityCount={4}
+        className={className}
+      />
+    );
+  }
+
+  return (
+    <div className="explore-results-groups">
+      <section
+        className="explore-results-group"
+        aria-labelledby="explore-results-sponsored-heading"
+      >
+        <h3
+          id="explore-results-sponsored-heading"
+          className="explore-results-group__title"
+        >
+          Sponsored
+        </h3>
+        <TrainerList
+          trainers={sponsored}
+          variant="explore"
+          priorityCount={sponsoredPriority}
+          className={className}
+        />
+      </section>
+      {organic.length > 0 ? (
+        <>
+          <div className="explore-results-group__rule" role="separator">
+            <span className="explore-results-group__rule-label">
+              More specialists
+            </span>
+          </div>
+          <section
+            className="explore-results-group"
+            aria-label="More specialists"
+          >
+            <TrainerList
+              trainers={organic}
+              variant="explore"
+              priorityCount={organicPriority}
+              className={className}
+            />
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export const ExploreResults = memo(function ExploreResults({
   trainers,
+  pinFaceSeed = 0,
   suggestedTrainers = [],
   areaCenter = null,
   userLocationDot = null,
@@ -78,7 +147,7 @@ export const ExploreResults = memo(function ExploreResults({
           </p>
           <p className="explore-empty__text">
             {mapSearchEmpty
-              ? "No specialists match this part of the map. Pan or zoom to another area and tap Search here, or Recenter to your default search area."
+              ? "No specialists match this part of the map. Pan or zoom to another area, or Recenter to your default search area."
               : areaEmpty
                 ? `Nothing matched within about ${radiusLabel} miles of your search location. Broaden to find nearby specialists, or browse suggestions below.`
                 : isUnfilteredEmpty
@@ -87,52 +156,46 @@ export const ExploreResults = memo(function ExploreResults({
           </p>
           <div className="explore-empty__actions">
             {areaEmpty && !mapSearchEmpty && onExpandNearby ? (
-              <button
-                type="button"
-                onClick={onExpandNearby}
+              <FastActivateButton
+                onActivate={onExpandNearby}
                 className="explore-empty__btn explore-empty__btn--primary"
               >
                 Broaden filters to find nearby specialists
-              </button>
+              </FastActivateButton>
             ) : null}
             {hasSearch ? (
-              <button
-                type="button"
-                onClick={onClearSearch}
+              <FastActivateButton
+                onActivate={onClearSearch}
                 className="explore-empty__btn explore-empty__btn--ghost"
               >
                 Clear search
-              </button>
+              </FastActivateButton>
             ) : null}
             {activeFilterCount > 0 ? (
-              <button
-                type="button"
-                onClick={onClearFilters}
+              <FastActivateButton
+                onActivate={onClearFilters}
                 className="explore-empty__btn explore-empty__btn--ghost"
               >
                 Clear filters
-              </button>
+              </FastActivateButton>
             ) : null}
             {isUnfilteredEmpty ? (
-              <Link
+              <HeaderChromeLink
                 href="/create-account?role=client"
                 className="explore-empty__btn explore-empty__btn--primary"
               >
                 Create client account
-              </Link>
+              </HeaderChromeLink>
             ) : !areaEmpty && !mapSearchEmpty ? (
-              <Link
+              <HeaderChromeLink
                 href="/explore"
-                onClick={(e) => {
-                  if (hasSearch || activeFilterCount > 0) {
-                    e.preventDefault();
-                    onClearAll();
-                  }
-                }}
                 className="explore-empty__btn explore-empty__btn--ghost"
+                onActivate={() => {
+                  if (hasSearch || activeFilterCount > 0) onClearAll();
+                }}
               >
                 View all specialists
-              </Link>
+              </HeaderChromeLink>
             ) : null}
           </div>
         </div>
@@ -160,7 +223,7 @@ export const ExploreResults = memo(function ExploreResults({
             {trainers.length} specialist{trainers.length === 1 ? "" : "s"} in
             this area
           </p>
-          <TrainerList trainers={trainers} variant="explore" priorityCount={4} />
+          <ExploreTrainerGroups trainers={trainers} />
         </div>
       </div>
     );
@@ -170,10 +233,8 @@ export const ExploreResults = memo(function ExploreResults({
     return (
       <div className="explore-results-stack explore-results-stack--split">
         {expandedNote}
-        <TrainerList
+        <ExploreTrainerGroups
           trainers={trainers}
-          variant="explore"
-          priorityCount={4}
           className="trainer-card-list--split-rail"
         />
       </div>
@@ -187,8 +248,7 @@ export const ExploreResults = memo(function ExploreResults({
         role="tablist"
         aria-label="Results view"
       >
-        <button
-          type="button"
+        <FastActivateButton
           role="tab"
           aria-selected={viewMode === "list"}
           className={
@@ -196,12 +256,11 @@ export const ExploreResults = memo(function ExploreResults({
               ? "explore-view-toggle__btn explore-view-toggle__btn--active"
               : "explore-view-toggle__btn"
           }
-          onClick={() => setViewMode("list")}
+          onActivate={() => setViewMode("list")}
         >
           List
-        </button>
-        <button
-          type="button"
+        </FastActivateButton>
+        <FastActivateButton
           role="tab"
           aria-selected={viewMode === "map"}
           className={
@@ -209,10 +268,10 @@ export const ExploreResults = memo(function ExploreResults({
               ? "explore-view-toggle__btn explore-view-toggle__btn--active"
               : "explore-view-toggle__btn"
           }
-          onClick={() => setViewMode("map")}
+          onActivate={() => setViewMode("map")}
         >
           Map
-        </button>
+        </FastActivateButton>
       </div>
 
       {expandedNote}
@@ -220,13 +279,14 @@ export const ExploreResults = memo(function ExploreResults({
       {viewMode === "map" ? (
         <ExploreMap
           trainers={trainers}
+          pinFaceSeed={pinFaceSeed}
           areaCenter={areaCenter}
           userLocationDot={userLocationDot}
           locked
           variant="panel"
         />
       ) : (
-        <TrainerList trainers={trainers} variant="explore" priorityCount={4} />
+        <ExploreTrainerGroups trainers={trainers} />
       )}
     </div>
   );

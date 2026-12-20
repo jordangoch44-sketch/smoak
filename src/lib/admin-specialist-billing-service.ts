@@ -2,6 +2,7 @@ import {
   SPECIALIST_AD_ADDON_CATALOG,
   SPECIALIST_TIER_CATALOG,
 } from "@/data/admin-specialist-billing-catalog";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import type {
   AdminOwnerRevenueDashboard,
   AdminOwnerRevenueMetrics,
@@ -13,8 +14,11 @@ import type {
 
 function resolveTier(
   isPremium: boolean,
-  featured: boolean
+  featured: boolean,
+  membershipPlan?: string | null
 ): SpecialistBillingTier {
+  if (membershipPlan === "platinum") return "platinum";
+  if (membershipPlan === "premium") return "premium";
   if (isPremium && featured) return "platinum";
   if (isPremium) return "premium";
   return "free";
@@ -47,10 +51,18 @@ export function buildSpecialistBillingRecord(input: {
   featured: boolean;
   sponsored?: boolean;
   topRanked?: boolean;
+  membershipPlan?: string | null;
+  premiumTrialActive?: boolean;
 }): SpecialistBillingRecord {
-  const tier = resolveTier(input.isPremium, input.featured);
+  const selling = isMonetizationEnabled();
+  const tier = selling
+    ? resolveTier(input.isPremium, input.featured, input.membershipPlan)
+    : "premium";
+  const isTrialing =
+    selling && Boolean(input.premiumTrialActive) && tier !== "platinum";
   const tierMeta = SPECIALIST_TIER_CATALOG[tier];
-  const addOnIds = resolveAddOnIdsFromFlags(input);
+  const tierMonthlyCents = !selling || isTrialing ? 0 : tierMeta.monthlyCents;
+  const addOnIds = selling ? resolveAddOnIdsFromFlags(input) : [];
   const activeAddOns = buildAddOns(addOnIds);
   const addOnMonthlyCents = activeAddOns.reduce(
     (sum, addOn) => sum + addOn.monthlyCents,
@@ -61,23 +73,28 @@ export function buildSpecialistBillingRecord(input: {
     specialistId: input.specialistId,
     specialistName: input.specialistName,
     tier,
-    tierLabel: tierMeta.label,
-    tierMonthlyCents: tierMeta.monthlyCents,
+    tierLabel: !selling ? "Pro" : isTrialing ? "Pro Trial" : tierMeta.label,
+    tierMonthlyCents,
     activeAddOns,
     addOnMonthlyCents,
-    totalMonthlyCents: tierMeta.monthlyCents + addOnMonthlyCents,
+    totalMonthlyCents: tierMonthlyCents + addOnMonthlyCents,
+    isTrialing,
   };
 }
 
+type SpecialistBillingRowInput = {
+  id: string;
+  name: string;
+  isPremium: boolean;
+  featured: boolean;
+  sponsored?: boolean;
+  topRanked?: boolean;
+  membershipPlan?: string | null;
+  premiumTrialActive?: boolean;
+};
+
 export function listSpecialistBillingFromRows(
-  rows: readonly {
-    id: string;
-    name: string;
-    isPremium: boolean;
-    featured: boolean;
-    sponsored?: boolean;
-    topRanked?: boolean;
-  }[]
+  rows: readonly SpecialistBillingRowInput[]
 ): SpecialistBillingRecord[] {
   return rows
     .map((row) =>
@@ -88,6 +105,8 @@ export function listSpecialistBillingFromRows(
         featured: row.featured,
         sponsored: row.sponsored,
         topRanked: row.topRanked,
+        membershipPlan: row.membershipPlan,
+        premiumTrialActive: row.premiumTrialActive,
       })
     )
     .sort((a, b) => b.totalMonthlyCents - a.totalMonthlyCents);
@@ -154,6 +173,7 @@ export function buildSpecialistBillingFromLiveRow(input: {
     tier,
     tierLabel: paying ? tierMeta.label : SPECIALIST_TIER_CATALOG.free.label,
     tierMonthlyCents,
+    isTrialing: input.status === "trialing",
     activeAddOns: pricedAddOns,
     addOnMonthlyCents,
     totalMonthlyCents: tierMonthlyCents + addOnMonthlyCents,
@@ -218,19 +238,12 @@ function computeOwnerMetrics(
 const OWNER_REVENUE_CACHE = new Map<string, AdminOwnerRevenueDashboard>();
 
 export function getAdminOwnerRevenueDashboard(
-  specialistRows: readonly {
-    id: string;
-    name: string;
-    isPremium: boolean;
-    featured: boolean;
-    sponsored?: boolean;
-    topRanked?: boolean;
-  }[]
+  specialistRows: readonly SpecialistBillingRowInput[]
 ): AdminOwnerRevenueDashboard {
   const key = specialistRows
     .map(
       (r) =>
-        `${r.id}:${r.isPremium}:${r.featured}:${Boolean(r.sponsored)}:${Boolean(r.topRanked)}`
+        `${r.id}:${r.isPremium}:${r.featured}:${Boolean(r.sponsored)}:${Boolean(r.topRanked)}:${r.membershipPlan ?? ""}:${Boolean(r.premiumTrialActive)}`
     )
     .join("|");
   const cached = OWNER_REVENUE_CACHE.get(key);

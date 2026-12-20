@@ -1,52 +1,61 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
+  useRef,
   useState,
-  type CSSProperties,
-  type MouseEvent,
   type ReactNode,
 } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { MAIN_PROFESSION_CATEGORIES } from "@/data/professions";
-import { marketplaceSpecialtyOptions } from "@/data/marketplace-specialties";
-import { SpecialistIgStyleProfileEditor } from "@/components/dashboard/specialist/SpecialistIgStyleProfileEditor";
+import {
+  SpecialistIgStyleProfileEditor,
+  type IgEditRowId,
+} from "@/components/dashboard/specialist/SpecialistIgStyleProfileEditor";
+import { SpecialistIgBillingSheet } from "@/components/dashboard/specialist/SpecialistIgBillingSheet";
+import { SpecialistIgPlanSheet } from "@/components/dashboard/specialist/SpecialistIgPlanSheet";
+import { SpecialistInquiriesInbox } from "@/components/dashboard/specialist/SpecialistInquiriesInbox";
 import { SpecialistProfileMediaEditor } from "@/components/dashboard/specialist/SpecialistProfileMediaEditor";
-import { Bio } from "@/components/profile/Bio";
-import { Certifications } from "@/components/profile/Certifications";
-import { ProfileContactCta } from "@/components/profile/ProfileContactCta";
-import { ProfileHero } from "@/components/profile/ProfileHero";
-import { ProfilePillGrid } from "@/components/profile/ProfilePillGrid";
-import { ProfileResultsSnapshot } from "@/components/profile/ProfileResultsSnapshot";
-import { ProfileSection } from "@/components/profile/ProfileSection";
-import { ProfileSectionHeader } from "@/components/profile/ProfileSectionHeader";
-import { ProfileServiceArea } from "@/components/profile/ProfileServiceArea";
-import { ProfileSessionExperience } from "@/components/profile/ProfileSessionExperience";
-import { ProfileTransformationSlider } from "@/components/profile/ProfileTransformationSlider";
-import { ProfileTrustGrid } from "@/components/profile/ProfileTrustGrid";
-import { SocialLinks } from "@/components/profile/SocialLinks";
-import { SpecialistPreciseLocationField } from "@/components/auth/specialist/SpecialistPreciseLocationField";
+import { ProfileMediaUploadField } from "@/components/dashboard/specialist/ProfileMediaUploadField";
+import { SpecialistTransformationsEditor } from "@/components/dashboard/specialist/SpecialistTransformationsEditor";
+import { SpecialistIntroVideoEditor } from "@/components/dashboard/specialist/SpecialistIntroVideoEditor";
+import { TrainerProfileView } from "@/components/profile/TrainerProfileView";
+import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/SpecialistTrainingOptionsFields";
+import { MarketplaceSpecialtyPicker } from "@/components/auth/specialist/MarketplaceSpecialtyPicker";
+import { SpecialistWorkSpotFields } from "@/components/dashboard/specialist/SpecialistWorkSpotFields";
+import { SpecialistRightFitFields } from "@/components/dashboard/specialist/SpecialistRightFitFields";
+import { SpecialistFaqFields } from "@/components/dashboard/specialist/SpecialistFaqFields";
+import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import {
+  ChevronLeftIcon,
+  MenuPencilIcon,
+} from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
 import { useManagedSpecialistProfile } from "@/hooks/useManagedSpecialistProfile";
-import { lookupZipPlace } from "@/lib/geo/zip-place-lookup";
-import { buildServiceAreaDisplay } from "@/lib/specialist-service-area";
-import { isValidZipCode, normalizeZipCode } from "@/lib/zip-to-marketplace-city";
+import { useSpecialistSettingsFieldFocus } from "@/hooks/useSpecialistSettingsFieldFocus";
+import { useSpecialistSettingsKeyboard } from "@/hooks/useSpecialistSettingsKeyboard";
+import { useTrainerWithOverrides } from "@/hooks/useTrainerWithOverrides";
 import {
-  getProfileAccentRgb,
-  normalizeProfileStyle,
   PROFILE_ACCENT_OPTIONS,
-  PROFILE_AVATAR_FRAME_OPTIONS,
-  PROFILE_NAME_FONT_OPTIONS,
   type ProfileAccentId,
-  type ProfileAvatarFrameId,
-  type ProfileNameFontId,
 } from "@/lib/specialist-profile-style";
 import {
   EMPTY_CERTIFICATION,
   cloneSpecialistProfileEditForm,
+  overlayProfileSectionDraft,
 } from "@/lib/specialist-profile-overrides";
+import {
+  applyPrimaryWorkSpot,
+  applySecondaryWorkSpot,
+  clearSecondaryWorkSpot,
+  hasWorkSpotContent,
+  primaryWorkSpotFromForm,
+  secondaryWorkSpotFromForm,
+} from "@/lib/specialist-work-spots";
 import { cn } from "@/lib/utils";
 import type { SpecialistProfileEditForm } from "@/types/specialist-profile-edit";
 import type { SpecialistServiceType } from "@/types/specialist-service-area";
@@ -55,15 +64,59 @@ import {
   SPECIALIST_SERVICE_TYPE_OPTIONS,
   TRAVEL_TO_CLIENTS_OPTIONS,
 } from "@/types/specialist-service-area";
-import { GENDER_OPTIONS } from "@/constants/specialist-onboarding-options";
+import {
+  COACHING_STYLE_OPTIONS,
+  formatCoachingStyleSelection,
+  GENDER_OPTIONS,
+  parseCoachingStyleSelection,
+} from "@/constants/specialist-onboarding-options";
 import { parseGender } from "@/lib/gender";
+import { canonicalizeProfessionLabel } from "@/lib/profession-category";
+import { ProfileEditChipGroup } from "@/components/dashboard/specialist/ProfileEditSection";
+import { SpecialistPricingFields } from "@/components/dashboard/specialist/SpecialistPricingOfferingsFields";
+import { FREE_FIRST_SESSION_LABEL, trainerOffersFreeFirstSession } from "@/lib/free-first-session";
 import type { Trainer } from "@/types/trainer";
+import type { TrainerCityRanking } from "@/data/city-rankings";
+import type { SpecialistLead } from "@/types/specialist-dashboard";
+import {
+  SPECIALIST_DASHBOARD_EDIT_HREF,
+  SPECIALIST_DASHBOARD_INQUIRIES_HREF,
+  SPECIALIST_DASHBOARD_PATH,
+  SPECIALIST_DASHBOARD_PROFILE_TAB_HREF,
+} from "@/lib/auth-routes";
+import { isMonetizationEnabled } from "@/lib/monetization";
+import { parseMembershipPlan } from "@/lib/specialist-premium";
+import {
+  applyPublicMembershipVisibility,
+  resolveOwnerLiveLockedIntro,
+} from "@/lib/specialist-public-listing";
+import { getApprovedSpecialistProfileById } from "@/lib/approved-specialist-profiles-store";
+import { overlayGoogleSocialIfMissing } from "@/lib/google-reviews-display";
+import { trainerMatchesPublicKey } from "@/lib/trainer-profile-path";
+import { updatePassword } from "@/lib/auth/marketplace-auth";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
+type ProfilePreviewMode = "edit" | "live" | "inquiries";
 const LOCK_CLASS = "specialist-live-edit-open";
+const EDIT_PAGE_LOCK_CLASS = "specialist-edit-profile-open";
+const MIN_PASSWORD_LENGTH = 8;
+const LIVE_PAGE_LOCK_CLASS = "specialist-live-profile-open";
 const LIVE_PROFILE_ANCHOR_ID = "specialist-live-profile";
+
+function previewModeFromSearch(
+  viewParam: string,
+  conversationParam: string
+): ProfilePreviewMode {
+  if (conversationParam || viewParam === "inquiries") return "inquiries";
+  if (viewParam === "edit") return "edit";
+  return "live";
+}
 
 type SectionId =
   | "hero"
+  | "intro-video"
+  | "videos"
+  | "avatar"
   | "name"
   | "headline"
   | "profession"
@@ -71,48 +124,65 @@ type SectionId =
   | "specialties"
   | "bio"
   | "philosophy"
+  | "faqs"
   | "ideal-clients"
   | "service-area"
   | "session-experience"
   | "credentials"
   | "social"
   | "pricing"
+  | "free-first-session"
   | "contact"
   | "gender"
-  | "experience"
-  | "profile-style"
-  | "featured-specialties";
+  | "profile-style";
 
 const SECTION_TITLES: Record<SectionId, string> = {
-  hero: "Photos",
+  hero: "Pics/Vids/Slideshow",
+  "intro-video": "Intro video",
+  videos: "Videos",
+  avatar: "Profile photo",
   name: "Business name",
   headline: "Headline",
   profession: "Category",
-  transformations: "Client transformations",
+  transformations: "Client Results",
   specialties: "Specialties",
   bio: "Bio",
   philosophy: "Coaching style",
-  "ideal-clients": "Best for",
+  faqs: "FAQs",
+  "ideal-clients": "Are we the right fit?",
   "service-area": "Service area & location",
-  "session-experience": "Session experience",
+  "session-experience": "Training options",
   credentials: "Credentials",
   social: "Connect",
   pricing: "Pricing",
-  contact: "Contact",
+  "free-first-session": FREE_FIRST_SESSION_LABEL,
+  contact: "Account details",
   gender: "Gender",
-  experience: "Experience",
-  "profile-style": "Profile style",
-  "featured-specialties": "Featured specialties",
+  "profile-style": "Ambience glow",
 };
 
 interface SpecialistDashboardProfilePreviewProps {
   trainer: Trainer;
   editable?: boolean;
   isPremium?: boolean;
+  isProPlus?: boolean;
   isLivePublished?: boolean;
-  planBadgeLabel?: string;
+  chromeStatus?: "live" | "pending";
   focusSection?: string | null;
   onClearFocus?: () => void;
+  onUpgrade?: () => void;
+  onSignOut?: () => void;
+  onReplayWalkthrough?: () => void;
+  cityRanking?: TrainerCityRanking | null;
+  inquiryLeads?: SpecialistLead[];
+  inquiriesLoading?: boolean;
+  inquirySenderUserId?: string;
+  initialConversationId?: string | null;
+  onOpenInquiryLead?: (lead: SpecialistLead) => void;
+  onCloseInquiryThread?: () => void;
+  onHideInquiryLead?: (id: string) => void | Promise<void>;
+  onMarkInquiryLeadsRead?: (ids: string[]) => void | Promise<void>;
+  onMarkInquiryLeadsUnread?: (ids: string[]) => void | Promise<void>;
 }
 
 function mapTargetSectionToSectionId(target: string | null | undefined): SectionId | null {
@@ -120,10 +190,20 @@ function mapTargetSectionToSectionId(target: string | null | undefined): Section
   const lower = target.toLowerCase().trim();
   switch (lower) {
     case "photo":
-    case "hero":
     case "avatar":
     case "picture":
+    case "profile-photo":
+      return "avatar";
+    case "hero":
+    case "slideshow":
+    case "pictures":
+    case "videos":
+    case "video":
       return "hero";
+    case "intro-video":
+    case "intro":
+    case "meet":
+      return "intro-video";
     case "name":
     case "business-name":
       return "name";
@@ -137,12 +217,17 @@ function mapTargetSectionToSectionId(target: string | null | undefined): Section
     case "pricing":
     case "rates":
       return "pricing";
+    case "free-first-session":
+    case "free-first":
+    case "first-session":
+      return "free-first-session";
     case "bio":
     case "about":
       return "bio";
     case "booking":
     case "session-experience":
     case "experience-booking":
+    case "training-options":
       return "session-experience";
     case "specialties":
     case "specialty":
@@ -163,161 +248,29 @@ function mapTargetSectionToSectionId(target: string | null | undefined): Section
     case "contact":
     case "phone":
     case "email":
+    case "account":
+    case "account-details":
+    case "password":
       return "contact";
     case "gender":
       return "gender";
-    case "experience":
-    case "years-experience":
-      return "experience";
     case "profile-style":
     case "style":
       return "profile-style";
     case "featured-specialties":
-      return "featured-specialties";
+      return "specialties";
+    case "philosophy":
+    case "coaching-style":
+      return "philosophy";
+    case "ideal-clients":
+    case "ideal":
+      return "ideal-clients";
+    case "faqs":
+    case "faq":
+      return "faqs";
     default:
       return null;
   }
-}
-
-function nonEmptyStrings(items: string[] | null | undefined): string[] {
-  if (!Array.isArray(items)) return [];
-  return items.filter(
-    (item) => typeof item === "string" && item.trim().length > 0
-  );
-}
-
-function hasTransformationPhotos(trainer: Trainer): boolean {
-  if (!Array.isArray(trainer.clientTransformations)) return false;
-  return trainer.clientTransformations.some((photo) => {
-    if (!photo || typeof photo !== "object") return false;
-    return typeof photo.src === "string" && photo.src.trim().length > 0;
-  });
-}
-
-function hasCertifications(trainer: Trainer): boolean {
-  return (
-    Array.isArray(trainer.certifications) &&
-    trainer.certifications.some(
-      (cert) => cert && typeof cert.name === "string" && cert.name.trim()
-    )
-  );
-}
-
-function hasSocialLinks(trainer: Trainer): boolean {
-  const social = trainer.social;
-  if (!social) return false;
-  return [social.instagram, social.twitter, social.linkedin, social.website, social.tiktok].some(
-    (url) => typeof url === "string" && url.trim().length > 0
-  );
-}
-
-function NeedsCompletionPanel({ title }: { title: string }) {
-  return (
-    <ProfileSection
-      variant="panel"
-      className="specialist-live-needs"
-      aria-label={`${title} — needs completion`}
-    >
-      <ProfileSectionHeader title={title} />
-      <div className="profile-section-body">
-        <p className="specialist-live-needs__label">Needs completion</p>
-        <p className="specialist-live-needs__hint">
-          Clients won’t see this section until you add it. Tap Edit to fill it in.
-        </p>
-      </div>
-    </ProfileSection>
-  );
-}
-
-function LiveEditZone({
-  label,
-  canEdit,
-  onEdit,
-  children,
-  className,
-  incomplete = false,
-}: {
-  label: string;
-  canEdit: boolean;
-  onEdit: () => void;
-  children: ReactNode;
-  className?: string;
-  incomplete?: boolean;
-}) {
-  if (!canEdit) {
-    return <div className={className}>{children}</div>;
-  }
-
-  function handleZoneClick(event: MouseEvent<HTMLDivElement>) {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (
-      target.closest(
-        "a, button, input, textarea, select, [role='button'], [data-live-edit-ignore]"
-      )
-    ) {
-      return;
-    }
-    onEdit();
-  }
-
-  return (
-    <div
-      className={cn(
-        "specialist-live-zone",
-        incomplete && "specialist-live-zone--incomplete",
-        className
-      )}
-      onClick={handleZoneClick}
-    >
-      <button
-        type="button"
-        className="smoac-control specialist-live-zone__edit"
-        aria-label={`Edit ${label}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onEdit();
-        }}
-      >
-        Edit
-      </button>
-      <div className="specialist-live-zone__content">{children}</div>
-    </div>
-  );
-}
-
-/** Owner edit tab: always show section. Client-like: hide when empty. */
-function OwnerOrClientSection({
-  canEdit,
-  complete,
-  title,
-  onEdit,
-  children,
-  className,
-}: {
-  canEdit: boolean;
-  complete: boolean;
-  title: string;
-  onEdit: () => void;
-  children: ReactNode;
-  className?: string;
-}) {
-  if (!canEdit) {
-    if (!complete) return null;
-    return <div className={className}>{children}</div>;
-  }
-
-  return (
-    <LiveEditZone
-      label={title}
-      canEdit
-      onEdit={onEdit}
-      incomplete={!complete}
-      className={className}
-    >
-      {complete ? children : <NeedsCompletionPanel title={title} />}
-    </LiveEditZone>
-  );
 }
 
 function LiveEditSheet({
@@ -327,16 +280,34 @@ function LiveEditSheet({
   onSave,
   children,
   variant = "default",
+  isLiveListing = false,
+  subtitle,
+  saveLabel,
+  saveAttention = false,
 }: {
   title: string;
   saving: boolean;
   onClose: () => void;
   onSave: () => void;
   children: ReactNode;
-  variant?: "default" | "photos";
+  variant?: "default" | "photos" | "pricing" | "intro";
+  isLiveListing?: boolean;
+  subtitle?: string;
+  saveLabel?: string;
+  saveAttention?: boolean;
 }) {
   const titleId = useId();
+  const sheetRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
+  const [focusRoot, setFocusRoot] = useState<HTMLDivElement | null>(null);
+  const setSheetNode = useCallback((node: HTMLDivElement | null) => {
+    sheetRef.current = node;
+    setFocusRoot((current) => (current === node ? current : node));
+  }, []);
+  useSpecialistSettingsFieldFocus(focusRoot);
+  const pickerGuardUntilRef = useRef(0);
+  const pickerOpenRef = useRef(false);
+  useSpecialistSettingsKeyboard(focusRoot, pickerOpenRef);
 
   useEffect(() => {
     setMounted(true);
@@ -346,29 +317,109 @@ function LiveEditSheet({
     document.body.classList.add(LOCK_CLASS);
     document.documentElement.classList.add(LOCK_CLASS);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) onClose();
+      if (event.key !== "Escape" || saving) return;
+      if (document.querySelector(".profile-photo-cropper")) return;
+      onClose();
     };
+    const fileInputFrom = (event: Event): HTMLInputElement | null => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement && target.type === "file") {
+        return target;
+      }
+      if (target instanceof Element) {
+        const input = target
+          .closest("label")
+          ?.querySelector("input[type='file']");
+        if (input instanceof HTMLInputElement) return input;
+      }
+      return null;
+    };
+    const armPickerGuard = (event: Event) => {
+      const input = fileInputFrom(event);
+      if (!input) return;
+      pickerOpenRef.current = true;
+      const isVideo =
+        (input.accept || "").includes("video") ||
+        (input.files?.[0]?.type || "").startsWith("video/");
+      pickerGuardUntilRef.current = Date.now() + (isVideo ? 12000 : 1600);
+    };
+    const releasePickerGuard = (event: Event) => {
+      if (!fileInputFrom(event)) return;
+      window.setTimeout(() => {
+        pickerOpenRef.current = false;
+      }, 350);
+    };
+    const onWindowFocus = () => {
+      window.setTimeout(() => {
+        pickerOpenRef.current = false;
+      }, 350);
+    };
+    document.addEventListener("click", armPickerGuard, true);
+    document.addEventListener("change", releasePickerGuard, true);
+    document.addEventListener("cancel", releasePickerGuard, true);
+    window.addEventListener("focus", onWindowFocus);
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.classList.remove(LOCK_CLASS);
       document.documentElement.classList.remove(LOCK_CLASS);
+      document.removeEventListener("click", armPickerGuard, true);
+      document.removeEventListener("change", releasePickerGuard, true);
+      document.removeEventListener("cancel", releasePickerGuard, true);
+      window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose, saving]);
 
+  function requestClose() {
+    if (saving) return;
+    if (document.querySelector(".profile-photo-cropper")) return;
+    if (Date.now() < pickerGuardUntilRef.current) return;
+    onClose();
+  }
+
   if (!mounted) return null;
 
   return createPortal(
-    <div className="specialist-live-sheet" role="presentation">
+    <div
+      ref={setSheetNode}
+      className={cn(
+        "specialist-live-sheet",
+        variant === "intro" && "specialist-live-sheet--intro"
+      )}
+      role="presentation"
+    >
       <button
         type="button"
         className="specialist-live-sheet__backdrop"
         aria-label="Close editor"
         disabled={saving}
-        onClick={onClose}
+        onPointerDown={(event) => {
+          event.currentTarget.dataset.sheetBackdropArmed = "true";
+        }}
+        onClick={(event) => {
+          /* Ignore ghost clicks after the iOS photo picker closes. */
+          if (event.currentTarget.dataset.sheetBackdropArmed !== "true") return;
+          delete event.currentTarget.dataset.sheetBackdropArmed;
+          const active = document.activeElement;
+          const sheet = sheetRef.current;
+          if (
+            sheet &&
+            (active instanceof HTMLInputElement ||
+              active instanceof HTMLTextAreaElement) &&
+            sheet.contains(active)
+          ) {
+            active.blur();
+            return;
+          }
+          requestClose();
+        }}
       />
       <div
-        className="specialist-live-sheet__dialog"
+        className={cn(
+          "specialist-live-sheet__dialog",
+          variant === "pricing" && "specialist-live-sheet__dialog--pricing",
+          variant === "intro" && "specialist-live-sheet__dialog--intro"
+        )}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -377,9 +428,15 @@ function LiveEditSheet({
           <h2 id={titleId} className="specialist-live-sheet__title">
             {title}
           </h2>
-          {variant === "photos" ? (
+          {subtitle ? (
+            <p className="specialist-live-sheet__sub">{subtitle}</p>
+          ) : variant === "photos" ? (
             <p className="specialist-live-sheet__sub">
               Tap to replace · Save when done
+            </p>
+          ) : variant === "pricing" ? (
+            <p className="specialist-live-sheet__sub">
+              Set how your pricing appears across your profile and marketplace.
             </p>
           ) : (
             <p className="specialist-live-sheet__sub">
@@ -390,48 +447,196 @@ function LiveEditSheet({
         </div>
         <div className="specialist-live-sheet__body">{children}</div>
         <div className="specialist-live-sheet__actions">
-          <button
-            type="button"
-            className="smoac-control specialist-live-sheet__save"
-            disabled={saving}
-            onClick={onSave}
+          <div
+            className={cn(
+              "specialist-live-sheet__save-wrap",
+              saveAttention &&
+                !saving &&
+                "specialist-live-sheet__save-wrap--attention"
+            )}
           >
-            {saving
-              ? "Publishing…"
-              : variant === "photos"
-                ? "Save"
-                : "Save changes — goes live"}
-          </button>
+            <span className="specialist-live-sheet__save-glow" aria-hidden />
+            <button
+              type="button"
+              className="smoac-control specialist-live-sheet__save"
+              disabled={saving}
+              onClick={onSave}
+            >
+              {saving
+                ? variant === "intro"
+                  ? "Saving…"
+                  : "Publishing…"
+                : saveLabel
+                  ? saveLabel
+                  : variant === "photos"
+                    ? "Save"
+                    : "Save changes — goes live"}
+            </button>
+          </div>
           <button
             type="button"
             className="smoac-control specialist-live-sheet__cancel"
             disabled={saving}
-            onClick={onClose}
+            onClick={requestClose}
           >
             Cancel
           </button>
         </div>
       </div>
+      {saving ? (
+        <div
+          className="specialist-publishing-overlay"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label={
+            variant === "intro"
+              ? "Saving intro video"
+              : variant === "photos"
+                ? "Saving photos"
+                : isLiveListing
+                  ? "Posting live"
+                  : "Saving your profile"
+          }
+        >
+          <div className="specialist-publishing-overlay__panel">
+            <SmoacSavingMark
+              label={
+                variant === "intro"
+                  ? "Saving intro video"
+                  : variant === "photos"
+                    ? "Saving photos"
+                    : isLiveListing
+                      ? "Posting live"
+                      : "Saving your profile"
+              }
+            />
+          </div>
+        </div>
+      ) : null}
     </div>,
     document.body
   );
 }
 
+function LiveProfileChrome({
+  status = "live",
+  onOpenEdit,
+  onSignOut,
+}: {
+  status?: "live" | "pending";
+  onOpenEdit: () => void;
+  onSignOut?: () => void;
+}) {
+  const isPending = status === "pending";
+  return (
+    <header
+      className={cn(
+        "specialist-live-chrome",
+        isPending && "specialist-live-chrome--pending"
+      )}
+    >
+      <span className="specialist-live-chrome__spacer" aria-hidden />
+      <h1
+        className={cn(
+          "specialist-live-chrome__title",
+          isPending && "specialist-live-chrome__title--pending"
+        )}
+      >
+        <span
+          className="specialist-live-chrome__title-cluster"
+          data-tour={isPending ? undefined : "live-title"}
+        >
+          <span
+            className={cn(
+              "specialist-live-chrome__live-dot",
+              isPending && "specialist-live-chrome__live-dot--pending"
+            )}
+            aria-hidden
+          />
+          {isPending ? "Pending" : "Live view"}
+        </span>
+      </h1>
+      {isPending ? (
+        onSignOut ? (
+          <FastActivateButton
+            className="smoac-control specialist-live-chrome__btn specialist-live-chrome__btn--signout"
+            onActivate={onSignOut}
+          >
+            Sign out
+          </FastActivateButton>
+        ) : (
+          <span className="specialist-live-chrome__spacer" aria-hidden />
+        )
+      ) : (
+        <FastActivateButton
+          className="smoac-control specialist-live-chrome__btn specialist-live-chrome__btn--edit"
+          aria-label="Edit profile"
+          data-tour="edit-profile"
+          onActivate={onOpenEdit}
+        >
+          <MenuPencilIcon className="specialist-live-chrome__icon" />
+        </FastActivateButton>
+      )}
+    </header>
+  );
+}
+
+function EditProfilePageChrome({
+  titleId,
+  onBack,
+}: {
+  titleId: string;
+  onBack: () => void;
+}) {
+  return (
+    <header className="specialist-edit-profile-page__chrome">
+      <FastActivateButton
+        className="smoac-control specialist-edit-profile-page__back"
+        aria-label="Back to live profile"
+        onActivate={onBack}
+      >
+        <ChevronLeftIcon className="specialist-edit-profile-page__back-icon" />
+      </FastActivateButton>
+      <h1 id={titleId} className="specialist-edit-profile-page__title">
+        Edit Profile
+      </h1>
+      <span className="specialist-edit-profile-page__spacer" aria-hidden />
+    </header>
+  );
+}
+
 /**
- * Edit profile tab — Instagram-style list for owners; live preview for
- * read-only / pending views. Saves use the same managed profile path.
+ * Specialist Profile tab — live marketplace view by default. Edit opens
+ * from the live header. Inquiries is its own tab.
  */
 export function SpecialistDashboardProfilePreview({
   trainer: trainerProp,
   editable = false,
   isPremium = false,
+  isProPlus = false,
   isLivePublished = false,
-  planBadgeLabel,
+  chromeStatus,
   focusSection = null,
   onClearFocus,
+  onUpgrade,
+  onSignOut,
+  onReplayWalkthrough,
+  cityRanking = null,
+  inquiryLeads = [],
+  inquiriesLoading = false,
+  inquirySenderUserId,
+  initialConversationId = null,
+  onOpenInquiryLead,
+  onCloseInquiryThread,
+  onHideInquiryLead,
+  onMarkInquiryLeadsRead,
+  onMarkInquiryLeadsUnread,
 }: SpecialistDashboardProfilePreviewProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { showToast } = useToast();
+  const editTitleId = useId();
   const {
     formDefaults,
     saveForm,
@@ -440,23 +645,203 @@ export function SpecialistDashboardProfilePreview({
     trainer: managedTrainer,
   } = useManagedSpecialistProfile();
 
-  const trainer = managedTrainer ?? trainerProp;
-  const isLiveListing = application?.profileStatus === "APPROVED";
+  const listing = managedTrainer ?? trainerProp;
+  const marketplaceTrainer = useTrainerWithOverrides(
+    trainerId ?? listing.id
+  );
+  const listingPlan = parseMembershipPlan(listing.membershipPlan);
+  const sessionPlan = isProPlus
+    ? "platinum"
+    : isPremium
+      ? "premium"
+      : "free";
+  /* Session entitlement wins. Stale catalog Pro must not keep a Free account live. */
+  const membershipPlan =
+    sessionPlan === "free"
+      ? "free"
+      : sessionPlan === "platinum" || listingPlan === "platinum"
+        ? "platinum"
+        : "premium";
+  const approvedListing = getApprovedSpecialistProfileById(
+    trainerId ?? listing.id
+  );
+  const isLiveListing =
+    isLivePublished || application?.profileStatus === "APPROVED";
+  const isPendingListing =
+    chromeStatus === "pending" ||
+    application?.profileStatus === "PENDING_APPROVAL";
+  const liveChromeStatus =
+    chromeStatus ?? (isPendingListing ? "pending" : "live");
+  const trainer = {
+    ...listing,
+    isPremium: membershipPlan !== "free",
+    membershipPlan,
+    social: overlayGoogleSocialIfMissing(
+      listing.social,
+      approvedListing?.social
+    ),
+    rating: listing.rating || approvedListing?.rating || 0,
+    reviewCount: listing.reviewCount || approvedListing?.reviewCount || 0,
+    reviewSources: listing.reviewSources ?? approvedListing?.reviewSources,
+  } as Trainer;
+  /* Live matches Marketplace for clients. */
+  const liveSource = {
+    ...((marketplaceTrainer ??
+      (isLiveListing && approvedListing ? approvedListing : listing)) as Trainer),
+    isPremium: membershipPlan !== "free",
+    membershipPlan,
+  } as Trainer;
+  const liveTrainer = isLiveListing
+    ? applyPublicMembershipVisibility(liveSource)
+    : liveSource;
+  const lockedPreviewIntro =
+    membershipPlan === "free"
+      ? resolveOwnerLiveLockedIntro(listing)
+      : undefined;
 
   const [editing, setEditing] = useState<SectionId | null>(null);
+  const [editBaseline, setEditBaseline] = useState<string | null>(null);
   const [draft, setDraft] = useState<SpecialistProfileEditForm | null>(null);
   const [saving, setSaving] = useState(false);
+  const [secondLocationOpen, setSecondLocationOpen] = useState(false);
   const [highlightedRow, setHighlightedRow] = useState<string | null>(null);
-
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  // Opens the thread on the next paint before the URL catches up.
+  const [pendingThreadId, setPendingThreadId] = useState<string | null>(null);
+  const threadRestoreRef = useRef<string | null>(null);
+  const urlConversationId = searchParams.get("c")?.trim() || "";
+  const conversationParam = pendingThreadId || urlConversationId;
+  const viewParam = pendingThreadId
+    ? "inquiries"
+    : searchParams.get("tab") === "clients"
+      ? "inquiries"
+      : searchParams.get("view")?.trim() || "";
+  const urlMode = previewModeFromSearch(viewParam, conversationParam);
+  // Button taps (Edit, Live, Inquiries) paint before the address updates.
+  const [modeOverride, setModeOverride] = useState<ProfilePreviewMode | null>(
+    null
+  );
+  const previewMode = modeOverride ?? urlMode;
+  const [portalReady, setPortalReady] = useState(false);
   const canEdit = editable && Boolean(formDefaults && trainerId);
+  const canEditLiveListing = Boolean(
+    canEdit &&
+      trainerId &&
+      trainerMatchesPublicKey(liveTrainer, trainerId)
+  );
+  const showLiveChrome = canEdit || isPendingListing;
+
+  useEffect(() => {
+    setPortalReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (modeOverride != null && modeOverride === urlMode) {
+      setModeOverride(null);
+    }
+  }, [modeOverride, urlMode]);
+
+  useEffect(() => {
+    if (!pendingThreadId) return;
+    const onInquiries =
+      searchParams.get("view") === "inquiries" ||
+      searchParams.get("tab") === "clients";
+    if (urlConversationId === pendingThreadId && onInquiries) {
+      // Keep the thread claimed briefly so a late replace back to the live
+      // profile is put back. A settled address is a finished open.
+      const timer = window.setTimeout(() => {
+        threadRestoreRef.current = null;
+        setPendingThreadId(null);
+      }, 800);
+      return () => window.clearTimeout(timer);
+    }
+    // The tap landed. The address has not picked up the thread yet.
+    if (onInquiries && !urlConversationId) return;
+    if (threadRestoreRef.current === pendingThreadId) {
+      setPendingThreadId(null);
+      return;
+    }
+    // Another update replaced the thread address with the live profile.
+    // Put the thread back once. A second leave (Profile tab) is intentional.
+    threadRestoreRef.current = pendingThreadId;
+    const next = new URLSearchParams(searchParams.toString());
+    next.set("tab", "profile");
+    next.set("view", "inquiries");
+    next.set("c", pendingThreadId);
+    router.replace(`${SPECIALIST_DASHBOARD_PATH}?${next.toString()}`, {
+      scroll: false,
+    });
+  }, [pendingThreadId, urlConversationId, searchParams, router]);
+
+  useEffect(() => {
+    if (previewMode !== "edit") {
+      setBillingOpen(false);
+      setPlanOpen(false);
+    }
+  }, [previewMode]);
+
+  useEffect(() => {
+    if (previewMode !== "edit") return;
+    document.body.classList.add(EDIT_PAGE_LOCK_CLASS);
+    document.documentElement.classList.add(EDIT_PAGE_LOCK_CLASS);
+    return () => {
+      document.body.classList.remove(EDIT_PAGE_LOCK_CLASS);
+      document.documentElement.classList.remove(EDIT_PAGE_LOCK_CLASS);
+    };
+  }, [previewMode]);
+
+  useEffect(() => {
+    if (!showLiveChrome || previewMode !== "live") return;
+    document.body.classList.add(LIVE_PAGE_LOCK_CLASS);
+    document.documentElement.classList.add(LIVE_PAGE_LOCK_CLASS);
+    return () => {
+      document.body.classList.remove(LIVE_PAGE_LOCK_CLASS);
+      document.documentElement.classList.remove(LIVE_PAGE_LOCK_CLASS);
+    };
+  }, [showLiveChrome, previewMode]);
+
+  function replacePreviewMode(next: ProfilePreviewMode) {
+    if (isPendingListing && next !== "live" && next !== "edit") return;
+    threadRestoreRef.current = null;
+    setPendingThreadId(null);
+    setModeOverride(next);
+    if (next === "inquiries") {
+      router.push(SPECIALIST_DASHBOARD_INQUIRIES_HREF, { scroll: false });
+      return;
+    }
+    if (next === "edit") {
+      router.push(SPECIALIST_DASHBOARD_EDIT_HREF, { scroll: false });
+      return;
+    }
+    router.push(SPECIALIST_DASHBOARD_PROFILE_TAB_HREF, { scroll: false });
+  }
 
   useEffect(() => {
     const target =
       focusSection || searchParams.get("focus") || searchParams.get("section");
     const mapped = mapTargetSectionToSectionId(target);
     if (!mapped) return;
+    if (viewParam === "inquiries" || conversationParam) {
+      if (focusSection) onClearFocus?.();
+      return;
+    }
 
     setHighlightedRow(mapped);
+
+    if (viewParam !== "edit") {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", "profile");
+      params.set("view", "edit");
+      router.replace(
+        `${SPECIALIST_DASHBOARD_PATH}?${params.toString()}`,
+        { scroll: false }
+      );
+    }
 
     const scrollTimer = window.setTimeout(() => {
       const el =
@@ -476,17 +861,75 @@ export function SpecialistDashboardProfilePreview({
       window.clearTimeout(scrollTimer);
       window.clearTimeout(clearTimer);
     };
-  }, [focusSection, searchParams, onClearFocus]);
+  }, [
+    focusSection,
+    searchParams,
+    onClearFocus,
+    viewParam,
+    conversationParam,
+    router,
+  ]);
+
+  function openEditSection(id: IgEditRowId) {
+    if (id === "plan" || id === "billing") {
+      if (!isMonetizationEnabled()) return;
+    }
+    if (id === "plan") {
+      setPlanOpen(true);
+      return;
+    }
+    if (id === "billing") {
+      setBillingOpen(true);
+      return;
+    }
+    startEdit(id);
+  }
 
   function startEdit(section: SectionId) {
+    if (section === "videos") {
+      startEdit("hero");
+      return;
+    }
     if (!canEdit || !formDefaults) return;
+    if (section === "free-first-session" && !isPremium) {
+      onUpgrade?.();
+      return;
+    }
+    if (section === "intro-video" && !isPremium) {
+      onUpgrade?.();
+      return;
+    }
+    if (section === "transformations" && !isProPlus) {
+      onUpgrade?.();
+      return;
+    }
+    const next = cloneSpecialistProfileEditForm(formDefaults);
+    if (section === "philosophy") {
+      next.trainingStyle = formatCoachingStyleSelection(
+        parseCoachingStyleSelection(next.trainingStyle)
+      );
+    }
+    if (section === "profession") {
+      next.profession =
+        canonicalizeProfessionLabel(next.profession) ?? next.profession;
+    }
     setEditing(section);
-    setDraft(cloneSpecialistProfileEditForm(formDefaults));
+    setDraft(next);
+    setEditBaseline(JSON.stringify(next));
+    setSecondLocationOpen(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError(null);
   }
 
   function cancelEdit() {
     setEditing(null);
+    setEditBaseline(null);
     setDraft(null);
+    setSecondLocationOpen(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError(null);
   }
 
   function patch<K extends keyof SpecialistProfileEditForm>(
@@ -497,57 +940,131 @@ export function SpecialistDashboardProfilePreview({
   }
 
   async function publish() {
-    if (!draft) return;
+    if (!draft || !formDefaults || !editing) return;
     setSaving(true);
-    const result = await saveForm(draft);
-    setSaving(false);
-    if (result.ok) {
+    try {
+      const payload = overlayProfileSectionDraft(formDefaults, draft, editing);
+      const result = await saveForm(payload);
+      if (result.ok) {
+        showToast({
+          type: "success",
+          message: isLiveListing
+            ? "Saved — changes are live on Marketplace."
+            : "Saved — still under review (not public yet).",
+        });
+        cancelEdit();
+        return;
+      }
       showToast({
-        type: "success",
-        message: isLiveListing
-          ? "Saved — changes are live on Marketplace."
-          : "Saved — still under review (not public yet).",
+        type: "info",
+        message: result.ok === false ? result.error : "Unable to save changes",
       });
-      cancelEdit();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handlePasswordReset() {
+    setPasswordError(null);
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setPasswordError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
-    showToast({
-      type: "info",
-      message: result.ok === false ? result.error : "Unable to save changes",
-    });
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Passwords do not match.");
+      return;
+    }
+    setPasswordBusy(true);
+    const result = await updatePassword(newPassword);
+    setPasswordBusy(false);
+    if (!result.ok) {
+      setPasswordError(result.message);
+      return;
+    }
+    setNewPassword("");
+    setConfirmPassword("");
+    showToast({ type: "success", message: "Password updated." });
   }
 
   const form = draft;
-  const profileStyle = normalizeProfileStyle(trainer.profileStyle);
-  const pageStyle = {
-    "--profile-accent-rgb": getProfileAccentRgb(profileStyle.accent),
-  } as CSSProperties;
+  const profileDirty =
+    editBaseline != null &&
+    draft != null &&
+    JSON.stringify(draft) !== editBaseline;
+  const selectedProfession = form
+    ? canonicalizeProfessionLabel(form.profession)
+    : null;
 
   const editSheet =
     editing && form ? (
       <LiveEditSheet
         title={SECTION_TITLES[editing]}
         saving={saving}
+        isLiveListing={isLiveListing}
         onClose={cancelEdit}
         onSave={() => void publish()}
-        variant={editing === "hero" ? "photos" : "default"}
+        saveAttention={profileDirty}
+        subtitle={
+          editing === "intro-video"
+            ? "Show clients who you are."
+            : editing === "contact"
+              ? "Clients reach you through SMOAC. Your email stays off the public profile. Password is only for signing in."
+              : undefined
+        }
+        saveLabel={editing === "intro-video" ? "Save intro video" : undefined}
+        variant={
+          editing === "intro-video"
+            ? "intro"
+            : editing === "hero" || editing === "avatar"
+              ? "photos"
+              : editing === "pricing"
+                ? "pricing"
+                : "default"
+        }
       >
+        {editing === "avatar" ? (
+          <div className="specialist-dash-profile__fields">
+            <ProfileMediaUploadField
+              label="Profile photo"
+              value={form.profilePhotoUrl}
+              specialistId={trainerId ?? application?.id ?? trainer.id}
+              onChange={(value) => patch("profilePhotoUrl", value)}
+            />
+          </div>
+        ) : null}
+
         {editing === "hero" ? (
           <div className="specialist-dash-profile__fields">
             <SpecialistProfileMediaEditor
-              profilePhotoUrl={form.profilePhotoUrl}
               coverImageUrl={form.coverImageUrl}
               photoNotes={form.photoNotes}
               slideshowFramesJson={form.slideshowFramesJson}
+              headerMediaOrder={form.headerMediaOrder}
               videoNotes={form.videoNotes}
-              pinnedPhotos={form.pinnedPhotos}
+              videoPostersJson={form.videoPostersJson}
               isPremium={isPremium}
-              specialistId={trainerId}
+              isProPlus={isProPlus}
+              specialistId={trainerId ?? application?.id ?? trainer.id}
+              onUpgrade={onUpgrade}
               onChange={(next) => {
                 setDraft((prev) => (prev ? { ...prev, ...next } : prev));
               }}
             />
           </div>
+        ) : null}
+
+        {editing === "intro-video" ? (
+          <SpecialistIntroVideoEditor
+            introVideoUrl={form.introVideoUrl}
+            introVideoPosterJson={form.introVideoPosterJson}
+            isPremium={isPremium}
+            specialistId={trainerId ?? application?.id ?? trainer.id}
+            showHeading={false}
+            onUpgrade={onUpgrade}
+            onChange={(next) => {
+              setDraft((prev) => (prev ? { ...prev, ...next } : prev));
+            }}
+          />
         ) : null}
 
         {editing === "name" ? (
@@ -573,35 +1090,25 @@ export function SpecialistDashboardProfilePreview({
         ) : null}
 
         {editing === "profession" ? (
-          <label className="login-field">
-            <span className="login-field__label">Category</span>
-            <select
-              className="login-field__input dashboard-edit-select profile-edit-input"
-              value={form.profession}
-              onChange={(e) => patch("profession", e.target.value)}
-            >
-              {MAIN_PROFESSION_CATEGORIES.map((profession) => (
-                <option key={profession} value={profession}>
-                  {profession}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ProfileEditChipGroup
+            label="Category"
+            options={MAIN_PROFESSION_CATEGORIES}
+            selected={selectedProfession ? [selectedProfession] : []}
+            onChange={(next) => patch("profession", next[0] ?? "")}
+            hint="Choose one of the eleven marketplace categories."
+          />
         ) : null}
 
         {editing === "transformations" ? (
-          <label className="login-field">
-            <span className="login-field__label">
-              Transformation photo URLs (one per line)
-            </span>
-            <textarea
-              className="login-field__input dashboard-edit-textarea profile-edit-input"
-              rows={6}
-              value={form.transformationNotes}
-              onChange={(e) => patch("transformationNotes", e.target.value)}
-              placeholder="https://…"
-            />
-          </label>
+          <SpecialistTransformationsEditor
+            transformationNotes={form.transformationNotes}
+            isProPlus={isProPlus}
+            specialistId={trainerId ?? application?.id ?? trainer.id}
+            onUpgrade={onUpgrade}
+            onChange={(transformationNotes) =>
+              patch("transformationNotes", transformationNotes)
+            }
+          />
         ) : null}
 
         {editing === "bio" ? (
@@ -620,216 +1127,196 @@ export function SpecialistDashboardProfilePreview({
         {editing === "specialties" ? (
           <div>
             <p className="login-field__label">Specialties</p>
-            <div className="dashboard-edit-chip-grid">
-              {marketplaceSpecialtyOptions.map((specialty) => {
-                const active = form.specialty.includes(specialty);
-                return (
-                  <button
-                    key={specialty}
-                    type="button"
-                    className={
-                      active
-                        ? "dashboard-edit-chip dashboard-edit-chip--active"
-                        : "dashboard-edit-chip"
-                    }
-                    onClick={() => {
-                      const next = active
-                        ? form.specialty.filter((item) => item !== specialty)
-                        : [...form.specialty, specialty];
-                      setDraft((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              specialty: next,
-                              homepageSpecialties:
-                                prev.homepageSpecialties.filter((item) =>
-                                  next.includes(item)
-                                ),
-                            }
-                          : prev
-                      );
-                    }}
-                    aria-pressed={active}
-                  >
-                    {specialty}
-                  </button>
-                );
-              })}
-            </div>
+            <MarketplaceSpecialtyPicker
+              selected={form.specialty}
+              homepageSpecialties={form.homepageSpecialties}
+              onChange={({ specialty, homepageSpecialties }) =>
+                setDraft((prev) =>
+                  prev ? { ...prev, specialty, homepageSpecialties } : prev
+                )
+              }
+            />
           </div>
         ) : null}
 
         {editing === "philosophy" ? (
-          <textarea
-            className="login-field__input dashboard-edit-textarea profile-edit-input"
-            rows={4}
-            value={form.trainingStyle}
-            onChange={(e) => patch("trainingStyle", e.target.value)}
-            placeholder="How you coach and what drives results"
+          <ProfileEditChipGroup
+            label="Coaching style"
+            options={COACHING_STYLE_OPTIONS}
+            selected={parseCoachingStyleSelection(form.trainingStyle)}
+            onChange={(next) =>
+              patch("trainingStyle", formatCoachingStyleSelection(next))
+            }
+            multiple
+            hint="Select every style that fits how you coach."
           />
         ) : null}
 
         {editing === "ideal-clients" ? (
-          <textarea
-            className="login-field__input dashboard-edit-textarea profile-edit-input"
-            rows={4}
+          <SpecialistRightFitFields
             value={form.servicesOffered}
-            onChange={(e) => patch("servicesOffered", e.target.value)}
-            placeholder="Who you help best and the services you offer"
+            onChange={(next) => patch("servicesOffered", next)}
+          />
+        ) : null}
+
+        {editing === "faqs" ? (
+          <SpecialistFaqFields
+            value={form.faqAnswers}
+            onChange={(next) => patch("faqAnswers", next)}
           />
         ) : null}
 
         {editing === "service-area" ? (
-          <div className="specialist-dash-profile__fields">
-            {form.serviceType === "in-person" || form.serviceType === "both" ? (
-              <SpecialistPreciseLocationField
-                workAddress={form.workAddress}
-                locationPrecision={form.locationPrecision}
-                onDraftChange={(workAddress) => patch("workAddress", workAddress)}
-                onResolved={(value) => {
-                  setDraft((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          workAddress: value.workAddress,
-                          locationPrecision: "address",
-                          latitude: value.latitude,
-                          longitude: value.longitude,
-                          ...(value.zipCode ? { zipCode: value.zipCode } : {}),
-                          ...(value.city ? { city: value.city } : {}),
-                        }
-                      : prev
-                  );
-                }}
-                onCleared={() => {
-                  void (async () => {
-                    const zip = normalizeZipCode(form.zipCode);
-                    const result = isValidZipCode(zip)
-                      ? await lookupZipPlace(zip)
-                      : null;
-                    setDraft((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            workAddress: "",
-                            locationPrecision: "zip",
-                            latitude: result?.latitude ?? null,
-                            longitude: result?.longitude ?? null,
-                            ...(result?.city ? { city: result.city } : {}),
+          <div className="specialist-dash-profile__fields specialist-dash-profile__fields--service-area">
+            {(() => {
+              const showAddress =
+                form.serviceType === "in-person" || form.serviceType === "both";
+              const secondary = secondaryWorkSpotFromForm(form);
+              const showSecond =
+                secondLocationOpen || hasWorkSpotContent(secondary);
+              return (
+                <>
+                  <SpecialistWorkSpotFields
+                    value={primaryWorkSpotFromForm(form)}
+                    onChange={(spot) =>
+                      setDraft((prev) =>
+                        prev ? applyPrimaryWorkSpot(prev, spot) : prev
+                      )
+                    }
+                    showAddress={showAddress}
+                    heading="Primary facility"
+                    headingHint={
+                      showSecond
+                        ? "Maps and search use this pin only"
+                        : undefined
+                    }
+                    addressLabel="Exact primary facility address"
+                  />
+                  {showSecond ? (
+                    <SpecialistWorkSpotFields
+                      className="specialist-work-spot--secondary"
+                      value={secondary}
+                      onChange={(spot) =>
+                        setDraft((prev) =>
+                          prev ? applySecondaryWorkSpot(prev, spot) : prev
+                        )
+                      }
+                      showAddress={showAddress}
+                      heading="Secondary facility"
+                      headingHint="Shows on your profile — not a second map pin"
+                      addressLabel="Exact secondary facility address"
+                      addressHint="Clients see this on your profile. Explore still uses your primary facility."
+                      virtualHint="Virtual coaches don’t need a secondary facility address."
+                      onRemove={() => {
+                        setSecondLocationOpen(false);
+                        setDraft((prev) =>
+                          prev ? clearSecondaryWorkSpot(prev) : prev
+                        );
+                      }}
+                    />
+                  ) : showAddress ? (
+                    <div className="specialist-service-area-add-wrap">
+                      <button
+                        type="button"
+                        className="smoac-control specialist-service-area-add"
+                        onClick={() => setSecondLocationOpen(true)}
+                      >
+                        + Add a secondary facility
+                      </button>
+                      <p className="specialist-service-area-add__hint">
+                        Profile only — maps and search stay on your primary
+                        facility.
+                      </p>
+                    </div>
+                  ) : null}
+                  <div className="specialist-service-area-shared">
+                    <label className="login-field">
+                      <span className="login-field__label">Session format</span>
+                      <select
+                        className="login-field__input dashboard-edit-select profile-edit-input"
+                        value={form.serviceType}
+                        onChange={(e) => {
+                          const next = e.target.value as SpecialistServiceType;
+                          if (next === "virtual") {
+                            setDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    serviceType: next,
+                                    workAddress: "",
+                                    locationPrecision: "zip",
+                                    workAddress2: "",
+                                    locationPrecision2: "zip",
+                                  }
+                                : prev
+                            );
+                            return;
                           }
-                        : prev
-                    );
-                  })();
-                }}
-              />
-            ) : (
-              <p className="wizard-field-hint">
-                Virtual coaches don’t need a street address. Switch session
-                format below if you also train in person.
-              </p>
-            )}
-            <label className="login-field">
-              <span className="login-field__label">City</span>
-              <input
-                className="login-field__input profile-edit-input"
-                value={form.city}
-                onChange={(e) => patch("city", e.target.value)}
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">Neighborhood</span>
-              <input
-                className="login-field__input profile-edit-input"
-                value={form.neighborhood}
-                onChange={(e) => patch("neighborhood", e.target.value)}
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">ZIP code</span>
-              <input
-                className="login-field__input profile-edit-input"
-                inputMode="numeric"
-                autoComplete="postal-code"
-                value={form.zipCode}
-                onChange={(e) => patch("zipCode", e.target.value)}
-              />
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">Session format</span>
-              <select
-                className="login-field__input dashboard-edit-select profile-edit-input"
-                value={form.serviceType}
-                onChange={(e) => {
-                  const next = e.target.value as SpecialistServiceType;
-                  if (next === "virtual") {
-                    patch("serviceType", next);
-                    patch("workAddress", "");
-                    patch("locationPrecision", "zip");
-                    return;
-                  }
-                  patch("serviceType", next);
-                }}
-              >
-                {SPECIALIST_SERVICE_TYPE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">
-                Are you willing to travel to clients?
-              </span>
-              <select
-                className="login-field__input dashboard-edit-select profile-edit-input"
-                value={form.travelToClients}
-                onChange={(e) =>
-                  patch("travelToClients", parseTravelToClients(e.target.value))
-                }
-              >
-                <option value="">Select</option>
-                {TRAVEL_TO_CLIENTS_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="login-field">
-              <span className="login-field__label">
-                Additional areas (comma-separated)
-              </span>
-              <input
-                className="login-field__input profile-edit-input"
-                value={form.serviceArea.join(", ")}
-                onChange={(e) =>
-                  patch(
-                    "serviceArea",
-                    e.target.value
-                      .split(",")
-                      .map((item) => item.trim())
-                      .filter(Boolean)
-                  )
-                }
-              />
-            </label>
+                          patch("serviceType", next);
+                        }}
+                      >
+                        {SPECIALIST_SERVICE_TYPE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="login-field">
+                      <span className="login-field__label">
+                        Travel to clients
+                      </span>
+                      <select
+                        className="login-field__input dashboard-edit-select profile-edit-input"
+                        value={form.travelToClients}
+                        onChange={(e) =>
+                          patch(
+                            "travelToClients",
+                            parseTravelToClients(e.target.value)
+                          )
+                        }
+                      >
+                        <option value="">Select</option>
+                        {TRAVEL_TO_CLIENTS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="login-field specialist-service-area-shared__areas">
+                      <span className="login-field__label">
+                        Additional areas
+                      </span>
+                      <input
+                        className="login-field__input profile-edit-input"
+                        value={form.serviceArea.join(", ")}
+                        onChange={(e) =>
+                          patch(
+                            "serviceArea",
+                            e.target.value
+                              .split(",")
+                              .map((item) => item.trim())
+                              .filter(Boolean)
+                          )
+                        }
+                      />
+                    </label>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         ) : null}
 
         {editing === "session-experience" ? (
-          <label className="login-field">
-            <span className="login-field__label">
-              Session experience (comma-separated)
-            </span>
-            <textarea
-              className="login-field__input dashboard-edit-textarea profile-edit-input"
-              rows={4}
-              value={form.bookingAvailability}
-              onChange={(e) => patch("bookingAvailability", e.target.value)}
-              placeholder="In-home sessions, Online coaching, Free consultation"
-            />
-          </label>
+          <SpecialistTrainingOptionsFields
+            value={form.trainingOptions}
+            onChange={(trainingOptions) =>
+              patch("trainingOptions", trainingOptions)
+            }
+            hideLabel
+          />
         ) : null}
 
         {editing === "credentials" ? (
@@ -931,21 +1418,61 @@ export function SpecialistDashboardProfilePreview({
         ) : null}
 
         {editing === "pricing" ? (
-          <label className="login-field">
-            <span className="login-field__label">Price per session (USD)</span>
-            <input
-              className="login-field__input profile-edit-input"
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              value={form.pricePerSession || ""}
-              onChange={(e) =>
-                patch("pricePerSession", Number(e.target.value) || 0)
-              }
-              placeholder="e.g. 120"
-            />
-          </label>
+          <SpecialistPricingFields
+            priceMin={form.pricePerSessionMin}
+            priceMax={form.pricePerSessionMax}
+            onRangeChange={(min, max) => {
+              setDraft((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      pricePerSessionMin: min,
+                      pricePerSessionMax: max,
+                      pricePerSession: max,
+                    }
+                  : prev
+              );
+            }}
+            offerings={form.pricingOfferings ?? []}
+            onOfferingsChange={(pricingOfferings) =>
+              patch("pricingOfferings", pricingOfferings)
+            }
+          />
+        ) : null}
+
+        {editing === "free-first-session" ? (
+          <div className="specialist-dash-profile__fields">
+            <p className="wizard-field-hint">
+              Turn this on to appear in the marketplace {FREE_FIRST_SESSION_LABEL}{" "}
+              slider. Pro and PRO+ only.
+            </p>
+            <div className="dashboard-edit-chip-grid" role="group" aria-label={FREE_FIRST_SESSION_LABEL}>
+              <button
+                type="button"
+                className={
+                  trainerOffersFreeFirstSession(form)
+                    ? "dashboard-edit-chip dashboard-edit-chip--active"
+                    : "dashboard-edit-chip"
+                }
+                aria-pressed={trainerOffersFreeFirstSession(form)}
+                onClick={() => patch("offersFreeFirstSession", true)}
+              >
+                On
+              </button>
+              <button
+                type="button"
+                className={
+                  !trainerOffersFreeFirstSession(form)
+                    ? "dashboard-edit-chip dashboard-edit-chip--active"
+                    : "dashboard-edit-chip"
+                }
+                aria-pressed={!trainerOffersFreeFirstSession(form)}
+                onClick={() => patch("offersFreeFirstSession", false)}
+              >
+                Off
+              </button>
+            </div>
+          </div>
         ) : null}
 
         {editing === "contact" ? (
@@ -970,48 +1497,68 @@ export function SpecialistDashboardProfilePreview({
                 onChange={(e) => patch("email", e.target.value)}
               />
             </label>
+            <div className="specialist-account-password">
+              <p className="specialist-account-password__title">Reset password</p>
+              <label className="login-field">
+                <span className="login-field__label">New password</span>
+                <PasswordInput
+                  className="profile-edit-input"
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    setPasswordError(null);
+                  }}
+                  autoComplete="new-password"
+                  placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+                />
+              </label>
+              <label className="login-field">
+                <span className="login-field__label">Confirm password</span>
+                <PasswordInput
+                  className="profile-edit-input"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    setPasswordError(null);
+                  }}
+                  autoComplete="new-password"
+                  placeholder="Re-enter password"
+                />
+              </label>
+              {passwordError ? (
+                <p className="specialist-account-password__error" role="alert">
+                  {passwordError}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="smoac-control specialist-account-password__submit"
+                disabled={passwordBusy || saving}
+                onClick={() => void handlePasswordReset()}
+              >
+                {passwordBusy ? "Updating…" : "Reset password"}
+              </button>
+            </div>
           </div>
         ) : null}
 
         {editing === "gender" ? (
-          <label className="login-field">
-            <span className="login-field__label">Gender</span>
-            <select
-              className="login-field__input dashboard-edit-select profile-edit-input"
-              value={form.gender}
-              required
-              onChange={(e) => patch("gender", parseGender(e.target.value))}
-            >
-              <option value="">Select</option>
-              {GENDER_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {editing === "experience" ? (
-          <label className="login-field">
-            <span className="login-field__label">Years of experience</span>
-            <input
-              className="login-field__input profile-edit-input"
-              value={form.experienceYears}
-              onChange={(e) => patch("experienceYears", e.target.value)}
-              placeholder="e.g. 8"
-            />
-          </label>
+          <ProfileEditChipGroup
+            label="Gender"
+            options={GENDER_OPTIONS}
+            selected={form.gender ? [form.gender] : []}
+            onChange={(next) => patch("gender", parseGender(next[0] ?? ""))}
+          />
         ) : null}
 
         {editing === "profile-style" ? (
           <div className="specialist-dash-profile__fields">
             <div>
-              <p className="login-field__label">Accent color</p>
+              <p className="login-field__label">Ambience glow</p>
               <div
                 className="profile-style-swatches"
                 role="radiogroup"
-                aria-label="Accent color"
+                aria-label="Ambience glow"
               >
                 {PROFILE_ACCENT_OPTIONS.map((option) => (
                   <button
@@ -1037,313 +1584,178 @@ export function SpecialistDashboardProfilePreview({
                 ))}
               </div>
             </div>
-            <div>
-              <p className="login-field__label">Avatar frame</p>
-              <div
-                className="profile-style-options"
-                role="radiogroup"
-                aria-label="Avatar frame"
-              >
-                {PROFILE_AVATAR_FRAME_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.profileAvatarFrame === option.id}
-                    className={cn(
-                      "smoac-control profile-style-option",
-                      form.profileAvatarFrame === option.id &&
-                        "profile-style-option--active"
-                    )}
-                    onClick={() =>
-                      patch(
-                        "profileAvatarFrame",
-                        option.id as ProfileAvatarFrameId
-                      )
-                    }
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <p className="login-field__label">Name font</p>
-              <div
-                className="profile-style-options"
-                role="radiogroup"
-                aria-label="Name font"
-              >
-                {PROFILE_NAME_FONT_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.profileNameFont === option.id}
-                    className={cn(
-                      "smoac-control profile-style-option",
-                      `profile-style-option--font-${option.id}`,
-                      form.profileNameFont === option.id &&
-                        "profile-style-option--active"
-                    )}
-                    onClick={() =>
-                      patch("profileNameFont", option.id as ProfileNameFontId)
-                    }
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {editing === "featured-specialties" ? (
-          <div className="specialist-dash-profile__fields">
-            <p className="wizard-field-hint">
-              Pick up to two specialties for your homepage card. They must
-              already be in your specialties list.
-            </p>
-            {form.specialty.length === 0 ? (
-              <p className="wizard-field-hint">
-                Add specialties first, then choose which ones to feature.
-              </p>
-            ) : (
-              <div className="dashboard-edit-chip-grid">
-                {form.specialty.map((specialty) => {
-                  const active = form.homepageSpecialties.includes(specialty);
-                  return (
-                    <button
-                      key={specialty}
-                      type="button"
-                      className={
-                        active
-                          ? "dashboard-edit-chip dashboard-edit-chip--active"
-                          : "dashboard-edit-chip"
-                      }
-                      onClick={() => {
-                        setDraft((prev) => {
-                          if (!prev) return prev;
-                          const has = prev.homepageSpecialties.includes(specialty);
-                          if (has) {
-                            return {
-                              ...prev,
-                              homepageSpecialties:
-                                prev.homepageSpecialties.filter(
-                                  (item) => item !== specialty
-                                ),
-                            };
-                          }
-                          if (prev.homepageSpecialties.length >= 2) return prev;
-                          return {
-                            ...prev,
-                            homepageSpecialties: [
-                              ...prev.homepageSpecialties,
-                              specialty,
-                            ],
-                          };
-                        });
-                      }}
-                      aria-pressed={active}
-                    >
-                      {specialty}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         ) : null}
       </LiveEditSheet>
     ) : null;
 
-  /* Owner edit tab — Instagram-style list (does not change public profile layout). */
-  if (canEdit && formDefaults) {
-    return (
-      <div id={LIVE_PROFILE_ANCHOR_ID} className="ig-profile-edit-wrap">
-        <SpecialistIgStyleProfileEditor
-          trainer={trainer}
-          formDefaults={formDefaults}
-          onEditSection={(id) => startEdit(id)}
-          highlightedSection={highlightedRow}
-          planBadgeLabel={planBadgeLabel}
-          isLivePublished={isLivePublished}
-          footer={
-            <p className="ig-profile-edit__hint">
-              Changes go live on Marketplace when you save. Clients still see
-              your normal SMOAC profile layout.
-            </p>
-          }
+  /* Owner edit — Instagram-style list (does not change public profile layout). */
+  if (canEdit && formDefaults && previewMode === "edit") {
+    const page = (
+      <div
+        className="specialist-edit-profile-page"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={editTitleId}
+      >
+        <EditProfilePageChrome
+          titleId={editTitleId}
+          onBack={() => replacePreviewMode("live")}
         />
+        <div className="specialist-edit-profile-page__body">
+          <div className="ig-profile-edit-wrap">
+            <SpecialistIgStyleProfileEditor
+              trainer={trainer}
+              formDefaults={formDefaults}
+              onEditSection={openEditSection}
+              highlightedSection={highlightedRow}
+              onUpgrade={onUpgrade}
+              onSignOut={onSignOut}
+              onReplayWalkthrough={onReplayWalkthrough}
+              footer={
+                <p className="ig-profile-edit__hint">
+                  {isPendingListing
+                    ? "Saves stay private. Clients won’t see this profile until it is publicly listed."
+                    : "Changes go live on Marketplace when you save. Clients still see your normal SMOAC profile layout."}
+                </p>
+              }
+            />
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <>
+        {portalReady ? createPortal(page, document.body) : page}
         {editSheet}
+        <SpecialistIgPlanSheet
+          open={planOpen}
+          onClose={() => setPlanOpen(false)}
+        />
+        <SpecialistIgBillingSheet
+          open={billingOpen}
+          onClose={() => setBillingOpen(false)}
+        />
+      </>
+    );
+  }
+
+  if (previewMode === "inquiries") {
+    return (
+      <div
+        id={LIVE_PROFILE_ANCHOR_ID}
+        className="specialist-profile-mode specialist-profile-mode--inquiries"
+      >
+        {inquirySenderUserId ? (
+          <SpecialistInquiriesInbox
+            leads={inquiryLeads}
+            loading={inquiriesLoading}
+            senderUserId={inquirySenderUserId}
+            onOpenLead={(lead) => {
+              threadRestoreRef.current = null;
+              setPendingThreadId(lead.id);
+              onOpenInquiryLead?.(lead);
+            }}
+            initialConversationId={conversationParam || initialConversationId}
+            onCloseThread={() => {
+              threadRestoreRef.current = null;
+              setPendingThreadId(null);
+              onCloseInquiryThread?.();
+            }}
+            onHideLead={onHideInquiryLead}
+            onMarkRead={onMarkInquiryLeadsRead}
+            onMarkUnread={onMarkInquiryLeadsUnread}
+          />
+        ) : (
+          <p className="inquiry-inbox__status">Opening inquiries</p>
+        )}
       </div>
     );
   }
 
-  const whyItems = nonEmptyStrings(trainer.whyClientsChoose);
-  const bestForItems = nonEmptyStrings(trainer.bestFor);
-  const coachingStyleItems = nonEmptyStrings(trainer.coachingStyle);
-  const hasWhy = whyItems.length > 0;
-  const hasTransformations = hasTransformationPhotos(trainer);
-  const hasServiceArea = Boolean(buildServiceAreaDisplay(trainer));
-  const hasBestFor = bestForItems.length > 0;
-  const hasCoachingStyle = coachingStyleItems.length > 0;
-  const hasSessionExperience =
-    nonEmptyStrings(trainer.sessionExperience).length > 0;
-  const hasResults = nonEmptyStrings(trainer.resultsSnapshot ?? []).length > 0;
-  const hasSpecialties = nonEmptyStrings(trainer.specialty).length > 0;
-  const hasCreds = hasCertifications(trainer);
-  const hasSocial = hasSocialLinks(trainer);
+  const selfPreviewNote = () => {
+    showToast({
+      type: "info",
+      message: "Clients use this button to inquire — it isn’t editable.",
+    });
+  };
+  const selfBookNote = () => {
+    showToast({
+      type: "info",
+      message: "Clients use this button to book a consultation — it isn’t editable.",
+    });
+  };
 
   return (
-    <article
+    <>
+    <div
       id={LIVE_PROFILE_ANCHOR_ID}
-      className="specialist-live-marketplace profile-page--styled"
-      style={pageStyle}
-      data-profile-accent={profileStyle.accent}
-      aria-label="Live marketplace profile"
+      className={cn(
+        "specialist-profile-mode specialist-profile-mode--live",
+        showLiveChrome && "specialist-live-page"
+      )}
     >
-      <LiveEditZone
-        label="Photos & identity"
-        canEdit={canEdit}
-        onEdit={() => startEdit("hero")}
-        className="specialist-live-zone--hero"
-      >
-        <div data-live-edit-ignore>
-          <ProfileHero
-            trainer={trainer}
-            variant="specialist-live"
-            onEditProfilePhoto={canEdit ? () => startEdit("hero") : undefined}
+      {showLiveChrome ? (
+        <>
+          <LiveProfileChrome
+            status={liveChromeStatus}
+            onOpenEdit={() => replacePreviewMode("edit")}
+            onSignOut={onSignOut}
           />
-        </div>
-      </LiveEditZone>
-
-      <div className="specialist-live-marketplace__stream profile-content profile-content--streamlined">
-        <div className="specialist-live-contact-preview" data-live-edit-ignore>
-          <ProfileContactCta
-            specialistName={trainer.name}
-            onContact={() => {
-              if (!canEdit) return;
-              showToast({
-                type: "info",
-                message: "Clients use this button to inquire — it isn’t editable.",
-              });
-            }}
-          />
-        </div>
-
-        {hasWhy ? (
-          <ProfileSection
-            variant="panel"
-            className="profile-section--featured"
-            aria-label="Why clients choose me"
-          >
-            <ProfileSectionHeader title="Why clients choose me" />
-            <div className="profile-section-body">
-              <ProfileTrustGrid items={whyItems} />
-            </div>
-          </ProfileSection>
-        ) : null}
-
-        <OwnerOrClientSection
-          canEdit={false}
-          complete={hasTransformations}
-          title="Client transformations"
-          onEdit={() => startEdit("transformations")}
-        >
-          <ProfileSection
-            variant="panel"
-            className="profile-section--media"
-            aria-label="Client transformations"
-          >
-            <ProfileSectionHeader title="Client transformations" />
-            <div className="profile-section-body">
-              <ProfileTransformationSlider
-                photos={trainer.clientTransformations}
-              />
-            </div>
-          </ProfileSection>
-        </OwnerOrClientSection>
-
-        <div className="specialist-live-details" aria-label="Full specialist profile">
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasServiceArea}
-            title="Service area"
-            onEdit={() => startEdit("service-area")}
-          >
-            <ProfileServiceArea trainer={trainer} />
-          </OwnerOrClientSection>
-
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasBestFor}
-            title="Best for"
-            onEdit={() => startEdit("ideal-clients")}
-          >
-            <ProfileSection variant="panel" aria-label="Best for">
-              <ProfileSectionHeader title="Best for" />
-              <div className="profile-section-body">
-                <ProfilePillGrid items={bestForItems} />
-              </div>
-            </ProfileSection>
-          </OwnerOrClientSection>
-
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasCoachingStyle}
-            title="Coaching style"
-            onEdit={() => startEdit("philosophy")}
-          >
-            <ProfileSection variant="panel" aria-label="Coaching style">
-              <ProfileSectionHeader title="Coaching style" />
-              <div className="profile-section-body">
-                <ProfilePillGrid items={coachingStyleItems} />
-              </div>
-            </ProfileSection>
-          </OwnerOrClientSection>
-
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasSessionExperience}
-            title="Session experience"
-            onEdit={() => startEdit("session-experience")}
-          >
-            <ProfileSessionExperience trainer={trainer} />
-          </OwnerOrClientSection>
-
-          {hasResults ? <ProfileResultsSnapshot trainer={trainer} /> : null}
-
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasCreds}
-            title="Credentials"
-            onEdit={() => startEdit("credentials")}
-          >
-            <Certifications certifications={trainer.certifications} />
-          </OwnerOrClientSection>
-
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasSpecialties}
-            title="Specialties"
-            onEdit={() => startEdit("specialties")}
-          >
-            <Bio trainer={trainer} />
-          </OwnerOrClientSection>
-
-          <OwnerOrClientSection
-            canEdit={false}
-            complete={hasSocial}
-            title="Connect"
-            onEdit={() => startEdit("social")}
-          >
-            <SocialLinks social={trainer.social} />
-          </OwnerOrClientSection>
-        </div>
-      </div>
-
-      {editSheet}
-    </article>
+          <div className="specialist-live-page__body">
+            {isPendingListing ? (
+              <p className="specialist-live-pending-banner" role="status">
+                {application?.profileStatus === "APPROVED"
+                  ? "Private preview — this profile is not publicly listed yet."
+                  : "Under review — this preview is private until your application is approved."}{" "}
+                <button
+                  type="button"
+                  className="specialist-live-pending-banner__back"
+                  onClick={() => router.push(SPECIALIST_DASHBOARD_PATH)}
+                >
+                  Back to dashboard
+                </button>
+              </p>
+            ) : null}
+            <TrainerProfileView
+              trainer={liveTrainer}
+              cityRanking={cityRanking}
+              variant="specialist-live"
+              lockedPreviewIntro={lockedPreviewIntro}
+              onClaimFreeSession={selfPreviewNote}
+              onInquire={selfPreviewNote}
+              onBookConsultation={selfBookNote}
+              onEditProfilePhoto={
+                canEditLiveListing ? () => startEdit("avatar") : undefined
+              }
+              onAddIntroVideo={
+                canEditLiveListing ? () => startEdit("intro-video") : undefined
+              }
+              onUpgrade={onUpgrade}
+            />
+          </div>
+        </>
+      ) : (
+        <TrainerProfileView
+          trainer={liveTrainer}
+          cityRanking={cityRanking}
+          variant="specialist-live"
+          lockedPreviewIntro={lockedPreviewIntro}
+          onClaimFreeSession={selfPreviewNote}
+          onInquire={selfPreviewNote}
+          onBookConsultation={selfBookNote}
+          onEditProfilePhoto={
+            canEditLiveListing ? () => startEdit("avatar") : undefined
+          }
+          onAddIntroVideo={
+            canEditLiveListing ? () => startEdit("intro-video") : undefined
+          }
+          onUpgrade={onUpgrade}
+        />
+      )}
+    </div>
+    {editSheet}
+  </>
   );
 }

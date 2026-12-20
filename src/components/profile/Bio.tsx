@@ -1,4 +1,7 @@
 import type { Trainer } from "@/types";
+import { specialtyIconId } from "@/lib/profile-details-visual";
+import { sanitizeMarketplaceSpecialties } from "@/lib/specialty-display";
+import { ProfileSpecialtyIcon } from "./ProfileDetailsIcons";
 import { ProfileSection } from "./ProfileSection";
 import { ProfileSectionHeader } from "./ProfileSectionHeader";
 
@@ -6,28 +9,28 @@ interface BioProps {
   trainer: Trainer;
 }
 
-/** Specialties under View full profile — bio lives in the hero with expand. */
+/** Specialties in the Details tab — bio lives in the hero with expand. */
 export function Bio({ trainer }: BioProps) {
-  const specialties = Array.isArray(trainer.specialty)
-    ? trainer.specialty.filter(
-        (item) => typeof item === "string" && item.trim().length > 0
-      )
-    : [];
+  const specialties = sanitizeMarketplaceSpecialties(trainer.specialty);
 
   if (specialties.length === 0) return null;
 
   return (
     <ProfileSection variant="panel" aria-label="Specialties">
       <ProfileSectionHeader title="Specialties" />
-      <div className="profile-section-body profile-section-body--loose">
-        <ul className="profile-pill-grid">
-          {specialties.map((s) => (
-            <li key={s}>
-              <span className="profile-tag-pill profile-tag-pill--grid">{s}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ul className="profile-section-body profile-details-pills">
+        {specialties.map((s) => (
+          <li key={s}>
+            <span className="profile-tag-pill profile-tag-pill--fit">
+              <ProfileSpecialtyIcon
+                id={specialtyIconId(s)}
+                className="profile-tag-pill__icon"
+              />
+              {s}
+            </span>
+          </li>
+        ))}
+      </ul>
     </ProfileSection>
   );
 }

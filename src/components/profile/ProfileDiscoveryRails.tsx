@@ -3,144 +3,96 @@
 import { useMemo } from "react";
 import type { Trainer } from "@/types";
 import { HorizontalCarousel } from "@/components/ui/HorizontalCarousel";
-import { TapLink } from "@/components/ui/TapLink";
-import { TrainerThumbnail } from "@/components/ui/TrainerThumbnail";
-import { TrainerCardSaveSlot } from "@/components/trainers/TrainerCardSaveSlot";
-import { TrainerCardDetails } from "@/components/trainers/TrainerCardDetails";
-import { TrainerVerifiedCheck } from "@/components/trainers/TrainerVerifiedCheck";
-import { SpecialistImpressionBeacon } from "@/components/trainers/SpecialistImpressionBeacon";
-import { SponsoredSpecialistCard } from "@/components/home/SponsoredSpecialistCard";
+import { HomePortraitSpecialistCard } from "@/components/home/HomePortraitSpecialistCard";
+import { useExplicitUserCoordinates } from "@/hooks/useActiveUserCoordinates";
 import { useHydrated } from "@/hooks/useHydrated";
 import {
-  getFeaturedSpecialistsNearTrainer,
-  getSimilarSpecialists,
+  getAlsoLikeNearTrainer,
+  getSponsoredPicksNearTrainer,
 } from "@/lib/related-trainers";
 
 interface ProfileDiscoveryRailsProps {
   trainer: Trainer;
 }
 
-function SimilarSpecialistCard({
-  trainer,
-  priority,
-}: {
-  trainer: Trainer;
-  priority?: boolean;
-}) {
-  const href = `/trainers/${trainer.id}`;
-  return (
-    <div className="home-portrait-card relative" role="listitem">
-      <SpecialistImpressionBeacon
-        specialistId={trainer.id}
-        surface="profile_rail"
-      />
-      <TapLink href={href} className="home-portrait-card__link">
-        <article className="home-portrait-card__article">
-          <div className="home-portrait-card__media">
-            <TrainerThumbnail
-              src={trainer.image}
-              name={trainer.name}
-              size="card"
-              priority={priority}
-              className="home-portrait-card__thumb"
-              imageClassName="home-portrait-card__thumb-img"
-            />
-            <div className="home-portrait-card__scrim" aria-hidden />
-            <TrainerVerifiedCheck
-              trainer={trainer}
-              className="home-portrait-card__verified"
-            />
-          </div>
-          <div className="home-portrait-card__body">
-            <TrainerCardDetails
-              trainer={trainer}
-              nameClassName="home-portrait-card__name"
-              professionClassName="home-portrait-card__profession"
-              locationClassName="home-portrait-card__location"
-              distanceClassName="home-portrait-card__distance"
-              footerClassName="home-portrait-card__meta"
-              metaLayout="inline"
-            />
-          </div>
-        </article>
-      </TapLink>
-      <TrainerCardSaveSlot trainerId={trainer.id} />
-    </div>
-  );
-}
-
 export function ProfileDiscoveryRails({ trainer }: ProfileDiscoveryRailsProps) {
   const hydrated = useHydrated();
+  const viewer = useExplicitUserCoordinates();
 
   const featured = useMemo(() => {
     if (!hydrated) return [];
-    return getFeaturedSpecialistsNearTrainer(trainer, 8);
+    return getSponsoredPicksNearTrainer(trainer, 8);
   }, [hydrated, trainer]);
 
-  const similar = useMemo(() => {
+  const alsoLike = useMemo(() => {
     if (!hydrated) return [];
-    const featuredIds = new Set(featured.map((t) => t.id));
-    return getSimilarSpecialists(trainer, 10).filter(
-      (t) => !featuredIds.has(t.id)
+    return getAlsoLikeNearTrainer(
+      trainer,
+      8,
+      featured.map((card) => card.id),
+      viewer
     );
-  }, [hydrated, trainer, featured]);
+  }, [featured, hydrated, trainer, viewer]);
 
-  if (featured.length === 0 && similar.length === 0) return null;
+  if (featured.length === 0 && alsoLike.length === 0) return null;
 
   return (
     <div className="profile-discovery">
       {featured.length > 0 ? (
         <section
-          className="profile-discovery__section"
+          className="profile-discovery__section profile-discovery__picks"
           aria-labelledby="profile-featured-heading"
         >
           <header className="profile-discovery__header">
             <h2 id="profile-featured-heading" className="profile-discovery__title">
-              Featured Specialists Near You
+              Picks for you
             </h2>
             <p className="profile-discovery__subtitle">
-              Featured listings in and around {trainer.city}.
+              Boosted specialists near {trainer.city}.
             </p>
           </header>
           <HorizontalCarousel
             className="profile-discovery__carousel"
-            ariaLabel="Featured specialists near you"
+            ariaLabel="Picks for you"
           >
             {featured.map((card, index) => (
-              <SponsoredSpecialistCard
+              <HomePortraitSpecialistCard
                 key={card.id}
                 trainer={card}
                 priority={index < 2}
-                showSponsoredBadge={Boolean(card.sponsored)}
                 impressionSurface="profile_rail"
+                replaceCurrentProfile
               />
             ))}
           </HorizontalCarousel>
         </section>
       ) : null}
 
-      {similar.length > 0 ? (
+      {alsoLike.length > 0 ? (
         <section
-          className="profile-discovery__section"
-          aria-labelledby="profile-similar-heading"
+          className="profile-discovery__section profile-discovery__also"
+          aria-labelledby="profile-also-like-heading"
         >
           <header className="profile-discovery__header">
-            <h2 id="profile-similar-heading" className="profile-discovery__title">
-              Similar Specialists
+            <h2
+              id="profile-also-like-heading"
+              className="profile-discovery__title"
+            >
+              You may also like
             </h2>
-            <p className="profile-discovery__subtitle">
-              Related professions and specialties worth comparing.
-            </p>
           </header>
           <HorizontalCarousel
             className="profile-discovery__carousel"
-            ariaLabel="Similar specialists"
+            ariaLabel="You may also like"
+            desktopArrows
           >
-            {similar.map((card, index) => (
-              <SimilarSpecialistCard
+            {alsoLike.map((card, index) => (
+              <HomePortraitSpecialistCard
                 key={card.id}
                 trainer={card}
                 priority={index < 2}
+                impressionSurface="profile_rail"
+                replaceCurrentProfile
               />
             ))}
           </HorizontalCarousel>

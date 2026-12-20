@@ -1,6 +1,7 @@
 import type { SpecialistProfileStyle } from "@/lib/specialist-profile-style";
 import type { Certification, Gender, SocialLinks } from "@/types/trainer";
 import type { SpecialistServiceType, TravelToClients } from "@/types/specialist-service-area";
+import type { SpecialistTrainingOptionId } from "@/types/specialist-training-options";
 
 export type ProfileStatus =
   | "DRAFT"
@@ -12,7 +13,12 @@ export type ProfileStatus =
 export type SpecialistMembershipTier = "free" | "premium";
 
 export interface SpecialistApplicationPricing {
+  /** Legacy / high-end 1:1 rate (kept in sync with `oneOnOnePriceMax`). */
   oneOnOnePrice: string;
+  /** Low end of advertised 1:1 session range. */
+  oneOnOnePriceMin: string;
+  /** High end of advertised 1:1 session range. */
+  oneOnOnePriceMax: string;
   onlineCoachingPrice: string;
   groupTrainingAvailable: boolean;
   freeConsultationAvailable: boolean;
@@ -48,9 +54,21 @@ export interface SpecialistApplicationMedia {
   profilePhotoCrop: ProfilePhotoCropSettings | null;
   transformationPhotoUrls: string;
   certificationUploadUrls: string;
+  /**
+   * Header slideshow **photo** URLs (newline-separated).
+   * Legacy name — not training videos. Dashboard form field is `photoNotes`.
+   * Real profile videos live on profile overrides as `videoNotes` (PRO+ phone uploads).
+   */
   trainingVideoUrls: string;
-  /** JSON map of slideshow image URL → framing { x, y, zoom, area* } */
+  /**
+   * JSON map of slideshow image URL → framing { x, y, zoom, area* }.
+   * New photos are baked 4:5 JPEGs; keep this for older listings and Adjust.
+   */
   slideshowFramesJson?: string;
+  /** Pro intro clip. Same value as profile overrides `introVideoUrl`. */
+  introVideoUrl?: string;
+  /** PRO+ profile clips, one URL per line. Same value as overrides `videoNotes`. */
+  profileVideoUrls?: string;
 }
 
 export interface SpecialistApplicationSocial extends SocialLinks {
@@ -64,6 +82,11 @@ export interface SpecialistApplicationSocial extends SocialLinks {
 /** Full specialist onboarding payload — maps to marketplace profile after approval */
 export interface SpecialistApplication {
   id: string;
+  /**
+   * Public marketplace path frozen at approval (`/trainers/{slug}`).
+   * Distinct from `id`, which remains the durable data key.
+   */
+  slug?: string;
   profileStatus: ProfileStatus;
   email: string;
   password: string;
@@ -100,6 +123,8 @@ export interface SpecialistApplication {
   inHomeAvailable: boolean;
   onlineCoachingAvailable: boolean;
   gymName: string;
+  /** One-on-one, semi-private, class, online, hybrid — shown on the public profile */
+  trainingOptions: SpecialistTrainingOptionId[];
   /**
    * Optional street / studio address for precise distance.
    * Not shown on public marketplace cards — lat/lng only.
@@ -109,6 +134,10 @@ export interface SpecialistApplication {
   locationPrecision?: "zip" | "address";
 
   specialties: string[];
+  /** Up to three specialties shown on marketplace cards — first selections. */
+  homepageSpecialties?: string[];
+  /** Profile toggle — Pro / PRO+ listing perk. New applications default Off. */
+  offersFreeFirstSession?: boolean;
 
   certifications: Certification[];
   collegeAttended: string;
@@ -129,7 +158,7 @@ export interface SpecialistApplication {
   bio: string;
   /** Curated public profile look — set from the dashboard full editor */
   profileStyle?: SpecialistProfileStyle;
-  /** Set when applicant entered via /founding-50 invite */
+  /** Set when applicant entered via /founding-100 invite */
   foundingInvite?: boolean;
   foundingInviteCode?: string;
   foundingInviteAcceptedAt?: string;
@@ -137,7 +166,7 @@ export interface SpecialistApplication {
 
 export type SpecialistOnboardingState = Omit<
   SpecialistApplication,
-  "id" | "profileStatus" | "submittedAt" | "updatedAt"
+  "id" | "profileStatus" | "submittedAt" | "updatedAt" | "slug"
 >;
 
 export const INITIAL_SPECIALIST_ONBOARDING_STATE: SpecialistOnboardingState = {
@@ -168,9 +197,12 @@ export const INITIAL_SPECIALIST_ONBOARDING_STATE: SpecialistOnboardingState = {
   inHomeAvailable: false,
   onlineCoachingAvailable: false,
   gymName: "",
+  trainingOptions: ["one-on-one"],
   facilityAddress: "",
   locationPrecision: "zip",
   specialties: [],
+  homepageSpecialties: [],
+  offersFreeFirstSession: false,
   certifications: [{ name: "", issuer: "", year: new Date().getFullYear() }],
   collegeAttended: "",
   degree: "",
@@ -183,6 +215,8 @@ export const INITIAL_SPECIALIST_ONBOARDING_STATE: SpecialistOnboardingState = {
   motivationStyle: "",
   pricing: {
     oneOnOnePrice: "",
+    oneOnOnePriceMin: "",
+    oneOnOnePriceMax: "",
     onlineCoachingPrice: "",
     groupTrainingAvailable: false,
     freeConsultationAvailable: false,

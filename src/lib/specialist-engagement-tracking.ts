@@ -18,6 +18,8 @@ export type SpecialistEngagementSurface =
   | "home_sponsored"
   | "home_featured"
   | "home_new"
+  | "home_nearby"
+  | "home_free_first"
   | "home_top50"
   | "home_ranking_boost"
   | "profile_rail"
@@ -25,7 +27,8 @@ export type SpecialistEngagementSurface =
   | "rankings"
   | "rankings_boost"
   | "client_dashboard"
-  | "tools_calories";
+  | "tools_calories"
+  | "find";
 
 const SESSION_SEEN = new Set<string>();
 

@@ -4,46 +4,29 @@ import type { ComponentType } from "react";
 import { TapLink } from "@/components/ui/TapLink";
 import {
   AppleFruitIcon,
-  AthleticBallIcon,
   DumbbellIcon,
+  MedicalCrossIcon,
   MeditationIcon,
   RunningShoeIcon,
-  StrengthArmIcon,
+  SpineIcon,
 } from "@/components/ui/icons";
 import {
   HOME_BROWSE_CATEGORIES,
-  HOME_VIEW_ALL_SPECIALISTS_HREF,
   type HomeBrowseCategoryIcon,
 } from "@/lib/home-browse-categories";
+import { withSlashLineBreak } from "@/lib/utils";
 
 const CATEGORY_ICONS: Record<
   HomeBrowseCategoryIcon,
   ComponentType<{ className?: string }>
 > = {
   dumbbell: DumbbellIcon,
-  strength: StrengthArmIcon,
-  leaf: AppleFruitIcon,
+  medical: MedicalCrossIcon,
+  spine: SpineIcon,
   yoga: MeditationIcon,
-  sports: AthleticBallIcon,
+  leaf: AppleFruitIcon,
   running: RunningShoeIcon,
 };
-
-function CategoryChevronIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M9 6l6 6-6 6" />
-    </svg>
-  );
-}
 
 export function Categories() {
   return (
@@ -55,7 +38,7 @@ export function Categories() {
       <div className="home-section__inner mx-auto max-w-7xl px-4 sm:px-6">
         <header className="home-section__header home-specialty__header">
           <h2 id="home-specialty-heading" className="home-section__title">
-            Browse by category
+            Popular categories
           </h2>
         </header>
 
@@ -71,23 +54,12 @@ export function Categories() {
                 <span className="home-specialty-card__icon" aria-hidden>
                   <Icon className="home-specialty-card__svg" />
                 </span>
-                <span className="home-specialty-card__name">{category.label}</span>
-                <span className="home-specialty-card__chevron" aria-hidden>
-                  <CategoryChevronIcon className="home-specialty-card__chevron-svg" />
+                <span className="home-specialty-card__name">
+                  {withSlashLineBreak(category.label)}
                 </span>
               </TapLink>
             );
           })}
-        </div>
-
-        <div className="home-specialty__footer">
-          <TapLink
-            href={HOME_VIEW_ALL_SPECIALISTS_HREF}
-            className="home-specialty__view-all"
-          >
-            View all specialists
-            <span aria-hidden>→</span>
-          </TapLink>
         </div>
       </div>
     </section>

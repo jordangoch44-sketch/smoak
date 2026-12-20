@@ -19,7 +19,7 @@ export function getSpecialistSubscriptionForSession(
       );
       const days = session.premiumTrialDaysRemaining;
       return {
-        plan: "SMOAC Pro · Free trial",
+        plan: "Pro Trial",
         status:
           typeof days === "number"
             ? `Trial · ${days} day${days === 1 ? "" : "s"} left`
@@ -28,9 +28,10 @@ export function getSpecialistSubscriptionForSession(
         isPremium: true,
       };
     }
-    /* Paid Pro — renew date comes from Stripe billing-summary, not a demo date */
+    /* Paid Pro / PRO+ — renew date comes from Stripe billing-summary */
     return {
-      plan: "SMOAC Pro",
+      plan:
+        session.membershipPlan === "platinum" ? "SMOAC PRO+" : "SMOAC Pro",
       status: "Active",
       renewsOn: "—",
       isPremium: true,

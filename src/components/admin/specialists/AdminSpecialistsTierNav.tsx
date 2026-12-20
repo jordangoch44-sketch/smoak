@@ -1,23 +1,20 @@
 "use client";
 
 import {
-  SPECIALIST_TIER_CATEGORIES,
   tierCategoryPriceLabel,
+  visibleSpecialistTierCategories,
   type SpecialistTierCategory,
 } from "@/lib/admin-specialist-tier-groups";
-import type { ProTrialConversion } from "@/lib/admin-specialist-trial-service";
 
 interface AdminSpecialistsTierNavProps {
   activeCategory: SpecialistTierCategory;
   counts: Record<SpecialistTierCategory, number>;
-  trialConversion?: ProTrialConversion | null;
   onSelect: (category: SpecialistTierCategory) => void;
 }
 
 export function AdminSpecialistsTierNav({
   activeCategory,
   counts,
-  trialConversion,
   onSelect,
 }: AdminSpecialistsTierNavProps) {
   return (
@@ -26,7 +23,7 @@ export function AdminSpecialistsTierNav({
       role="tablist"
       aria-label="Specialist billing tiers"
     >
-      {SPECIALIST_TIER_CATEGORIES.map((category) => {
+      {visibleSpecialistTierCategories().map((category) => {
         const isActive = activeCategory === category.id;
         const count = counts[category.id];
         return (
@@ -35,27 +32,17 @@ export function AdminSpecialistsTierNav({
             type="button"
             role="tab"
             aria-selected={isActive}
-            className={`admin-tier-card${isActive ? " admin-tier-card--active" : ""}`}
+            className={`admin-tier-card${isActive ? " admin-tier-card--active" : ""}${
+              category.id === "trial" ? " admin-tier-card--trial" : ""
+            }`}
             onClick={() => onSelect(category.id)}
           >
             <span className="admin-tier-card__count">{count}</span>
             <span className="admin-tier-card__label">{category.label}</span>
             <span className="admin-tier-card__tier">{category.tierLabel}</span>
             <span className="admin-tier-card__price">
-              {category.id === "pro_trial" &&
-              trialConversion &&
-              trialConversion.startedCount > 0
-                ? `${trialConversion.conversionPercent ?? 0}% to paid`
-                : tierCategoryPriceLabel(category.id)}
+              {tierCategoryPriceLabel(category.id)}
             </span>
-            {category.id === "pro_trial" &&
-            trialConversion &&
-            trialConversion.startedCount > 0 ? (
-              <span className="admin-tier-card__conversion">
-                {trialConversion.convertedCount} of{" "}
-                {trialConversion.startedCount} converted
-              </span>
-            ) : null}
           </button>
         );
       })}

@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { requestOpsSignupAlert } from "@/lib/email/ops-signup-alert-client";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { logAuth } from "@/lib/auth/auth-logger";
 import { lookupLocalZipPlace } from "@/lib/geo/zip-place-names";
 import type { AppRole, PublicAuthRole } from "@/types/auth-roles";
@@ -90,7 +92,8 @@ function publicAvatarUrl(value: string | undefined): string {
  * Photos belong in Storage / https avatar_url, not jsonb.
  */
 function specialistOnboardingForStorage(
-  state: SpecialistOnboardingState
+  state: SpecialistOnboardingState,
+  extra?: { wizardStep?: number; wizardBeatId?: string }
 ): Record<string, unknown> {
   const media = { ...state.media };
   if (isInlineDataUrl(media.profilePhotoUrl ?? "")) {
@@ -103,6 +106,9 @@ function specialistOnboardingForStorage(
     ...state,
     password: "",
     media,
+    savedAt: new Date().toISOString(),
+    ...(extra?.wizardStep != null ? { wizardStep: extra.wizardStep } : {}),
+    ...(extra?.wizardBeatId ? { wizardBeatId: extra.wizardBeatId } : {}),
   };
 }
 
@@ -289,11 +295,13 @@ export async function upsertUserRole(
   role: AppRole,
   isPremium = false
 ): Promise<ProfileUpsertResult> {
+  const premium =
+    role === "specialist" && !isMonetizationEnabled() ? true : isPremium;
   const { error } = await supabase.from("user_roles").upsert(
     {
       user_id: userId,
       role,
-      is_premium: isPremium,
+      is_premium: premium,
     },
     { onConflict: "user_id" }
   );
@@ -323,7 +331,7 @@ export async function saveMinimalSignupProfile(
   if (!roleResult.ok) return roleResult;
 
   const zip = params.zipCode?.trim() ?? "";
-  return upsertProfileRow(supabase, {
+  const saved = await upsertProfileRow(supabase, {
     user_id: userId,
     email: params.email.trim().toLowerCase(),
     first_name: params.firstName.trim(),
@@ -332,6 +340,10 @@ export async function saveMinimalSignupProfile(
     client_zip_code: zip,
     password_setup_status: "complete",
   });
+  if (saved.ok && params.role === "client") {
+    requestOpsSignupAlert("client");
+  }
+  return saved;
 }
 
 /**
@@ -345,6 +357,7 @@ export async function saveInquiryClientProfile(
     email: string;
     firstName: string;
     accountSource?: string;
+    passwordSetupStatus?: "pending" | "complete";
   }
 ): Promise<ProfileUpsertResult> {
   const existing = await fetchProfileRow(supabase, userId);
@@ -355,6 +368,7 @@ export async function saveInquiryClientProfile(
     params.firstName.trim() || existing?.first_name?.trim() || "";
   const email =
     params.email.trim().toLowerCase() || existing?.email?.trim().toLowerCase() || "";
+  const passwordSetupStatus = params.passwordSetupStatus ?? "pending";
 
   if (existing) {
     const nextFirst = existing.first_name.trim() || firstName;
@@ -366,6 +380,10 @@ export async function saveInquiryClientProfile(
       typeof existing.profile_completion_status === "string"
         ? existing.profile_completion_status.trim()
         : "";
+    const existingPasswordStatus =
+      typeof existing.password_setup_status === "string"
+        ? existing.password_setup_status.trim()
+        : "";
     const { error } = await supabase
       .from("profiles")
       .update({
@@ -374,6 +392,10 @@ export async function saveInquiryClientProfile(
         account_source:
           existingSource || params.accountSource || "specialist_inquiry",
         profile_completion_status: existingStatus || "incomplete",
+        password_setup_status:
+          existingPasswordStatus === "complete" || passwordSetupStatus === "complete"
+            ? "complete"
+            : existingPasswordStatus || passwordSetupStatus,
       })
       .eq("user_id", userId);
 
@@ -383,16 +405,18 @@ export async function saveInquiryClientProfile(
     return { ok: true };
   }
 
-  return upsertProfileRow(supabase, {
+  const saved = await upsertProfileRow(supabase, {
     user_id: userId,
     email,
     first_name: firstName,
     last_name: "",
     ...emptyProfileFields(),
     profile_completion_status: "incomplete",
-    password_setup_status: "pending",
+    password_setup_status: passwordSetupStatus,
     account_source: params.accountSource ?? "specialist_inquiry",
   });
+  if (saved.ok) requestOpsSignupAlert("client");
+  return saved;
 }
 
 export async function saveClientSignupProfile(
@@ -407,7 +431,7 @@ export async function saveClientSignupProfile(
   const localPlace = zip ? lookupLocalZipPlace(zip) : null;
   const neighborhood =
     profile.clientNeighborhood?.trim() || localPlace?.placeName || "";
-  return upsertProfileRow(supabase, {
+  const saved = await upsertProfileRow(supabase, {
     user_id: userId,
     email: profile.email.trim().toLowerCase(),
     first_name: profile.firstName.trim(),
@@ -420,12 +444,15 @@ export async function saveClientSignupProfile(
     client_budget: profile.clientBudget?.trim() ?? "",
     client_training_style: profile.clientTrainingStyle?.trim() ?? "",
   });
+  if (saved.ok) requestOpsSignupAlert("client");
+  return saved;
 }
 
 export async function saveSpecialistSignupProfile(
   supabase: SupabaseClient,
   userId: string,
-  state: SpecialistOnboardingState
+  state: SpecialistOnboardingState,
+  options?: { wizardStep?: number; wizardBeatId?: string }
 ): Promise<ProfileUpsertResult> {
   const roleResult = await upsertUserRole(supabase, userId, "specialist");
   if (!roleResult.ok) return roleResult;
@@ -450,11 +477,22 @@ export async function saveSpecialistSignupProfile(
     specialist_city: state.city?.trim() ?? "",
     specialist_neighborhood: state.neighborhood?.trim() ?? "",
     specialist_format: state.serviceType?.trim() ?? "",
-    specialist_starting_price:
-      state.pricing?.oneOnOnePrice?.trim() ||
-      state.pricing?.onlineCoachingPrice?.trim() ||
-      "",
-    onboarding_data: specialistOnboardingForStorage(state),
+    specialist_starting_price: (() => {
+      const from = state.pricing?.oneOnOnePriceMin?.trim() ?? "";
+      const to = state.pricing?.oneOnOnePriceMax?.trim() ?? "";
+      if (from && to) return `${from}–${to}`;
+      return (
+        to ||
+        from ||
+        state.pricing?.oneOnOnePrice?.trim() ||
+        state.pricing?.onlineCoachingPrice?.trim() ||
+        ""
+      );
+    })(),
+    onboarding_data: specialistOnboardingForStorage(state, {
+      wizardStep: options?.wizardStep,
+      wizardBeatId: options?.wizardBeatId,
+    }),
   });
 }
 

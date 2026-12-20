@@ -1,25 +1,38 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useReducedMotion } from "framer-motion";
 import { buildJoinFlowHref } from "@/lib/join-flow";
+import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { PageWaitState } from "@/components/brand/PageWaitState";
 import { Logo } from "@/components/ui/Logo";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { AlertTriangleIcon, CloseIcon } from "@/components/ui/icons";
+import { SITE_ROUTES } from "@/lib/navigation";
+import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
 import { useToast } from "@/components/ui/toast";
 import { useSaveToast } from "@/contexts/SaveToastContext";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { PUBLIC_INVALID_LOGIN_MESSAGE, type PublicAuthRole } from "@/lib/dev-auth";
 import type { AuthRole } from "@/types/auth";
-import { getDashboardPathForRole } from "@/lib/auth-routes";
 import { getUserRole } from "@/lib/specialist-saves";
-import { isAuthReturnToSaved } from "@/lib/auth-return";
+import {
+  AUTH_NEXT_PARAM,
+  isAuthReturnToSaved,
+  parseAuthRoleParam,
+  sanitizeAuthNextPath,
+} from "@/lib/auth-return";
 import { resolvePostLoginNavigation, navigateAfterAuth } from "@/lib/post-login-flow";
+import {
+  CLIENT_DASHBOARD_PATH,
+  SPECIALIST_DASHBOARD_PATH,
+  SPECIALIST_DASHBOARD_WELCOME_HREF,
+} from "@/lib/auth-routes";
 import { cn } from "@/lib/utils";
 
-const LOGIN_FAILURE_DELAY_MS = 300;
 const ERROR_FADE_MS = 220;
 
 interface RoleMismatchState {
@@ -45,15 +58,11 @@ const PUBLIC_LOGIN_ROLES: {
   },
 ];
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
-
 export function LoginPageClient() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const returnToSaved = isAuthReturnToSaved(searchParams);
+  const requestedRole = parseAuthRoleParam(searchParams.get("role"));
   const reducedMotion = useReducedMotion();
   const { isReady, session, signInWithPassword } = useAuthSession();
   const { showToast: showSaveToast } = useSaveToast();
@@ -71,6 +80,8 @@ export function LoginPageClient() {
   const [submitting, setSubmitting] = useState(false);
   const [submitPressed, setSubmitPressed] = useState(false);
   const errorFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const mismatchDismiss = useOwnPointerDismiss(() => clearRoleMismatchModal());
 
   useEffect(() => {
     if (!roleMismatchActive) return;
@@ -103,6 +114,19 @@ export function LoginPageClient() {
   }
 
   useEffect(() => {
+    if (requestedRole) setRole(requestedRole);
+  }, [requestedRole]);
+
+  useEffect(() => {
+    router.prefetch(
+      role === "specialist" ? SPECIALIST_DASHBOARD_PATH : CLIENT_DASHBOARD_PATH
+    );
+    if (role === "specialist") {
+      router.prefetch(SPECIALIST_DASHBOARD_WELCOME_HREF);
+    }
+  }, [role, router]);
+
+  useEffect(() => {
     return () => {
       if (errorFadeTimerRef.current) {
         clearTimeout(errorFadeTimerRef.current);
@@ -119,18 +143,26 @@ export function LoginPageClient() {
     const publicRole = getUserRole(session);
     if (!publicRole) return;
     /* Pending specialists must land on their dashboard, not the homepage. */
-    navigateAfterAuth(
-      returnToSaved && publicRole === "client"
-        ? "/saved"
-        : getDashboardPathForRole(publicRole)
+    const next = sanitizeAuthNextPath(
+      searchParams.get(AUTH_NEXT_PARAM),
+      publicRole
     );
-  }, [isReady, session, returnToSaved, submitting, submitPressed, roleMismatch, roleMismatchActive]);
+    const { path } = resolvePostLoginNavigation(publicRole, {
+      returnToSaved,
+      session,
+      recordWelcomeLogin: true,
+    });
+    navigateAfterAuth(next ?? path);
+  }, [isReady, session, returnToSaved, submitting, submitPressed, roleMismatch, roleMismatchActive, searchParams]);
 
   useEffect(() => {
-    if (searchParams.get("error") !== "auth_callback") return;
+    const errorCode = searchParams.get("error");
+    if (errorCode !== "auth_callback" && errorCode !== "billing_handoff") return;
     setRoleMismatch(null);
     setError(
-      "That email link is invalid or has expired. Sign in with your password, or use Forgot password."
+      errorCode === "billing_handoff"
+        ? "That checkout link expired. Open Pro or Boost from the app again, or sign in here."
+        : "That email link is invalid or has expired. Sign in with your password, or use Forgot password."
     );
     setErrorVisible(true);
     setFieldsError(true);
@@ -197,8 +229,6 @@ export function LoginPageClient() {
 
     setSubmitPressed(true);
     setSubmitting(true);
-
-    await delay(LOGIN_FAILURE_DELAY_MS);
 
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
@@ -268,15 +298,21 @@ export function LoginPageClient() {
       setRole(signedInRole);
     }
 
+    const next = sanitizeAuthNextPath(
+      searchParams.get(AUTH_NEXT_PARAM),
+      signedInRole
+    );
     const { path, toast } = resolvePostLoginNavigation(signedInRole, {
       returnToSaved,
+      session: result.session,
+      recordWelcomeLogin: true,
     });
     if (toast) {
       showSaveToast(toast);
     }
 
     /* Hard navigate so the proxy sees auth cookies (soft push can bounce to /login). */
-    navigateAfterAuth(path);
+    navigateAfterAuth(next ?? path);
   }
 
   const publicSessionRole =
@@ -308,9 +344,18 @@ export function LoginPageClient() {
         <div className="login-page__shell">
           <div className="login-card">
             <p className="login-card__eyebrow">Welcome back</p>
-            <h1 className="login-card__title">Opening your account…</h1>
+            <PageWaitState
+              label="Opening your account"
+              compact
+              className="login-card__wait"
+            />
             <p className="login-card__subtitle">
-              Taking you to your {publicSessionRole} dashboard.
+              {resolvePostLoginNavigation(publicSessionRole, {
+                returnToSaved,
+                session,
+              }).path.includes("welcome=1")
+                ? "Taking you to your profile."
+                : `Taking you to your ${publicSessionRole} dashboard.`}
             </p>
           </div>
         </div>
@@ -348,6 +393,7 @@ export function LoginPageClient() {
           </div>
 
           <form
+            ref={formRef}
             className="login-card__form"
             onSubmit={handlePasswordSubmit}
             noValidate
@@ -360,12 +406,11 @@ export function LoginPageClient() {
               {PUBLIC_LOGIN_ROLES.map((option) => {
                 const selected = role === option.id;
                 return (
-                  <button
+                  <FastActivateButton
                     key={option.id}
-                    type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => {
+                    onActivate={() => {
                       setRole(option.id);
                       clearLoginError();
                     }}
@@ -387,7 +432,7 @@ export function LoginPageClient() {
                         {option.description}
                       </span>
                     </span>
-                  </button>
+                  </FastActivateButton>
                 );
               })}
             </div>
@@ -448,8 +493,8 @@ export function LoginPageClient() {
             </div>
 
             <div className="login-form__section login-form__section--cta">
-              <button
-                type="submit"
+              <FastActivateButton
+                type="button"
                 className={cn(
                   "login-submit",
                   submitting && "login-submit--loading",
@@ -457,22 +502,28 @@ export function LoginPageClient() {
                 )}
                 disabled={submitting}
                 aria-busy={submitting}
+                onActivate={() => formRef.current?.requestSubmit()}
               >
                 {submitting ? "Signing in…" : "Sign in"}
-              </button>
+              </FastActivateButton>
             </div>
 
             <div className="login-card__links login-card__links--compact">
-              <Link href={buildJoinFlowHref()} className="login-card__link">
+              <HeaderChromeLink href={buildJoinFlowHref()} className="login-card__link">
                 Create account
-              </Link>
-              <Link
+              </HeaderChromeLink>
+              <HeaderChromeLink
                 href="/login/forgot-password"
                 className="login-card__link"
               >
                 Forgot password?
-              </Link>
+              </HeaderChromeLink>
             </div>
+            <p className="auth-legal-notice">
+              <Link href={SITE_ROUTES.privacy}>Privacy Policy</Link>
+              {" · "}
+              <Link href={SITE_ROUTES.terms}>Terms of Service</Link>
+            </p>
           </form>
         </div>
       </div>
@@ -487,11 +538,9 @@ export function LoginPageClient() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="role-mismatch-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              clearRoleMismatchModal();
-            }
-          }}
+          onPointerDown={mismatchDismiss.onPointerDown}
+          onPointerUp={mismatchDismiss.onPointerUp}
+          onClick={mismatchDismiss.onClick}
         >
           <div
             className={cn(
@@ -499,15 +548,17 @@ export function LoginPageClient() {
               roleMismatchActive && "login-modal-dialog--active",
               !roleMismatchActive && "login-modal-dialog--closing"
             )}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
           >
-            <button
-              type="button"
+            <FastActivateButton
               className="login-modal-dialog__close"
-              onClick={clearRoleMismatchModal}
+              onActivate={clearRoleMismatchModal}
               aria-label="Close dialog"
             >
               <CloseIcon className="h-4 w-4" />
-            </button>
+            </FastActivateButton>
 
             <div className="login-modal-dialog__badge" aria-hidden>
               <AlertTriangleIcon className="login-modal-dialog__badge-icon" />
@@ -533,39 +584,36 @@ export function LoginPageClient() {
 
             <div className="login-modal-dialog__actions">
               {roleMismatch.actualRole === "client" ? (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchRole("client")}
+                <FastActivateButton
+                  onActivate={() => handleSwitchRole("client")}
                   className="login-modal-dialog__btn login-modal-dialog__btn--primary"
                   autoFocus
                 >
                   Switch to Client Login
-                </button>
+                </FastActivateButton>
               ) : roleMismatch.actualRole === "specialist" ? (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchRole("specialist")}
+                <FastActivateButton
+                  onActivate={() => handleSwitchRole("specialist")}
                   className="login-modal-dialog__btn login-modal-dialog__btn--primary"
                   autoFocus
                 >
                   Switch to Specialist Login
-                </button>
+                </FastActivateButton>
               ) : (
-                <Link
+                <HeaderChromeLink
                   href="/internal/login"
                   className="login-modal-dialog__btn login-modal-dialog__btn--primary"
                 >
                   Go to Admin Portal
-                </Link>
+                </HeaderChromeLink>
               )}
 
-              <button
-                type="button"
-                onClick={clearRoleMismatchModal}
+              <FastActivateButton
+                onActivate={clearRoleMismatchModal}
                 className="login-modal-dialog__btn login-modal-dialog__btn--ghost"
               >
                 Cancel
-              </button>
+              </FastActivateButton>
             </div>
           </div>
         </div>

@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { fetchGooglePlaceSnapshot } from "@/lib/google-places";
 import { applyGooglePlaceSnapshotToSocial } from "@/lib/google-reviews-display";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import { resolveAndSyncSpecialistPremiumAccess } from "@/lib/specialist-premium-trial";
 import { specialistProfileFromRow } from "@/lib/profiles/specialist-profiles-db";
 import type { SpecialistProfileRow } from "@/types/database";
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
   }
 
   const access = await resolveAndSyncSpecialistPremiumAccess(supabase, user.id);
-  if (!access.isPremium) {
+  if (isMonetizationEnabled() && !access.isPremium) {
     return NextResponse.json(
       {
         ok: false,
@@ -74,13 +75,14 @@ export async function POST(request: Request) {
   const placeIdOrUrl = body.placeIdOrUrl?.trim() ?? "";
   if (!placeIdOrUrl) {
     return NextResponse.json(
-      { ok: false, message: "Paste a Google Place ID or Maps link." },
+      { ok: false, message: "Paste a Google Place ID, listing ID, or Maps link." },
       { status: 400 }
     );
   }
 
   const places = await fetchGooglePlaceSnapshot(placeIdOrUrl);
   if (!places.ok) {
+    console.warn("[SMOAC google-reviews] connect failed:", places.message);
     return NextResponse.json(
       { ok: false, message: places.message },
       { status: 422 }

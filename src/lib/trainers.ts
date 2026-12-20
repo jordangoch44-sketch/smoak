@@ -1,6 +1,8 @@
 import type { Trainer, TrainerFilters } from "@/types";
 import { trainerMatchesProfessionCategory } from "@/lib/profession-category";
 import { trainerMatchesGenderFilter } from "@/lib/gender";
+import { trainerSessionPriceOverlapsFilter } from "@/lib/session-price";
+import { trainerOffersOnline } from "@/lib/specialist-service-area";
 
 export function trainerMatchesSpecialty(
   trainer: Trainer,
@@ -45,21 +47,19 @@ export function filterTrainers(
         return false;
       }
     }
-    if (filters.serviceType === "virtual") {
-      const mode = trainer.serviceType ?? "both";
-      if (mode !== "virtual" && mode !== "both") {
-        return false;
-      }
+    if (filters.serviceType === "virtual" && !trainerOffersOnline(trainer)) {
+      return false;
     }
-    if (filters.priceMin) {
-      const min = parseInt(filters.priceMin, 10);
-      if (Number.isFinite(min) && trainer.pricePerSession < min) {
-        return false;
-      }
-    }
-    if (filters.priceMax) {
-      const max = parseInt(filters.priceMax, 10);
-      if (Number.isFinite(max) && trainer.pricePerSession > max) {
+    if (filters.priceMin || filters.priceMax) {
+      const min = filters.priceMin ? parseInt(filters.priceMin, 10) : NaN;
+      const max = filters.priceMax ? parseInt(filters.priceMax, 10) : NaN;
+      if (
+        !trainerSessionPriceOverlapsFilter(
+          trainer,
+          Number.isFinite(min) ? min : null,
+          Number.isFinite(max) ? max : null
+        )
+      ) {
         return false;
       }
     }

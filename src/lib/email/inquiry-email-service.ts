@@ -4,184 +4,147 @@ import {
   renderEmailDetailRows,
   renderEmailParagraphs,
   renderEmailQuote,
-  renderEmailTextLink,
   wrapTransactionalEmailHtml,
+  type EmailDetailRow,
 } from "@/lib/email/email-html-shell";
+import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import {
   labelsForInquiryTopics,
   labelForInquiryAction,
   type InquiryActionId,
 } from "@/lib/inquiry-options";
 
-export interface InquiryClientEmailInput {
+export interface InquiryReceivedEmailInput {
   to: string;
-  clientFirstName: string;
-  specialistName: string;
-  inquiryAction: InquiryActionId;
-  inquiryTopics: string[];
+  kind: "inquiry_client" | "inquiry_specialist";
+  recipientFirstName: string;
+  senderName: string;
+  /** Public https photo for the sender — shown left of their name in From. */
+  senderAvatarUrl?: string;
   message: string;
-  messagesPath: string;
-  /** Profile deep-link that opens the leave-review modal */
-  leaveReviewPath?: string;
+  threadPath: string;
+  /**
+   * The sender’s SMOAC account email. The “Email … directly” button is a
+   * mailto link so Mail opens a new draft in place. An https link opens
+   * Safari first, and iOS then asks whether to open that page in Mail.
+   * Omitted when we don’t have a real address.
+   */
+  directEmail?: string;
+  inquiryAction?: InquiryActionId;
+  inquiryTopics?: string[];
 }
 
-export interface InquirySpecialistEmailInput {
+function mailbox(value: string | undefined): string {
+  const email = value?.trim().toLowerCase() ?? "";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
+}
+
+/** New message draft addressed to the other person’s SMOAC account email. */
+export function inquiryDirectMailto(email: string, senderName: string): string {
+  const to = mailbox(email);
+  if (!to) return "";
+  const name = senderName.trim() || "you";
+  const subject = encodeURIComponent(`Message for ${name}`);
+  return `mailto:${to}?subject=${subject}`;
+}
+
+/** Subject, text, and HTML for an inquiry notification. Does not send. */
+export function buildInquiryReceivedEmail(input: InquiryReceivedEmailInput): {
   to: string;
-  clientFirstName: string;
-  clientEmail: string;
-  specialistName: string;
-  inquiryAction: InquiryActionId;
-  inquiryTopics: string[];
-  message: string;
-  dashboardPath: string;
-}
+  subject: string;
+  text: string;
+  html: string;
+} {
+    const recipient = input.recipientFirstName.trim() || "there";
+    const sender = input.senderName.trim() || "Someone";
+    const message = displayInquiryMessageBody(input.message);
+    const action =
+      input.inquiryAction != null
+        ? labelForInquiryAction(input.inquiryAction)
+        : "";
+    const topics = labelsForInquiryTopics(input.inquiryTopics ?? []);
+    const topicText = topics.length > 0 ? topics.join(", ") : "";
+    const isSpecialist = input.kind === "inquiry_specialist";
+    const directEmail = mailbox(input.directEmail);
+    const directHref = directEmail
+      ? inquiryDirectMailto(directEmail, sender)
+      : "";
+    const directLabel = isSpecialist
+      ? "Email client directly"
+      : "Email specialist directly";
 
-export async function sendInquiryClientConfirmationEmail(
-  input: InquiryClientEmailInput
-): Promise<ConfirmationEmailResult> {
-  try {
-    const first = input.clientFirstName.trim() || "there";
-    const topics = labelsForInquiryTopics(input.inquiryTopics);
-    const action = labelForInquiryAction(input.inquiryAction);
-    const topicText =
-      topics.length > 0 ? topics.join(", ") : "None selected";
-    const message = input.message.trim();
+    const text = `Hi ${recipient},
 
-    const text = `Hi ${first},
+${sender} sent you a new message on SMOAC.
 
-Your inquiry was sent to ${input.specialistName}. They'll follow up with you by email.
-
-Inquiry type: ${action}
-Topics: ${topicText}
-
-${message ? `Your message:\n${message}\n\n` : ""}Open your inquiries: ${input.messagesPath}
-${
-  input.leaveReviewPath
-    ? `\nAfter you connect, leave a SMOAC review:\n${input.leaveReviewPath}\n`
-    : ""
-}
-Thank you,
-SMOAC`;
-
-    const bodyHtml = [
-      renderEmailParagraphs([
-        `Hi ${first},`,
-        `Your inquiry was sent to ${input.specialistName}. They’ll follow up with you by email.`,
-      ]),
-      renderEmailDetailRows([
-        { label: "Inquiry", value: action },
-        { label: "Topics", value: topicText },
-      ]),
-      renderEmailQuote("Your message", message),
-      input.leaveReviewPath
-        ? renderEmailParagraphs([
-            "After you connect, you’re welcome to leave a SMOAC review — it helps city rankings and other clients choose with confidence.",
-          ]) +
-          renderEmailTextLink("Leave a SMOAC review", input.leaveReviewPath)
-        : "",
-    ].join("");
-
-    const html = wrapTransactionalEmailHtml({
-      preheader: `Inquiry sent to ${input.specialistName}`,
-      eyebrow: "Inquiry confirmation",
-      title: "Inquiry sent",
-      bodyHtml,
-      cta: {
-        label: "View your inquiry",
-        href: input.messagesPath,
-      },
-      footerNote:
-        "Specialists reply by email. Your inquiry history stays in your SMOAC dashboard.",
-    });
-
-    return await dispatchTransactionalEmail({
-      to: input.to.trim().toLowerCase(),
-      subject: `Inquiry sent to ${input.specialistName}`,
-      text,
-      html,
-      kind: "inquiry_client",
-    });
-  } catch (error) {
-    console.warn("[SMOAC EMAIL] Client inquiry confirmation failed", error);
-    return { success: false };
-  }
-}
-
-export async function sendInquirySpecialistNotificationEmail(
-  input: InquirySpecialistEmailInput
-): Promise<ConfirmationEmailResult> {
-  try {
-    const first = input.clientFirstName.trim() || "A client";
-    const clientEmail = input.clientEmail.trim().toLowerCase();
-    const topics = labelsForInquiryTopics(input.inquiryTopics);
-    const action = labelForInquiryAction(input.inquiryAction);
-    const topicText =
-      topics.length > 0 ? topics.join(", ") : "General inquiry";
-    const message = input.message.trim();
-    const specialistFirst =
-      input.specialistName.trim().split(/\s+/)[0] || "there";
-
-    const text = `Hi ${specialistFirst},
-
-You have a new SMOAC inquiry from ${first}.
-
-Reply to this client by email: ${clientEmail || "(email not provided)"}
-
-Inquiry type: ${action}
-Interested in: ${topicText}
-
-${message ? `Message:\n${message}\n\n` : ""}Open your specialist portal: ${input.dashboardPath}
+${action ? `Inquiry: ${action}\n` : ""}${topicText ? `Topics: ${topicText}\n` : ""}${
+      message ? `\nMessage:\n${message}\n` : ""
+    }
+Open conversation in SMOAC: ${input.threadPath}
+${directHref ? `\n${directLabel}: ${directHref}\n` : ""}
+A direct email stays in your inbox. It does not appear in the SMOAC thread.
 
 SMOAC`;
 
     const bodyHtml = [
       renderEmailParagraphs([
-        `Hi ${specialistFirst},`,
-        `${first} just reached out through SMOAC. Reply by email to start the conversation — clients often compare a few specialists.`,
+        `Hi ${recipient},`,
+        `${sender} sent you a new message on SMOAC. Open the conversation in SMOAC, or email them from your own inbox.`,
       ]),
-      renderEmailDetailRows([
-        { label: "Client", value: first },
-        {
-          label: "Reply to",
-          value: clientEmail || "Email not provided",
-        },
-        { label: "Inquiry", value: action },
-        { label: "Interested in", value: topicText },
-      ]),
+      renderEmailDetailRows(
+        [
+          {
+            label: "From",
+            value: sender,
+            imageUrl: input.senderAvatarUrl,
+          },
+          action ? { label: "Inquiry", value: action } : null,
+          topicText ? { label: "Topics", value: topicText } : null,
+        ].filter((row): row is EmailDetailRow => row != null)
+      ),
       renderEmailQuote("Message", message),
     ].join("");
 
     const html = wrapTransactionalEmailHtml({
-      preheader: `New inquiry from ${first}`,
-      eyebrow: "New client inquiry",
-      title: `${first} reached out`,
+      preheader: `New message from ${sender}`,
+      eyebrow: isSpecialist ? "New client message" : "New specialist message",
+      title: `${sender} sent a message`,
       bodyHtml,
-      cta: clientEmail
-        ? { label: `Reply to ${first}`, href: `mailto:${clientEmail}` }
-        : {
-            label: "Open specialist portal",
-            href: input.dashboardPath,
-          },
-      secondaryLink: clientEmail
+      cta: {
+        label: "Open conversation in SMOAC",
+        href: input.threadPath,
+      },
+      secondaryCta: directHref
         ? {
-            label: "Open specialist portal",
-            href: input.dashboardPath,
+            label: directLabel,
+            href: directHref,
           }
         : undefined,
-      footerNote:
-        "Hit Reply in your inbox to respond — this email is set to the client’s address.",
+      footerNote: directHref
+        ? `“${directLabel}” opens a new draft to ${sender} in your mail app. That message stays in your inbox and does not appear in the SMOAC thread.`
+        : "Open the conversation in SMOAC to reply.",
     });
 
-    return await dispatchTransactionalEmail({
+    return {
       to: input.to.trim().toLowerCase(),
-      subject: `New SMOAC inquiry from ${first}`,
+      subject: `New SMOAC message from ${sender}`,
       text,
       html,
-      replyTo: clientEmail || undefined,
-      kind: "inquiry_specialist",
+    };
+}
+
+/** Notify the recipient that a new SMOAC thread message is waiting. */
+export async function sendInquiryMessageReceivedEmail(
+  input: InquiryReceivedEmailInput
+): Promise<ConfirmationEmailResult> {
+  try {
+    const built = buildInquiryReceivedEmail(input);
+    return await dispatchTransactionalEmail({
+      ...built,
+      kind: input.kind,
     });
   } catch (error) {
-    console.warn("[SMOAC EMAIL] Specialist inquiry notification failed", error);
+    console.warn("[SMOAC EMAIL] Inquiry message notify failed", error);
     return { success: false };
   }
 }

@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { useOwnPointerDismiss } from "@/hooks/useFastActivate";
+import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import {
   LocationMarkIcon,
   SearchIcon,
@@ -17,9 +19,14 @@ import {
 import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
 import {
   EXPLORE_RECENT_SEARCH_OVERLAY_LIMIT,
-  EXPLORE_SEARCH_GOAL_PROMPTS,
-  EXPLORE_SEARCH_SPECIALIST_PROMPTS,
+  EXPLORE_SEARCH_PLACEHOLDER,
+  EXPLORE_SEARCH_PROMPT_GROUPS,
+  isSearchPromptSelected,
+  toggleSearchPromptInDraft,
+  type ExploreSearchPrompt,
+  type ExploreSearchPromptGroup,
 } from "@/lib/explore-search-prompts";
+import { cn } from "@/lib/utils";
 import {
   getRecentSearchesServerSnapshot,
   getRecentSearchesSnapshot,
@@ -30,8 +37,10 @@ import { completeGeolocationAsync } from "@/lib/user-location-store";
 export type ExploreSearchOverlayAnchor = {
   /** Viewport Y where the search chrome should sit */
   top: number;
-  /** Matching horizontal inset of the in-page search row */
+  /** Matching left inset of the in-page search row */
   insetInline: number;
+  /** Right inset of the in-page search row (defaults to insetInline) */
+  insetInlineEnd?: number;
 };
 
 interface ExploreSearchOverlayProps {
@@ -42,11 +51,10 @@ interface ExploreSearchOverlayProps {
   onClose: () => void;
   onSubmit: (query: string) => void;
   showLocationPrompt: boolean;
-  locationLabel?: string;
 }
 
 /**
- * Portaled Search layer: nebula + search bar + prompts.
+ * Portaled Search layer: charcoal canvas + search bar + prompts.
  * The bar is drawn here (above the backdrop) at the measured on-page position
  * so page stacking contexts cannot hide it.
  */
@@ -58,7 +66,6 @@ export function ExploreSearchOverlay({
   onClose,
   onSubmit,
   showLocationPrompt,
-  locationLabel,
 }: ExploreSearchOverlayProps) {
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -71,6 +78,8 @@ export function ExploreSearchOverlay({
     getRecentSearchesSnapshot,
     getRecentSearchesServerSnapshot
   ).slice(0, EXPLORE_RECENT_SEARCH_OVERLAY_LIMIT);
+
+  const backdropDismiss = useOwnPointerDismiss(onClose);
 
   useEffect(() => {
     setPortalReady(true);
@@ -117,9 +126,19 @@ export function ExploreSearchOverlay({
     onSubmit(draft);
   }
 
-  function handlePrompt(query: string) {
+  function submitDraft() {
+    onSubmit(draft);
+  }
+
+  function handlePromptToggle(
+    prompt: ExploreSearchPrompt,
+    group: ExploreSearchPromptGroup
+  ) {
+    onDraftChange(toggleSearchPromptInDraft(draft, prompt, group));
+  }
+
+  function handleRecent(query: string) {
     onDraftChange(query);
-    onSubmit(query);
   }
 
   function handleUseCurrentLocation() {
@@ -143,7 +162,6 @@ export function ExploreSearchOverlay({
               setGeoError(result.message);
               return;
             }
-            onClose();
           } catch {
             setGeoError("Couldn’t finish locating you. Try again.");
           } finally {
@@ -186,7 +204,9 @@ export function ExploreSearchOverlay({
         type="button"
         className="explore-search-overlay__backdrop"
         aria-label="Dismiss search"
-        onClick={onClose}
+        onPointerDown={backdropDismiss.onPointerDown}
+        onPointerUp={backdropDismiss.onPointerUp}
+        onClick={backdropDismiss.onClick}
       />
 
       <div
@@ -195,7 +215,7 @@ export function ExploreSearchOverlay({
         style={{
           paddingTop: `${Math.max(0, anchor.top)}px`,
           paddingLeft: `${anchor.insetInline}px`,
-          paddingRight: `${anchor.insetInline}px`,
+          paddingRight: `${anchor.insetInlineEnd ?? anchor.insetInline}px`,
         }}
       >
         <div className="explore-search-overlay__chrome">
@@ -213,33 +233,27 @@ export function ExploreSearchOverlay({
                 autoComplete="off"
                 value={draft}
                 onChange={(event) => onDraftChange(event.target.value)}
-                placeholder={
-                  locationLabel
-                    ? `Name or keyword near ${locationLabel}…`
-                    : "Name or keyword…"
-                }
-                aria-label="Search specialists"
+                placeholder={EXPLORE_SEARCH_PLACEHOLDER}
+                aria-label="Search specialists by name or business"
                 className="smoac-control explore-search-overlay__input"
               />
               {draft.trim() ? (
-                <button
-                  type="button"
+                <FastActivateButton
                   className="smoac-control explore-search-overlay__clear"
                   aria-label="Clear search"
-                  onClick={() => onDraftChange("")}
+                  onActivate={() => onDraftChange("")}
                 >
                   ×
-                </button>
+                </FastActivateButton>
               ) : null}
             </div>
           </form>
-          <button
-            type="button"
+          <FastActivateButton
             className="smoac-control explore-search-cancel"
-            onClick={onClose}
+            onActivate={onClose}
           >
             Cancel
-          </button>
+          </FastActivateButton>
         </div>
 
         <div className="explore-search-overlay__body">
@@ -247,12 +261,11 @@ export function ExploreSearchOverlay({
             Search specialists
           </h2>
 
-          {showLocationPrompt ? (
+          {showLocationPrompt || geoLoading ? (
             <div className="explore-search-overlay__location">
-              <button
-                type="button"
+              <FastActivateButton
                 className="smoac-control explore-search-overlay__location-btn"
-                onClick={handleUseCurrentLocation}
+                onActivate={handleUseCurrentLocation}
                 disabled={geoLoading}
               >
                 <span
@@ -279,7 +292,7 @@ export function ExploreSearchOverlay({
                     Show specialists near you
                   </span>
                 </span>
-              </button>
+              </FastActivateButton>
               {geoError ? (
                 <p
                   className="explore-search-overlay__location-error"
@@ -293,44 +306,55 @@ export function ExploreSearchOverlay({
 
           {recent.length > 0 ? (
             <PromptRow title="Recent">
-              {recent.map((entry) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className="smoac-control explore-search-overlay__chip"
-                  onClick={() => handlePrompt(entry.query)}
-                >
-                  {entry.query}
-                </button>
-              ))}
+              {recent.map((entry) => {
+                const selected =
+                  draft.trim().toLowerCase() === entry.query.trim().toLowerCase();
+                return (
+                  <FastActivateButton
+                    key={entry.id}
+                    className={cn(
+                      "smoac-control explore-search-overlay__chip",
+                      selected && "explore-search-overlay__chip--selected"
+                    )}
+                    aria-pressed={selected}
+                    onActivate={() => handleRecent(entry.query)}
+                  >
+                    {entry.query}
+                  </FastActivateButton>
+                );
+              })}
             </PromptRow>
           ) : null}
 
-          <PromptRow title="Specialists">
-            {EXPLORE_SEARCH_SPECIALIST_PROMPTS.map((prompt) => (
-              <button
-                key={prompt.id}
-                type="button"
-                className="smoac-control explore-search-overlay__chip"
-                onClick={() => handlePrompt(prompt.searchQuery)}
-              >
-                {prompt.label}
-              </button>
-            ))}
-          </PromptRow>
+          {EXPLORE_SEARCH_PROMPT_GROUPS.map((group) => (
+            <PromptRow key={group.id} title={group.title}>
+              {group.prompts.map((prompt) => {
+                const selected = isSearchPromptSelected(draft, prompt);
+                return (
+                  <FastActivateButton
+                    key={prompt.id}
+                    className={cn(
+                      "smoac-control explore-search-overlay__chip",
+                      selected && "explore-search-overlay__chip--selected"
+                    )}
+                    aria-pressed={selected}
+                    onActivate={() => handlePromptToggle(prompt, group)}
+                  >
+                    {prompt.label}
+                  </FastActivateButton>
+                );
+              })}
+            </PromptRow>
+          ))}
+        </div>
 
-          <PromptRow title="Goals">
-            {EXPLORE_SEARCH_GOAL_PROMPTS.map((prompt) => (
-              <button
-                key={prompt.id}
-                type="button"
-                className="smoac-control explore-search-overlay__chip explore-search-overlay__chip--goal"
-                onClick={() => handlePrompt(prompt.searchQuery)}
-              >
-                {prompt.label}
-              </button>
-            ))}
-          </PromptRow>
+        <div className="explore-search-overlay__footer">
+          <FastActivateButton
+            className="smoac-control explore-search-overlay__submit"
+            onActivate={submitDraft}
+          >
+            Search
+          </FastActivateButton>
         </div>
       </div>
     </div>,

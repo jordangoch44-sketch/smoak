@@ -74,14 +74,14 @@ function withSessionUserId(application: ClientApplication): ClientApplication {
   return { ...application, userId: session.userId };
 }
 
-async function hydrateFromSupabase(): Promise<void> {
+async function hydrateFromSupabase(force = false): Promise<void> {
   if (typeof window === "undefined") return;
   if (!isMarketplaceSupabaseActive()) {
     applyCache(readLocalApplications());
     hydrated = true;
     return;
   }
-  if (hydrating) return;
+  if (hydrating && !force) return;
 
   const generation = ++loadGeneration;
   hydrating = true;
@@ -222,6 +222,10 @@ export function getClientApplicationById(
 
 /** Force re-fetch from Supabase (e.g. after admin login). */
 export function refreshClientApplicationsFromRemote(): void {
+  void refreshClientApplicationsFromRemoteAsync();
+}
+
+export function refreshClientApplicationsFromRemoteAsync(): Promise<void> {
   hydrated = false;
-  void hydrateFromSupabase();
+  return hydrateFromSupabase(true);
 }

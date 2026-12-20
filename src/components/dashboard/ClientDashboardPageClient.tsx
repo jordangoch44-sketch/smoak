@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
@@ -9,59 +9,45 @@ import { afterLogoutNavigation } from "@/lib/logout-with-toast";
 import { markSavedTrainersLoadTimedOut } from "@/lib/saved-trainers-store";
 import {
   loadClientInquiryMessages,
+  markInquiryThreadRead,
   type ClientInquiryListItem,
 } from "@/lib/inquiry/inquiry-inbox";
 import { trackInquiryEvent } from "@/lib/inquiry/inquiry-analytics";
 import {
-  getClientProfileCompletionPercent,
-  isClientProfileMinimumComplete,
-  priceBoundsForPreset,
-} from "@/lib/profiles/client-profile-form";
+  hideInquiryForViewer,
+  persistInquiryMarkedUnread,
+  subscribeInquiryInbox,
+} from "@/lib/inquiry/inquiry-inbox-state";
+import {
+  unflagInquiryUnread,
+  unflagInquiryUnreadIds,
+} from "@/lib/inquiry/inquiry-unread-flag-store";
+import { clientProfileHeadingName } from "@/lib/profiles/client-profile-form";
 import { loadClientProfileFormState } from "@/lib/profiles/client-profile-service";
-import { CLIENT_SEARCH_RADIUS_OPTIONS } from "@/constants/client-profile-options";
 import type { ClientProfileFormState } from "@/types/client-profile";
 import {
   DashboardEmptyState,
+  DashboardLoadingState,
   DashboardPageShell,
 } from "@/components/dashboard";
 import { SavedSpecialistsOrganizer } from "@/components/saved/SavedSpecialistsOrganizer";
 import { TrainerList } from "@/components/trainers";
 import { ClientInquiriesList } from "@/components/dashboard/client/ClientInquiriesList";
-import { ClientProfileEditModal } from "@/components/dashboard/client/ClientProfileEditModal";
-import { cn, getInitials } from "@/lib/utils";
+import { ClientProfileEditModal, type ClientProfileEditorFocus } from "@/components/dashboard/client/ClientProfileEditModal";
+import { ClientProfileHome } from "@/components/dashboard/client/ClientProfileHome";
+import { ClientCoachingInvites } from "@/components/dashboard/client/coaching/ClientCoachingInvites";
+import { ClientDashboardOverlay } from "@/components/dashboard/client/ClientDashboardOverlay";
+import { PageWaitState } from "@/components/brand/PageWaitState";
+import {
+  clearNewProfileChip,
+  peekNewProfileChip,
+  subscribeNewProfileChip,
+} from "@/lib/new-profile-chip";
+import { pinDocumentScrollTop } from "@/lib/mobile-chrome";
+import { getInitials } from "@/lib/utils";
 import "@/styles/client-profile-sheet.css";
-import "@/styles/client-dashboard.css";
 
-type ClientDashboardTab = "profile" | "saved" | "messages";
-
-const TABS: ReadonlyArray<{ id: ClientDashboardTab; label: string }> = [
-  { id: "profile", label: "My Profile" },
-  { id: "saved", label: "Saved Specialists" },
-  { id: "messages", label: "Inquiries" },
-];
-
-function formatRadiusLabel(miles: number | null): string {
-  const match = CLIENT_SEARCH_RADIUS_OPTIONS.find(
-    (option) => option.value === miles
-  );
-  return match?.label ?? "Automatic";
-}
-
-function formatBudgetLabel(form: ClientProfileFormState): string {
-  const bounds = priceBoundsForPreset(
-    form.pricePreset,
-    form.customPriceMin,
-    form.customPriceMax
-  );
-  return bounds.label || "No preference";
-}
-
-function formatLocation(form: ClientProfileFormState): string {
-  const parts = [form.city, form.state, form.postalCode]
-    .map((part) => part.trim())
-    .filter(Boolean);
-  return parts.length > 0 ? parts.join(", ") : "Add your location";
-}
+type ClientDashboardOverlayId = "saved" | "messages";
 
 export function ClientDashboardPageClient() {
   const router = useRouter();
@@ -78,30 +64,124 @@ export function ClientDashboardPageClient() {
   const saved = useMemo(() => getSavedTrainers(), [getSavedTrainers]);
   const [messages, setMessages] = useState<ClientInquiryListItem[]>([]);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<ClientDashboardTab>("profile");
+  const [profileFocus, setProfileFocus] = useState<ClientProfileEditorFocus | null>(null);
+  const [overlay, setOverlay] = useState<ClientDashboardOverlayId | null>(null);
+  const [openConversationId, setOpenConversationId] = useState<string | null>(
+    null
+  );
   const [profileForm, setProfileForm] = useState<ClientProfileFormState | null>(
     null
   );
   const [loadTimedOut, setLoadTimedOut] = useState(false);
+  const [showNewProfileChip, setShowNewProfileChip] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!peekNewProfileChip()) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+    pinDocumentScrollTop(1600);
+  }, []);
 
   useEffect(() => {
-    if (!session?.userId) return;
-    void loadClientInquiryMessages(session.userId).then(setMessages);
+    function sync() {
+      setShowNewProfileChip(peekNewProfileChip());
+    }
+    sync();
+    return subscribeNewProfileChip(sync);
+  }, []);
+
+  useEffect(() => {
+    if (!showNewProfileChip) return;
+    let committed = false;
+    let unloading = false;
+    let hideTimer = 0;
+    const frame = window.requestAnimationFrame(() => {
+      committed = true;
+    });
+
+    function consume() {
+      clearNewProfileChip();
+      setShowNewProfileChip(false);
+    }
+
+    function onVisibility() {
+      window.clearTimeout(hideTimer);
+      if (document.visibilityState !== "hidden") return;
+      /* A refresh also hides the page, then unloads. Wait so a reload keeps the chip. */
+      hideTimer = window.setTimeout(() => {
+        if (!unloading) consume();
+      }, 400);
+    }
+
+    function onPageHide() {
+      unloading = true;
+      window.clearTimeout(hideTimer);
+    }
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(hideTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      /* In-app navigation. A refresh unloads the document and keeps sessionStorage. */
+      if (!committed || unloading) return;
+      consume();
+    };
+  }, [showNewProfileChip]);
+
+  useEffect(() => {
+    const userId = session?.userId;
+    if (!userId) return;
+    let generation = 0;
+    function loadMessages() {
+      const request = ++generation;
+      void loadClientInquiryMessages(userId).then((next) => {
+        if (request !== generation) return;
+        setMessages(next);
+      });
+    }
+    loadMessages();
+    function onVisible() {
+      if (document.visibilityState === "visible") loadMessages();
+    }
+    window.addEventListener("focus", loadMessages);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("smoac:inquiry-updated", loadMessages);
+    const unsubscribe = subscribeInquiryInbox({
+      column: "client_user_id",
+      value: userId,
+    });
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", loadMessages);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("smoac:inquiry-updated", loadMessages);
+    };
   }, [session?.userId]);
 
   useEffect(() => {
     if (!isReady || !session) return;
     if (searchParams.get("editProfile") === "1") {
+      setProfileFocus(null);
       setProfileOpen(true);
-      setActiveTab("profile");
+      setOverlay(null);
       router.replace("/client-dashboard", { scroll: false });
       return;
     }
     const tab = searchParams.get("tab");
-    if (tab === "messages" || tab === "saved" || tab === "profile") {
-      setActiveTab(tab);
-      router.replace("/client-dashboard", { scroll: false });
+    const conversationId = searchParams.get("c")?.trim() || "";
+    if (conversationId || tab === "messages") {
+      setOverlay("messages");
+      setOpenConversationId(conversationId || null);
+      return;
     }
+    if (tab === "saved") {
+      setOverlay("saved");
+      return;
+    }
+    setOverlay(null);
   }, [isReady, session, searchParams, router]);
 
   useEffect(() => {
@@ -130,66 +210,33 @@ export function ClientDashboardPageClient() {
   }, [isSavesLoading]);
 
   if (!isReady || !session) {
-    return (
-      <div className="dashboard-page dashboard-page--loading">
-        <div className="dashboard-page__content">
-          <p className="dashboard-page__subtitle">Loading your dashboard…</p>
-        </div>
-      </div>
-    );
+    return <DashboardLoadingState />;
   }
 
-  const firstName = session.firstName?.trim() || "there";
   const form = profileForm;
-  const profileComplete =
-    session.profileCompletionStatus === "complete" ||
-    (form
-      ? isClientProfileMinimumComplete({
-          firstName: form.firstName,
-          postalCode: form.postalCode,
-          city: form.city,
-          goals: form.goals,
-        })
-      : false);
-
-  const completionPercent = form
-    ? getClientProfileCompletionPercent({
-        firstName: form.firstName,
-        postalCode: form.postalCode,
-        city: form.city,
-        goals: form.goals,
-        hasAvatar: Boolean(form.avatarUrl || session.avatarUrl),
-        hasBudget: form.pricePreset !== "none",
-        hasRadiusPreference: form.preferredRadiusMiles != null,
-      })
-    : profileComplete
-      ? 100
-      : 35;
-
-  const displayName =
-    form?.displayName.trim() ||
-    [form?.firstName, form?.lastName].filter(Boolean).join(" ").trim() ||
-    session.displayName?.trim() ||
-    firstName;
+  const displayName = clientProfileHeadingName({
+    firstName: form?.firstName || session.firstName,
+    displayName: form?.displayName || session.displayName,
+    email: form?.email || session.email,
+  });
 
   const avatarUrl = form?.avatarUrl || session.avatarUrl || "";
-  const initials =
-    getInitials(displayName) ||
-    getInitials(session.email.split("@")[0] || "U") ||
-    "U";
+  const initials = getInitials(displayName);
 
   async function handleSignOut() {
     await signOut();
     afterLogoutNavigation("/profile");
   }
 
-  function openProfileEditor() {
+  function openProfileEditor(focus: ClientProfileEditorFocus | null = null) {
     trackInquiryEvent("profile_completion_opened");
+    setProfileFocus(focus);
     setProfileOpen(true);
   }
 
   function handleProfileModalClose() {
     setProfileOpen(false);
+    setProfileFocus(null);
     void refreshSession();
     if (session?.userId) {
       void loadClientProfileFormState(session.userId, session.email).then(
@@ -198,207 +245,144 @@ export function ClientDashboardPageClient() {
     }
   }
 
+  async function handleHideClientInquiry(id: string) {
+    if (!session?.userId || !id) return;
+    unflagInquiryUnread(session.userId, id);
+    setMessages((prev) => prev.filter((item) => item.id !== id));
+    if (openConversationId === id) setOpenConversationId(null);
+    await hideInquiryForViewer("client", session.userId, id);
+  }
+
+  async function handleMarkClientInquiriesRead(ids: string[]) {
+    if (!session?.userId) return;
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return;
+    unflagInquiryUnreadIds(session.userId, unique);
+    await Promise.all(
+      unique.map((id) => markInquiryThreadRead(id, "client"))
+    );
+    setMessages((prev) =>
+      prev.map((item) =>
+        unique.includes(item.id) ? { ...item, unread: false } : item
+      )
+    );
+  }
+
+  async function handleMarkClientInquiriesUnread(ids: string[]) {
+    if (!session?.userId) return;
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return;
+    await persistInquiryMarkedUnread("client", session.userId, unique);
+    setMessages((prev) =>
+      prev.map((item) =>
+        unique.includes(item.id) ? { ...item, unread: true } : item
+      )
+    );
+  }
+
+  function openOverlay(next: ClientDashboardOverlayId) {
+    setOverlay(next);
+    const qs = new URLSearchParams();
+    qs.set("tab", next);
+    router.replace(`/client-dashboard?${qs.toString()}`, { scroll: false });
+  }
+
+  function closeOverlay() {
+    setOverlay(null);
+    setOpenConversationId(null);
+    router.replace("/client-dashboard", { scroll: false });
+  }
+
+  const unreadCount = messages.filter((item) => item.unread).length;
+
   return (
     <>
-      <DashboardPageShell
-        variant="client"
-        eyebrow="Client dashboard"
-        title={`Welcome back, ${firstName}`}
-        subtitle="Your profile, saved specialists, and messages."
-        utilityBar={
-          <button
-            type="button"
-            className="dashboard-signout dashboard-signout--utility"
-            onClick={() => void handleSignOut()}
-          >
-            Sign out
-          </button>
-        }
-      >
-        {!profileComplete ? (
-          <button
-            type="button"
-            className="client-dash-progress"
-            onClick={openProfileEditor}
-          >
-            <div className="client-dash-progress__row">
-              <span className="client-dash-progress__title">
-                Complete your profile
-              </span>
-              <span className="client-dash-progress__pct">
-                {completionPercent}%
-              </span>
-            </div>
-            <div
-              className="client-dash-progress__track"
-              role="progressbar"
-              aria-valuenow={completionPercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Profile completion"
-            >
-              <span
-                className="client-dash-progress__fill"
-                style={{ width: `${completionPercent}%` }}
-              />
-            </div>
-            <p className="client-dash-progress__hint">
-              Add a few details for better specialist matches.
-            </p>
-          </button>
-        ) : (
-          <div className="client-dash-progress client-dash-progress--done">
-            <span className="client-dash-progress__title">
-              Profile complete ✓
-            </span>
-          </div>
-        )}
-
-        <div
-          className="client-dash-tabs"
-          role="tablist"
-          aria-label="Client dashboard sections"
-        >
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`client-dash-tab-${tab.id}`}
-              aria-selected={activeTab === tab.id}
-              aria-controls={`client-dash-panel-${tab.id}`}
-              className={cn(
-                "client-dash-tabs__btn",
-                activeTab === tab.id && "client-dash-tabs__btn--active"
-              )}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-              {tab.id === "saved" && savedCount > 0 ? (
-                <span className="client-dash-tabs__count">{savedCount}</span>
-              ) : null}
-              {tab.id === "messages" && messages.some((m) => m.unread) ? (
-                <span className="client-dash-tabs__dot" aria-hidden />
-              ) : null}
-            </button>
-          ))}
-        </div>
-
-        <div className="client-dash-panels">
-          {activeTab === "profile" ? (
-            <section
-              id="client-dash-panel-profile"
-              role="tabpanel"
-              aria-labelledby="client-dash-tab-profile"
-              className="client-dash-panel client-dash-panel--profile"
-            >
-              <div className="client-dash-summary">
-                <div className="client-dash-summary__identity">
-                  <div className="client-dash-summary__avatar">
-                    {avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- auth avatar URLs
-                      <img src={avatarUrl} alt="" />
-                    ) : (
-                      <span aria-hidden>{initials}</span>
-                    )}
-                  </div>
-                  <div className="client-dash-summary__copy">
-                    <h2 className="client-dash-summary__name">{displayName}</h2>
-                    <p className="client-dash-summary__location">
-                      {form ? formatLocation(form) : "—"}
-                    </p>
-                  </div>
-                </div>
-
-                <dl className="client-dash-summary__meta">
-                  <div>
-                    <dt>Goals</dt>
-                    <dd>
-                      {form?.goals.length
-                        ? form.goals.slice(0, 4).join(" · ")
-                        : "Not set yet"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Travel distance</dt>
-                    <dd>
-                      {form
-                        ? formatRadiusLabel(form.preferredRadiusMiles)
-                        : "Automatic"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Budget</dt>
-                    <dd>{form ? formatBudgetLabel(form) : "No preference"}</dd>
-                  </div>
-                </dl>
-
-                <button
-                  type="button"
-                  className="client-dash-summary__edit"
-                  onClick={openProfileEditor}
-                >
-                  Edit profile
-                </button>
-              </div>
-            </section>
-          ) : null}
-
-          {activeTab === "saved" ? (
-            <section
-              id="client-dash-panel-saved"
-              role="tabpanel"
-              aria-labelledby="client-dash-tab-saved"
-              className="client-dash-panel"
-            >
-              {!isSavesReady && !loadTimedOut ? (
-                <p className="client-dash-panel__status">
-                  Loading your saved specialists…
-                </p>
-              ) : saved.length >= 2 ? (
-                <SavedSpecialistsOrganizer
-                  trainers={saved}
-                  impressionSurface="client_dashboard"
-                />
-              ) : saved.length > 0 ? (
-                <TrainerList
-                  trainers={saved}
-                  variant="explore"
-                  priorityCount={4}
-                  impressionSurface="client_dashboard"
-                />
-              ) : (
-                <DashboardEmptyState
-                  message={
-                    savesError || loadTimedOut
-                      ? savesError ||
-                        "Saved specialists took too long to load. Try refreshing."
-                      : "Save specialists from Search to build your shortlist."
-                  }
-                  actionHref="/explore"
-                  actionLabel="Browse specialists"
-                />
-              )}
-            </section>
-          ) : null}
-
-          {activeTab === "messages" ? (
-            <section
-              id="client-dash-panel-messages"
-              role="tabpanel"
-              aria-labelledby="client-dash-tab-messages"
-              className="client-dash-panel"
-            >
-              <ClientInquiriesList inquiries={messages} />
-            </section>
-          ) : null}
-        </div>
+      <DashboardPageShell variant="client" hideHeader>
+        <ClientProfileHome
+          userId={session.userId}
+          displayName={displayName}
+          avatarUrl={avatarUrl}
+          initials={initials}
+          postalCode={form?.postalCode ?? ""}
+          city={form?.city ?? ""}
+          goals={form?.goals ?? []}
+          specialties={form?.preferredSpecialties ?? []}
+          sessionFormat={form?.preferredSessionFormat ?? ""}
+          unreadCount={unreadCount}
+          savedCount={savedCount}
+          showNewProfileChip={showNewProfileChip}
+          notices={<ClientCoachingInvites userId={session.userId} />}
+          onEditProfile={(focus) => openProfileEditor(focus ?? null)}
+          onOpenMessages={() => openOverlay("messages")}
+          onOpenSaved={() => openOverlay("saved")}
+          onSignOut={() => void handleSignOut()}
+        />
       </DashboardPageShell>
+
+      {overlay === "saved" ? (
+        <ClientDashboardOverlay
+          title="Saved Specialists"
+          padded
+          onBack={closeOverlay}
+        >
+          {!isSavesReady && !loadTimedOut ? (
+            <PageWaitState label="Loading your saved specialists" compact />
+          ) : saved.length >= 2 ? (
+            <SavedSpecialistsOrganizer
+              trainers={saved}
+              impressionSurface="client_dashboard"
+            />
+          ) : saved.length > 0 ? (
+            <TrainerList
+              trainers={saved}
+              variant="explore"
+              priorityCount={4}
+              impressionSurface="client_dashboard"
+            />
+          ) : (
+            <DashboardEmptyState
+              message={
+                savesError || loadTimedOut
+                  ? savesError ||
+                    "Saved specialists took too long to load. Try refreshing."
+                  : "Save specialists from Search to build your shortlist."
+              }
+              actionHref="/explore"
+              actionLabel="Browse specialists"
+            />
+          )}
+        </ClientDashboardOverlay>
+      ) : null}
+
+      {overlay === "messages" ? (
+        <ClientInquiriesList
+          inquiries={messages}
+          userId={session.userId}
+          initialConversationId={openConversationId}
+          onBack={closeOverlay}
+          onConversationOpened={(id) => {
+            setOpenConversationId(id);
+            unflagInquiryUnread(session.userId, id);
+            setMessages((prev) =>
+              prev.map((item) =>
+                item.id === id ? { ...item, unread: false } : item
+              )
+            );
+          }}
+          onCloseThread={() => setOpenConversationId(null)}
+          onHideConversation={handleHideClientInquiry}
+          onMarkRead={(ids) => {
+            void handleMarkClientInquiriesRead(ids);
+          }}
+          onMarkUnread={handleMarkClientInquiriesUnread}
+        />
+      ) : null}
 
       <ClientProfileEditModal
         open={profileOpen}
         userId={session.userId}
         authEmail={session.email}
+        focus={profileFocus}
         onClose={handleProfileModalClose}
       />
     </>

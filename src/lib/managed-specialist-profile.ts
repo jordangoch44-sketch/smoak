@@ -2,6 +2,7 @@ import {
   applicationToProfileOverrides,
   applicationToTrainer,
 } from "@/lib/application-to-trainer";
+import { ensureUniqueApplicationSlug } from "@/lib/specialist-public-slug";
 import { getDevDashboardTrainerSeed } from "@/data/demo/dev-dashboard-trainer";
 import { getTrainerById as getSeedTrainerById } from "@/data/trainers";
 import {
@@ -12,6 +13,7 @@ import {
   getApprovedSpecialistProfileById,
   saveApprovedSpecialistProfileAsync,
 } from "@/lib/approved-specialist-profiles-store";
+import { isMarketplaceSupabaseActive } from "@/lib/auth/marketplace-auth";
 import {
   DEV_FREE_SPECIALIST_CREDENTIALS,
   DEV_SPECIALIST_CREDENTIALS,
@@ -23,11 +25,18 @@ import {
   saveSpecialistApplicationAsync,
 } from "@/lib/specialist-application-storage";
 import { updateOwnProfileAvatarUrl } from "@/lib/profiles/update-profile-avatar";
+import { overlayGoogleSocialIfMissing } from "@/lib/google-reviews-display";
+import { normalizeOffersFreeFirstSession } from "@/lib/free-first-session";
 import {
   applySpecialistProfileOverrides,
   formToOverrides,
   loadSpecialistOverridesForId,
 } from "@/lib/specialist-profile-overrides";
+import {
+  sanitizeMarketplaceSpecialties,
+  syncHomepageSpecialties,
+} from "@/lib/specialty-display";
+import { parseMembershipPlan } from "@/lib/specialist-premium";
 import { resolveSpecialistFormLocation } from "@/lib/specialist-form-location";
 import { saveTrainerProfileOverrides } from "@/lib/specialist-profile-store";
 import { normalizeProfileStyle } from "@/lib/specialist-profile-style";
@@ -35,7 +44,7 @@ import {
   parseSlideshowFrameMap,
   pruneSlideshowFrameMap,
 } from "@/lib/media/slideshow-frame";
-import type { ProfileCompletionChecklistItem } from "@/types/specialist-dashboard";
+import { applicationPricingFromRange } from "@/lib/session-price";
 import type {
   ProfileStatus,
   SpecialistApplication,
@@ -43,6 +52,10 @@ import type {
 import type { SpecialistProfileEditForm } from "@/types/specialist-profile-edit";
 import type { SpecialistProfileOverrides } from "@/types/specialist-profile-edit";
 import type { Trainer } from "@/types/trainer";
+import {
+  groupTrainingAvailableFromOptions,
+  parseTrainingOptions,
+} from "@/types/specialist-training-options";
 
 export type ManagedProfileSaveResult =
   | { ok: true; source: string }
@@ -117,18 +130,26 @@ export function getManagedTrainerBaseById(trainerId: string): Trainer | undefine
     const approved = getApprovedSpecialistProfileById(trainerId);
     if (!approved) return fromApp;
 
-    /* Approved catalog holds durable gallery / pins / cover after publish.
-     * Application media alone drops pins and can stale the header slideshow. */
+    /* Approved catalog holds the durable gallery and cover after publish.
+     * Application media alone can stale the header slideshow.
+     * An explicit empty slideshow save must not restore old catalog photos. */
     const appHasHeaderMedia = Boolean(
       (application.media?.trainingVideoUrls ?? "").trim()
     );
-    const galleryImages = appHasHeaderMedia
-      ? fromApp.galleryImages?.length
-        ? fromApp.galleryImages
-        : approved.galleryImages
-      : approved.galleryImages?.length
-        ? approved.galleryImages
-        : fromApp.galleryImages;
+    const storedOverrides = loadSpecialistOverridesForId(trainerId);
+    const slideshowCleared =
+      !appHasHeaderMedia &&
+      typeof storedOverrides?.photoNotes === "string" &&
+      !storedOverrides.photoNotes.trim();
+    const galleryImages = slideshowCleared
+      ? fromApp.galleryImages
+      : appHasHeaderMedia
+        ? fromApp.galleryImages?.length
+          ? fromApp.galleryImages
+          : approved.galleryImages
+        : approved.galleryImages?.length
+          ? approved.galleryImages
+          : fromApp.galleryImages;
     const appSlideshowFrames = parseSlideshowFrameMap(
       application.media?.slideshowFramesJson ?? ""
     );
@@ -145,29 +166,51 @@ export function getManagedTrainerBaseById(trainerId: string): Trainer | undefine
       ...fromApp,
       image: fromApp.image || approved.image,
       galleryImages,
-      gallery: appHasHeaderMedia
-        ? fromApp.gallery?.length
-          ? fromApp.gallery
-          : approved.gallery
-        : approved.gallery?.length
-          ? approved.gallery
-          : fromApp.gallery,
-      heroImage: appHasHeaderMedia
-        ? fromApp.galleryImages?.[0] ||
-          fromApp.heroImage ||
-          approved.heroImage
-        : approved.heroImage ||
-          fromApp.galleryImages?.[0] ||
-          fromApp.heroImage,
+      gallery: slideshowCleared
+        ? fromApp.gallery
+        : appHasHeaderMedia
+          ? fromApp.gallery?.length
+            ? fromApp.gallery
+            : approved.gallery
+          : approved.gallery?.length
+            ? approved.gallery
+            : fromApp.gallery,
+      heroImage: slideshowCleared
+        ? fromApp.heroImage || fromApp.image || approved.heroImage
+        : appHasHeaderMedia
+          ? fromApp.galleryImages?.[0] ||
+            fromApp.heroImage ||
+            approved.heroImage
+          : approved.heroImage ||
+            fromApp.galleryImages?.[0] ||
+            fromApp.heroImage,
       pinnedPhotos: approved.pinnedPhotos?.length
         ? approved.pinnedPhotos
         : fromApp.pinnedPhotos,
+      clientTransformations:
+        fromApp.clientTransformations?.length
+          ? fromApp.clientTransformations
+          : approved.clientTransformations,
+      homepageSpecialties:
+        application.homepageSpecialties &&
+        application.homepageSpecialties.length > 0
+          ? fromApp.homepageSpecialties
+          : approved.homepageSpecialties?.length
+            ? approved.homepageSpecialties
+            : fromApp.homepageSpecialties,
+      offersFreeFirstSession: fromApp.offersFreeFirstSession,
       gallerySlideshowFrames,
+      social: overlayGoogleSocialIfMissing(fromApp.social, approved.social),
       profileStyle:
         fromApp.profileStyle ??
         (approved.profileStyle
           ? normalizeProfileStyle(approved.profileStyle)
           : undefined),
+      isPremium: Boolean(approved.isPremium),
+      membershipPlan: parseMembershipPlan(approved.membershipPlan),
+      verified:
+        Boolean(approved.isPremium) ||
+        parseMembershipPlan(approved.membershipPlan) !== "free",
     };
   }
 
@@ -177,6 +220,12 @@ export function getManagedTrainerBaseById(trainerId: string): Trainer | undefine
   if (trainerId === DEV_SPECIALIST_DASHBOARD_ID) {
     return getDevDashboardTrainerSeed();
   }
+
+  if (trainerId === DEMO_SPECIALIST_ID) {
+    return getSeedTrainerById(trainerId);
+  }
+
+  if (isMarketplaceSupabaseActive()) return undefined;
 
   return getSeedTrainerById(trainerId);
 }
@@ -191,14 +240,35 @@ export function syncProfileOverridesFromApplication(
     coverImageUrl: existing?.coverImageUrl ?? generated.coverImageUrl,
     pinnedPhotos: existing?.pinnedPhotos ?? generated.pinnedPhotos,
     videoNotes: existing?.videoNotes ?? generated.videoNotes,
+    videoPostersJson:
+      existing?.videoPostersJson ?? generated.videoPostersJson,
+    introVideoUrl: existing?.introVideoUrl ?? generated.introVideoUrl,
+    introVideoPosterJson:
+      existing?.introVideoPosterJson ?? generated.introVideoPosterJson,
     slideshowFramesJson:
       generated.slideshowFramesJson?.trim() ||
       existing?.slideshowFramesJson?.trim() ||
       "",
+    transformationNotes:
+      generated.transformationNotes?.trim() ||
+      existing?.transformationNotes?.trim() ||
+      "",
+    homepageSpecialties:
+      generated.homepageSpecialties?.length
+        ? generated.homepageSpecialties
+        : existing?.homepageSpecialties,
+    offersFreeFirstSession: normalizeOffersFreeFirstSession(
+      generated.offersFreeFirstSession ?? existing?.offersFreeFirstSession
+    ),
+    phone: generated.phone?.trim() || existing?.phone,
+    email: generated.email?.trim() || existing?.email,
+    experienceYears:
+      generated.experienceYears?.trim() || existing?.experienceYears,
     profileStyle:
       generated.profileStyle ??
       existing?.profileStyle ??
       undefined,
+    faqAnswers: existing?.faqAnswers ?? generated.faqAnswers,
   });
 }
 
@@ -208,9 +278,13 @@ export async function syncApprovedProfileFromApplicationAsync(
   overridesExplicit?: SpecialistProfileOverrides | null
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   if (app.profileStatus !== "APPROVED") return { ok: true };
-  const base = applicationToTrainer(app);
+  const withSlug = ensureUniqueApplicationSlug(app);
+  if (withSlug.slug !== app.slug) {
+    await saveSpecialistApplicationAsync(withSlug);
+  }
+  const base = applicationToTrainer(withSlug);
   const overrides =
-    overridesExplicit ?? loadSpecialistOverridesForId(app.id);
+    overridesExplicit ?? loadSpecialistOverridesForId(withSlug.id);
   return saveApprovedSpecialistProfileAsync(
     overrides ? applySpecialistProfileOverrides(base, overrides) : base,
     overrides
@@ -236,12 +310,22 @@ export function mergeProfileEditsIntoApplication(
     headline: form.title.trim(),
     gender: form.gender,
     professionalType: form.profession.trim(),
-    specialties: form.specialty,
+    specialties: sanitizeMarketplaceSpecialties(form.specialty),
+    homepageSpecialties: syncHomepageSpecialties(
+      form.specialty,
+      form.homepageSpecialties
+    ),
+    offersFreeFirstSession: normalizeOffersFreeFirstSession(
+      form.offersFreeFirstSession
+    ),
     certifications: form.certifications.filter((cert) => cert.name.trim()),
     city: form.city.trim(),
     neighborhood: form.neighborhood.trim(),
     zipCode: form.zipCode.trim() || app.zipCode,
     serviceType: form.serviceType || app.serviceType || "",
+    trainingOptions: parseTrainingOptions(form.trainingOptions, {
+      groupTrainingAvailable: Boolean(app.pricing?.groupTrainingAvailable),
+    }),
     travelToClients: form.travelToClients,
     travelRadius: form.travelRadius.trim() || app.travelRadius,
     facilityAddress:
@@ -271,20 +355,34 @@ export function mergeProfileEditsIntoApplication(
         ? form.serviceArea.join(", ")
         : app.serviceAreaDescription,
     pricing: {
-      ...app.pricing,
-      oneOnOnePrice:
-        form.pricePerSession > 0
-          ? String(form.pricePerSession)
-          : app.pricing.oneOnOnePrice,
+      ...applicationPricingFromRange(
+        form.pricePerSessionMin > 0
+          ? String(form.pricePerSessionMin)
+          : "",
+        form.pricePerSessionMax > 0
+          ? String(form.pricePerSessionMax)
+          : form.pricePerSession > 0
+            ? String(form.pricePerSession)
+            : "",
+        app.pricing
+      ),
+      groupTrainingAvailable: groupTrainingAvailableFromOptions(
+        parseTrainingOptions(form.trainingOptions, {
+          groupTrainingAvailable: Boolean(app.pricing?.groupTrainingAvailable),
+        })
+      ),
     },
-    social: {
-      ...app.social,
-      instagram: form.instagram.trim() || undefined,
-      website: form.website.trim() || undefined,
-      tiktok: form.tiktok.trim() || undefined,
-      googleReviewsUrl: form.googleReviewsUrl.trim() || undefined,
-      googlePlaceId: form.googlePlaceId.trim() || undefined,
-    },
+    social: overlayGoogleSocialIfMissing(
+      {
+        ...app.social,
+        instagram: form.instagram.trim() || undefined,
+        website: form.website.trim() || undefined,
+        tiktok: form.tiktok.trim() || undefined,
+        googleReviewsUrl: form.googleReviewsUrl.trim() || undefined,
+        googlePlaceId: form.googlePlaceId.trim() || undefined,
+      },
+      app.social
+    ),
     media: {
       ...app.media,
       profilePhotoUrl: form.profilePhotoUrl.trim() || app.media.profilePhotoUrl,
@@ -292,6 +390,8 @@ export function mergeProfileEditsIntoApplication(
       /* Legacy field name — stores header/gallery image URLs (not only videos). */
       trainingVideoUrls: form.photoNotes.trim(),
       slideshowFramesJson: form.slideshowFramesJson.trim(),
+      introVideoUrl: form.introVideoUrl.trim(),
+      profileVideoUrls: form.videoNotes.trim(),
     },
     profileStyle: normalizeProfileStyle({
       accent: form.profileAccent,
@@ -352,10 +452,6 @@ export async function saveManagedSpecialistProfileEdits(
         if (!remote.ok) {
           return { ok: false, error: remote.message || "Unable to save changes" };
         }
-        /* Bust SSR catalog so Explore / cards / sheets pick up new distance. */
-        void fetch("/api/catalog/revalidate", { method: "POST" }).catch(
-          () => undefined
-        );
       }
     } else {
       saveTrainerProfileOverrides(trainerId, overrides);
@@ -371,54 +467,6 @@ export async function saveManagedSpecialistProfileEdits(
     console.error("[SMOAC PROFILE SAVE]", error);
     return { ok: false, error: "Unable to save changes" };
   }
-}
-
-/** Launch-critical profile depth — clients need these to inquire with confidence. */
-export function buildProfileCompletionChecklist(
-  form: SpecialistProfileEditForm,
-  _trainer?: Trainer
-): ProfileCompletionChecklistItem[] {
-  void _trainer;
-  return [
-    {
-      id: "photo",
-      label: form.profilePhotoUrl.trim() ? "Professional photo" : "Add profile photo",
-      done: Boolean(form.profilePhotoUrl.trim()),
-    },
-    {
-      id: "price",
-      label:
-        form.pricePerSession > 0
-          ? `Session price · $${form.pricePerSession}`
-          : "Set session price",
-      done: form.pricePerSession > 0,
-    },
-    {
-      id: "bio",
-      label: form.bio.trim().length >= 40 ? "Bio" : "Add bio (40+ characters)",
-      done: form.bio.trim().length >= 40,
-    },
-    {
-      id: "booking",
-      label: form.bookingAvailability.trim()
-        ? "How to book / availability"
-        : "Add how clients book with you",
-      done: Boolean(form.bookingAvailability.trim()),
-    },
-    {
-      id: "specialties",
-      label: form.specialty.length > 0 ? "Specialties" : "Add specialties",
-      done: form.specialty.length > 0,
-    },
-    {
-      id: "location",
-      label:
-        form.zipCode.trim() || form.city.trim()
-          ? "Service area"
-          : "Add ZIP or city",
-      done: Boolean(form.zipCode.trim() || form.city.trim()),
-    },
-  ];
 }
 
 /**

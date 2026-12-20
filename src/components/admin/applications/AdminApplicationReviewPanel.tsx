@@ -20,6 +20,9 @@ import {
   parseTravelToClients,
   TRAVEL_TO_CLIENTS_OPTIONS,
 } from "@/types/specialist-service-area";
+import { formatTrainingOptionsLabel } from "@/types/specialist-training-options";
+import { applicationPricingFromRange, formatApplicationSessionPrice } from "@/lib/session-price";
+import { SpecialistTrainingOptionsFields } from "@/components/auth/specialist/SpecialistTrainingOptionsFields";
 import {
   ADMIN_REJECTION_PRESETS,
   findRejectionPresetByReason,
@@ -170,6 +173,8 @@ export function AdminApplicationReviewPanel({
     setDraft((prev) => {
       const pricing = prev.pricing ?? {
         oneOnOnePrice: "",
+        oneOnOnePriceMin: "",
+        oneOnOnePriceMax: "",
         onlineCoachingPrice: "",
         groupTrainingAvailable: false,
         freeConsultationAvailable: false,
@@ -389,7 +394,7 @@ export function AdminApplicationReviewPanel({
               <AdminStatusBadge label={statusLabel} />
               {isFounding && (
                 <span className="admin-review-badge admin-review-badge--gold">
-                  Founding 50
+                  Founding 100
                 </span>
               )}
             </div>
@@ -513,11 +518,6 @@ export function AdminApplicationReviewPanel({
                       <span className="admin-review-pill admin-review-pill--highlight">
                         {profession}
                       </span>
-                      {draft.yearsExperience && (
-                        <span className="admin-review-pill">
-                          {draft.yearsExperience} yrs exp
-                        </span>
-                      )}
                       {draft.gender && (
                         <span className="admin-review-pill">
                           {draft.gender}
@@ -634,7 +634,7 @@ export function AdminApplicationReviewPanel({
                   </div>
                   {draft.gymName && (
                     <div className="admin-review-kv admin-review-kv--full">
-                      <span className="admin-review-kv__label">Facility / Gym</span>
+                      <span className="admin-review-kv__label">Primary facility</span>
                       <span className="admin-review-kv__value">
                         {draft.gymName}
                         {draft.facilityAddress ? ` · ${draft.facilityAddress}` : ""}
@@ -683,7 +683,8 @@ export function AdminApplicationReviewPanel({
                   <div className="admin-review-stat-box">
                     <span className="admin-review-stat-box__label">1:1 Session Rate</span>
                     <span className="admin-review-stat-box__num">
-                      {formatCurrency(draft.pricing?.oneOnOnePrice)}
+                      {formatApplicationSessionPrice(draft.pricing) ||
+                        formatCurrency(draft.pricing?.oneOnOnePrice)}
                     </span>
                     {draft.pricing?.sessionDuration && (
                       <span className="admin-review-stat-box__sub">
@@ -708,9 +709,10 @@ export function AdminApplicationReviewPanel({
                     </span>
                   </div>
                   <div className="admin-review-kv">
-                    <span className="admin-review-kv__label">Group Training</span>
+                    <span className="admin-review-kv__label">Training options</span>
                     <span className="admin-review-kv__value">
-                      {draft.pricing?.groupTrainingAvailable ? "✓ Available" : "No"}
+                      {formatTrainingOptionsLabel(draft.trainingOptions) ||
+                        "One-on-one"}
                     </span>
                   </div>
                   {draft.pricing?.introOffer && (
@@ -856,7 +858,7 @@ export function AdminApplicationReviewPanel({
                   )}
                   {draft.bestClientTypes && (
                     <div>
-                      <span className="admin-review-kv__label">Best Client Types</span>
+                      <span className="admin-review-kv__label">Are we the right fit?</span>
                       <div className="admin-review-text-box admin-review-text-box--secondary">
                         {draft.bestClientTypes}
                       </div>
@@ -1205,7 +1207,7 @@ export function AdminApplicationReviewPanel({
                   </label>
                   <div className="admin-review-grid admin-review-grid--2col">
                     <label className="admin-field-label">
-                      Gym / Studio Name
+                      Primary facility name
                       <input
                         className="admin-field"
                         value={draft.gymName}
@@ -1213,7 +1215,7 @@ export function AdminApplicationReviewPanel({
                       />
                     </label>
                     <label className="admin-field-label">
-                      Facility Address (Internal Ops)
+                      Primary facility address (Internal Ops)
                       <input
                         className="admin-field"
                         value={draft.facilityAddress}
@@ -1227,24 +1229,14 @@ export function AdminApplicationReviewPanel({
               <details className="admin-review-section" open>
                 <summary>Professional Profile & Specialties</summary>
                 <div className="admin-review-fields">
-                  <div className="admin-review-grid admin-review-grid--2col">
-                    <label className="admin-field-label">
-                      Category / Profession
-                      <input
-                        className="admin-field"
-                        value={draft.professionalType}
-                        onChange={(e) => patch("professionalType", e.target.value)}
-                      />
-                    </label>
-                    <label className="admin-field-label">
-                      Years Experience
-                      <input
-                        className="admin-field"
-                        value={draft.yearsExperience}
-                        onChange={(e) => patch("yearsExperience", e.target.value)}
-                      />
-                    </label>
-                  </div>
+                  <label className="admin-field-label">
+                    Category / Profession
+                    <input
+                      className="admin-field"
+                      value={draft.professionalType}
+                      onChange={(e) => patch("professionalType", e.target.value)}
+                    />
+                  </label>
                   <label className="admin-field-label">
                     Headline
                     <input
@@ -1328,11 +1320,41 @@ export function AdminApplicationReviewPanel({
                 <div className="admin-review-fields">
                   <div className="admin-review-grid admin-review-grid--2col">
                     <label className="admin-field-label">
-                      1:1 Session Price ($)
+                      1:1 Session From ($)
                       <input
                         className="admin-field"
-                        value={draft.pricing?.oneOnOnePrice ?? ""}
-                        onChange={(e) => patchPricing("oneOnOnePrice", e.target.value)}
+                        value={draft.pricing?.oneOnOnePriceMin ?? ""}
+                        onChange={(e) => {
+                          setDraft((prev) => ({
+                            ...prev,
+                            pricing: applicationPricingFromRange(
+                              e.target.value,
+                              prev.pricing.oneOnOnePriceMax,
+                              prev.pricing
+                            ),
+                          }));
+                          setFeedback(null);
+                          setErrorMessage(null);
+                        }}
+                      />
+                    </label>
+                    <label className="admin-field-label">
+                      1:1 Session To ($)
+                      <input
+                        className="admin-field"
+                        value={draft.pricing?.oneOnOnePriceMax ?? ""}
+                        onChange={(e) => {
+                          setDraft((prev) => ({
+                            ...prev,
+                            pricing: applicationPricingFromRange(
+                              prev.pricing.oneOnOnePriceMin,
+                              e.target.value,
+                              prev.pricing
+                            ),
+                          }));
+                          setFeedback(null);
+                          setErrorMessage(null);
+                        }}
                       />
                     </label>
                     <label className="admin-field-label">
@@ -1355,6 +1377,12 @@ export function AdminApplicationReviewPanel({
                       placeholder="e.g. First session 50% off"
                     />
                   </label>
+                  <SpecialistTrainingOptionsFields
+                    value={draft.trainingOptions}
+                    onChange={(trainingOptions) =>
+                      patch("trainingOptions", trainingOptions)
+                    }
+                  />
                   <label className="admin-field-label">
                     Packages & Pricing Description
                     <textarea

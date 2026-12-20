@@ -1,5 +1,6 @@
 /**
- * Specialist subscription + add-on billing — maps to Stripe products later.
+ * Specialist subscription + add-on billing.
+ * Display names: Free · Pro · PRO+. Stripe/DB key for PRO+ is `platinum`.
  * Amounts in USD cents.
  */
 
@@ -23,6 +24,8 @@ export interface SpecialistBillingRecord {
   tier: SpecialistBillingTier;
   tierLabel: string;
   tierMonthlyCents: number;
+  /** Complimentary Pro trial — not Stripe MRR. */
+  isTrialing: boolean;
   activeAddOns: readonly SpecialistAdAddOn[];
   addOnMonthlyCents: number;
   totalMonthlyCents: number;

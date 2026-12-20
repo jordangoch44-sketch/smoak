@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isMonetizationEnabled } from "@/lib/monetization";
 import type Stripe from "stripe";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getStripe, getStripePriceId, isStripeConfigured } from "@/lib/stripe/config";
@@ -7,6 +8,7 @@ import {
   ensureSpecialistStripeCustomer,
 } from "@/lib/stripe/ensure-customer";
 import {
+  isAddonProduct,
   isMembershipProduct,
   isSmoacStripeProductKey,
   formatListPriceLabel,
@@ -15,12 +17,25 @@ import {
   productLabel,
   type SmoacStripeProductKey,
 } from "@/lib/stripe/products";
+import {
+  discountedBoostCents,
+  ensureProPlusBoostCoupon,
+  formatBoostPriceLabel,
+  isProPlusPlan,
+} from "@/lib/stripe/pro-plus-boost";
 
 /**
  * Create an incomplete subscription and return a PaymentIntent client secret
- * for in-modal Stripe Payment Element checkout.
+ * for in-modal Stripe checkout (Apple Pay, Google Pay, Link, or card).
  */
 export async function POST(request: Request) {
+  if (!isMonetizationEnabled()) {
+    return NextResponse.json(
+      { error: "SMOAC profiles are free right now." },
+      { status: 403 }
+    );
+  }
+
   if (!isStripeConfigured()) {
     return NextResponse.json(
       { error: "Stripe is not configured yet." },
@@ -92,6 +107,17 @@ export async function POST(request: Request) {
 
   const priceId = getStripePriceId(productKey)!;
   const kind = isMembershipProduct(productKey) ? "plan" : "addon";
+  const applyBoostDiscount =
+    isAddonProduct(productKey) && isProPlusPlan(customer.billingPlan);
+  let discounts: Stripe.SubscriptionCreateParams.Discount[] | undefined;
+  if (applyBoostDiscount) {
+    try {
+      const coupon = await ensureProPlusBoostCoupon(stripe);
+      discounts = [{ coupon }];
+    } catch (err) {
+      console.error("[stripe] Pro Plus boost coupon:", err);
+    }
+  }
   const metadata = {
     supabase_user_id: user.id,
     specialist_profile_id: customer.specialistProfileId ?? "",
@@ -108,10 +134,13 @@ export async function POST(request: Request) {
     payment_behavior: "default_incomplete",
     payment_settings: {
       save_default_payment_method: "on_subscription",
-      payment_method_types: ["card"],
     },
     metadata,
-    expand: ["latest_invoice.payment_intent"],
+    ...(discounts ? { discounts } : {}),
+    expand: [
+      "latest_invoice.confirmation_secret",
+      "latest_invoice.payment_intent",
+    ],
   });
 
   const invoice = subscription.latest_invoice as
@@ -164,13 +193,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const listCents = listPriceCents(productKey);
   return NextResponse.json({
     clientSecret,
     subscriptionId: subscription.id,
     product: productKey,
     label: productLabel(productKey),
     description: productDescription(productKey),
-    priceLabel: formatListPriceLabel(listPriceCents(productKey)),
-    monthlyCents: listPriceCents(productKey),
+    priceLabel: formatBoostPriceLabel(listCents, applyBoostDiscount),
+    listPriceLabel: formatListPriceLabel(listCents),
+    monthlyCents: applyBoostDiscount
+      ? discountedBoostCents(listCents)
+      : listCents,
+    proPlusDiscount: applyBoostDiscount,
   });
 }

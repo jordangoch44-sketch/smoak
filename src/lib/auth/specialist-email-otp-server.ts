@@ -361,6 +361,13 @@ export async function verifySpecialistEmailOtp(params: {
   }
 
   /* Session builder requires user_roles — set it as soon as email is verified. */
+  const { data: existingRole } = await service
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  const alreadySpecialist = existingRole?.role === "specialist";
+
   const { error: roleError } = await service.from("user_roles").upsert(
     {
       user_id: user.id,
@@ -371,6 +378,16 @@ export async function verifySpecialistEmailOtp(params: {
   );
   if (roleError) {
     console.warn("[SMOAC OTP] user_roles upsert failed:", roleError.message);
+  } else if (!alreadySpecialist) {
+    /* Next-100 Pro offer. The database trigger also claims; this covers a
+       signup if that trigger is not installed yet. Never block verification. */
+    const { error: offerError } = await service.rpc(
+      "claim_pro_trial_signup_offer",
+      { p_user_id: user.id }
+    );
+    if (offerError) {
+      console.warn("[SMOAC OTP] pro trial offer claim skipped:", offerError.message);
+    }
   }
 
   const firstName =
@@ -391,4 +408,43 @@ export async function verifySpecialistEmailOtp(params: {
   }
 
   return { ok: true, email };
+}
+
+/** Drop an unconfirmed specialist Auth user so the email can be reused. */
+export async function abandonUnconfirmedSpecialistSignup(params: {
+  email: string;
+  password: string;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
+  const email = params.email.trim().toLowerCase();
+  const password = params.password;
+  if (!email.includes("@") || password.length < 8) {
+    return { ok: true };
+  }
+
+  const service = createSupabaseServiceClient();
+  if (!service) {
+    return { ok: false, message: "Authentication is not available on the server." };
+  }
+
+  const user = await findAuthUserByEmail(service, email);
+  if (!user) return { ok: true };
+  if (user.email_confirmed_at) {
+    return { ok: true };
+  }
+
+  const login = await tryPasswordSignIn(email, password);
+  if (login.status === "invalid") {
+    return { ok: true };
+  }
+  if (login.status === "error") {
+    return { ok: false, message: login.message };
+  }
+
+  await service.from("user_roles").delete().eq("user_id", user.id);
+  await service.from("profiles").delete().eq("user_id", user.id);
+  const { error } = await service.auth.admin.deleteUser(user.id);
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+  return { ok: true };
 }

@@ -78,6 +78,19 @@ export function lookupLocalZipPlace(zip: string): ZipPlaceRecord | null {
   return ZIP_PLACE_NAMES[normalized] ?? null;
 }
 
+/** ZIP labels used by search (Miramar and other places that are not dropdown neighborhoods). */
+export function listLocalZipPlaces(): {
+  zip: string;
+  placeName: string;
+  state: string;
+}[] {
+  return Object.entries(ZIP_PLACE_NAMES).map(([zip, record]) => ({
+    zip,
+    placeName: record.placeName,
+    state: record.state,
+  }));
+}
+
 function normalizePlaceKey(value: string): string {
   return value
     .trim()

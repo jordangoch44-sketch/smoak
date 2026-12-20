@@ -1,8 +1,11 @@
 "use client";
 
-/** Trainer image with gradient + initials fallback on load error / missing src */
-import Image from "next/image";
-import { useState } from "react";
+/** Trainer image with gradient + initials behind the photo, and initials alone if it fails. */
+import { useEffect, useState } from "react";
+import {
+  listingImageUrl,
+  type ListingImageWidth,
+} from "@/lib/media/listing-image";
 import { cn, getInitials } from "@/lib/utils";
 
 const sizeClasses = {
@@ -13,6 +16,17 @@ const sizeClasses = {
 } as const;
 
 export type TrainerThumbnailSize = keyof typeof sizeClasses;
+
+/**
+ * One optimizer width. A srcset makes Safari start the largest file (the img
+ * `src`) before `srcset` arrives, so a phone search never finishes the photo.
+ */
+const LISTING_WIDTH: Record<TrainerThumbnailSize, ListingImageWidth> = {
+  compact: 384,
+  square: 384,
+  card: 640,
+  hero: 1080,
+};
 
 /** Portrait crop — faces sit higher in the frame than landscape stock. */
 const imageObjectClass: Record<TrainerThumbnailSize, string> = {
@@ -30,6 +44,10 @@ interface TrainerThumbnailProps {
   priority?: boolean;
   className?: string;
   imageClassName?: string;
+  /** Moving black shimmer until the file has decoded. On for listing photos. */
+  shimmer?: boolean;
+  /** Fires once the photo has decoded or failed. */
+  onSettled?: () => void;
 }
 
 function normalizeImageSrc(src: string | null | undefined): string | null {
@@ -42,16 +60,19 @@ function InitialsFallback({
   initials,
   size,
   className,
+  overlay = false,
 }: {
   initials: string;
   size: TrainerThumbnailSize;
   className?: string;
+  overlay?: boolean;
 }) {
   return (
     <div
       className={cn(
-        "relative shrink-0 overflow-hidden bg-gradient-to-br from-graphite-600 via-graphite-800 to-black",
-        sizeClasses[size],
+        "overflow-hidden bg-gradient-to-br from-graphite-600 via-graphite-800 to-black",
+        overlay ? "absolute inset-0" : "relative shrink-0",
+        !overlay && sizeClasses[size],
         className
       )}
       aria-hidden
@@ -72,16 +93,26 @@ export function TrainerThumbnail({
   priority = false,
   className,
   imageClassName,
+  shimmer = true,
+  onSettled,
 }: TrainerThumbnailProps) {
   const normalizedSrc = normalizeImageSrc(src);
+  const sizedSrc = normalizedSrc
+    ? listingImageUrl(normalizedSrc, LISTING_WIDTH[size])
+    : null;
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const initials = getInitials(name);
+  const waiting = Boolean(shimmer && sizedSrc && !failed && !loaded);
 
-  if (!normalizedSrc || failed) {
-    return (
-      <InitialsFallback initials={initials} size={size} className={className} />
-    );
-  }
+  useEffect(() => {
+    setFailed(false);
+    setLoaded(false);
+  }, [sizedSrc]);
+
+  useEffect(() => {
+    if (!sizedSrc || failed || loaded) onSettled?.();
+  }, [failed, loaded, onSettled, sizedSrc]);
 
   return (
     <div
@@ -91,23 +122,32 @@ export function TrainerThumbnail({
         className
       )}
     >
-      <Image
-        src={normalizedSrc}
-        alt={alt ?? name}
-        fill
-        priority={priority}
-        sizes={
-          size === "compact"
-            ? "88px"
-            : size === "square"
-              ? "160px"
-              : size === "hero"
-                ? "100vw"
-                : "(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-        }
-        className={cn(imageObjectClass[size], imageClassName)}
-        onError={() => setFailed(true)}
-      />
+      {waiting ? (
+        <span className="profile-media-shimmer" aria-hidden />
+      ) : (
+        <InitialsFallback initials={initials} size={size} overlay />
+      )}
+      {sizedSrc && !failed ? (
+        <img
+          ref={(node) => {
+            if (node?.complete && node.naturalWidth > 0) setLoaded(true);
+          }}
+          src={sizedSrc}
+          alt={alt ?? name}
+          className={cn(
+            "absolute inset-0 h-full w-full profile-media-fade",
+            imageObjectClass[size],
+            imageClassName,
+            waiting && "profile-media--pending"
+          )}
+          decoding="async"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "low"}
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+        />
+      ) : null}
     </div>
   );
 }

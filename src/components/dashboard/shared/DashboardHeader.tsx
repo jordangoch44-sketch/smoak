@@ -1,4 +1,8 @@
 import type { ReactNode } from "react";
+import {
+  membershipRoleBadgeClassName,
+  type MembershipBadgeTone,
+} from "@/lib/specialist-premium";
 
 export interface DashboardHeaderProps {
   eyebrow: string;
@@ -8,12 +12,16 @@ export interface DashboardHeaderProps {
   quote?: string;
   quoteAttribution?: string;
   roleLabel?: string;
-  /** Visual tone for the plan badge (e.g. neon Pro Trial) */
-  roleLabelTone?: "default" | "pro-trial";
+  /** Visual tone for the plan badge (Free silver / Pro blue / PRO+ SMOAC) */
+  roleLabelTone?: "default" | MembershipBadgeTone;
   statusLabel?: string | null;
   statusTone?: "pending" | "active" | "rejected";
   actions?: ReactNode;
   introActions?: ReactNode;
+  /** Sits left of the title block on every width (client avatar). */
+  leading?: ReactNode;
+  /** Sits on the eyebrow row, opposite the label (period chip). */
+  eyebrowAside?: ReactNode;
   className?: string;
 }
 
@@ -29,6 +37,8 @@ export function DashboardHeader({
   statusTone = "pending",
   actions,
   introActions,
+  leading,
+  eyebrowAside,
   className,
 }: DashboardHeaderProps) {
   const hasAside = Boolean(roleLabel || statusLabel || actions);
@@ -42,16 +52,24 @@ export function DashboardHeader({
       }
     >
       <div
-        className={
-          hasAside
-            ? "dashboard-page__header-row"
-            : "dashboard-page__header-row dashboard-page__header-row--solo"
-        }
+        className={[
+          "dashboard-page__header-row",
+          !hasAside && "dashboard-page__header-row--solo",
+          leading && "dashboard-page__header-row--leading",
+        ]
+          .filter(Boolean)
+          .join(" ")}
       >
+        {leading ? (
+          <div className="dashboard-page__header-leading">{leading}</div>
+        ) : null}
         <div className="dashboard-page__header-main">
-          <p className="dashboard-page__eyebrow">{eyebrow}</p>
+          <div className="dashboard-page__eyebrow-row">
+            <p className="dashboard-page__eyebrow">{eyebrow}</p>
+            {eyebrowAside}
+          </div>
           <h1 className="dashboard-page__title">{title}</h1>
-          <p className="dashboard-page__subtitle">{subtitle}</p>
+          {subtitle ? <p className="dashboard-page__subtitle">{subtitle}</p> : null}
           {quote ? (
             <blockquote className="dashboard-page__quote">
               <p className="dashboard-page__quote-text">“{quote}”</p>
@@ -71,9 +89,9 @@ export function DashboardHeader({
             {roleLabel ? (
               <span
                 className={
-                  roleLabelTone === "pro-trial"
-                    ? "dashboard-role-badge dashboard-role-badge--pro-trial"
-                    : "dashboard-role-badge"
+                  roleLabelTone === "default"
+                    ? "dashboard-role-badge"
+                    : membershipRoleBadgeClassName(roleLabelTone)
                 }
               >
                 {roleLabel}

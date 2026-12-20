@@ -1,13 +1,23 @@
 import { dispatchTransactionalEmail } from "@/lib/email/email-transport";
 import {
   emailAbsoluteUrl,
-  renderEmailBioLinkBubble,
   renderEmailParagraphs,
   wrapTransactionalEmailHtml,
 } from "@/lib/email/email-html-shell";
+import {
+  SPECIALIST_APPROVAL_SUBJECT,
+  renderSpecialistApprovalEmailHtml,
+  renderSpecialistApprovalEmailText,
+  specialistApprovalTrialLine,
+} from "@/lib/email/specialist-approval-email";
 import { buildJoinFlowHref } from "@/lib/join-flow";
 import { getSiteUrlForStripe } from "@/lib/stripe/config";
-import { CLIENT_DASHBOARD_PATH, LOGIN_PATH } from "@/lib/auth-routes";
+import { trainerProfilePath } from "@/lib/trainer-profile-path";
+import {
+  CLIENT_DASHBOARD_PATH,
+  SPECIALIST_DASHBOARD_PATH,
+} from "@/lib/auth-routes";
+import { buildLoginHref } from "@/lib/auth-return";
 import { CLIENT_WELCOME_EMAIL_SENT_PREFIX } from "@/lib/dev-storage-keys";
 import type { SpecialistApplication } from "@/types/specialist-application";
 
@@ -45,23 +55,24 @@ function specialistFirstName(application: SpecialistApplication): string {
   );
 }
 
-function specialistLoginUrl(): string {
-  return `${getSiteUrlForStripe()}${LOGIN_PATH}`;
-}
-
 function buildSpecialistConfirmationEmail(
   application: SpecialistApplication
 ): ConfirmationEmailPayload {
   const firstName = specialistFirstName(application);
+  const dashboardUrl = emailAbsoluteUrl(
+    buildLoginHref({
+      role: "specialist",
+      next: SPECIALIST_DASHBOARD_PATH,
+    })
+  );
   const text = `Hi ${firstName},
 
 Welcome to SMOAC — we received your specialist application.
 
-Every application is reviewed individually. We typically verify accounts within 24 hours. You'll receive another email when your account is approved — then your profile goes live on Marketplace, and you can deepen availability, media, and more anytime from your dashboard.
+Every application is reviewed individually. We typically verify accounts within 24 hours. While you wait, build the profile clients will see after approval: ${dashboardUrl}
 
 Thank you,
 SMOAC`;
-
   const html = wrapTransactionalEmailHtml({
     preheader: "Welcome to SMOAC — your application is under review",
     eyebrow: "Welcome",
@@ -70,9 +81,10 @@ SMOAC`;
       `Hi ${firstName},`,
       "Welcome to SMOAC — thank you for applying as a specialist.",
       "Every application is reviewed individually. We typically verify accounts within 24 hours.",
-      "You’ll receive another email when you’re approved — your profile goes live on Marketplace, and you can deepen availability, media, and credentials anytime from your dashboard.",
+      "While you wait, build the profile clients will see after approval. Photos, pricing, and a clear bio are the pieces that matter most.",
     ]),
-    footerNote: "No action needed right now — we’ll email you when you’re approved.",
+    cta: { label: "Build your profile", href: dashboardUrl },
+    footerNote: "You’ll get another email when you’re approved.",
   });
 
   return {
@@ -86,72 +98,33 @@ SMOAC`;
 }
 
 function buildSpecialistApprovalEmail(
-  application: SpecialistApplication
+  application: SpecialistApplication,
+  trialDays?: number
 ): ConfirmationEmailPayload {
-  const firstName = specialistFirstName(application);
-  const loginUrl = specialistLoginUrl();
   const profileUrl = emailAbsoluteUrl(
-    `/trainers/${encodeURIComponent(application.id)}`
+    trainerProfilePath({
+      id: application.id,
+      slug: application.slug,
+    })
   );
-  const text = `Hi ${firstName},
-
-Great news — your SMOAC specialist account is approved and your profile is live on Marketplace.
-
-Add your link to your Instagram bio:
-Your personal landing page is live. Share this link on your Instagram bio, TikTok, or website so clients can view your verified credentials and book you directly:
-${profileUrl}
-
-View Your Live Page:
-${profileUrl}
-
-Log in to Dashboard:
-${loginUrl}
-
-Choose Continue as Specialist to open your dashboard. You can deepen your listing anytime from Edit profile — availability, extra photos, credentials, and coaching details.
-
-Welcome to SMOAC,
-The SMOAC team`;
-
-  const bioLinkBubbleHtml = renderEmailBioLinkBubble({
-    title: "Add your link to your Instagram bio",
-    description:
-      "Your personal landing page is live. Share this link on your Instagram bio, TikTok, or website so clients can view your verified credentials and book you directly:",
+  const isFounding = Boolean(
+    application.foundingInvite || application.foundingInviteCode?.trim()
+  );
+  const input = {
+    firstName: specialistFirstName(application),
     profileUrl,
-    viewPageLabel: "View Your Live Page",
-  });
-
-  const bodyHtml = [
-    renderEmailParagraphs([
-      `Hi ${firstName},`,
-      "Your specialist account is approved and your profile is live on Marketplace for clients to discover.",
-    ]),
-    bioLinkBubbleHtml,
-    renderEmailParagraphs([
-      "Log in with the email and password you used to apply. Choose Continue as Specialist, then use Edit profile anytime to deepen availability, photos, credentials, and coaching details.",
-    ]),
-  ].join("");
-
-  const html = wrapTransactionalEmailHtml({
-    preheader: "You’re approved — your profile is live on SMOAC",
-    eyebrow: "You’re live",
-    title: "Welcome to SMOAC",
-    bodyHtml,
-    cta: {
-      label: "Log in to Dashboard",
-      href: loginUrl,
-    },
-    secondaryLink: {
-      label: "View Your Live Page",
-      href: profileUrl,
-    },
-    footerNote: "You’re discoverable now — keep strengthening your profile as you grow.",
-  });
+    editProfileUrl: buildLoginHref({
+      role: "specialist",
+      next: SPECIALIST_DASHBOARD_PATH,
+    }),
+    trialLine: specialistApprovalTrialLine({ isFounding, trialDays }),
+  };
 
   return {
     to: application.email.trim(),
-    subject: "You’re live on SMOAC — your profile is approved",
-    text,
-    html,
+    subject: SPECIALIST_APPROVAL_SUBJECT,
+    text: renderSpecialistApprovalEmailText(input),
+    html: renderSpecialistApprovalEmailHtml(input),
     applicationId: application.id,
     kind: "specialist",
   };
@@ -227,10 +200,11 @@ export async function sendSpecialistApplicationConfirmationEmail(
 
 /** Notify specialist that their application was approved — invite them back to log in. */
 export async function sendSpecialistApplicationApprovedEmail(
-  application: SpecialistApplication
+  application: SpecialistApplication,
+  options?: { trialDays?: number }
 ): Promise<ConfirmationEmailResult> {
   try {
-    const payload = buildSpecialistApprovalEmail(application);
+    const payload = buildSpecialistApprovalEmail(application, options?.trialDays);
     return await dispatchTransactionalEmail({
       to: payload.to,
       subject: payload.subject,

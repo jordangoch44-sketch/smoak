@@ -1,19 +1,32 @@
 import type { Trainer } from "@/types";
 
+/** Specialist inbox: who needs to write next. */
+export type SpecialistInquiryTurn = "yours" | "theirs";
+
 export interface SpecialistLead {
   id: string;
   name: string;
   intent: string;
   receivedAt: string;
-  /** Unread client message waiting for email follow-up */
+  /** Unread for the specialist inbox badge — includes local “read later” flags */
   unread: boolean;
   clientEmail: string;
   actionLabel: string;
   topicLabels: string[];
+  /**
+   * `yours` when the client wrote last (specialist should reply).
+   * `theirs` when the specialist wrote last.
+   * SMOAC team threads leave this unset so the inbox shows no turn chip.
+   */
+  replyTurn?: SpecialistInquiryTurn;
   /** Short line for list subtitle / notification */
   messagePreview: string;
-  /** Full inquiry body for portal detail */
+  /** Full inquiry body for portal detail / demo thread seed */
   messageBody: string;
+  /** Client photo when available; empty shows initials */
+  avatarUrl: string;
+  /** Auth user id for the client who sent this inquiry */
+  clientUserId: string;
 }
 
 export interface SpecialistSubscription {
@@ -34,12 +47,6 @@ export interface SpecialistDashboardData {
   ranking: SpecialistDashboardRanking | null;
   newLeads: SpecialistLead[];
   subscription: SpecialistSubscription;
-}
-
-export interface ProfileCompletionChecklistItem {
-  id: string;
-  label: string;
-  done: boolean;
 }
 
 /** Reserved slot IDs for upcoming specialist dashboard modules */

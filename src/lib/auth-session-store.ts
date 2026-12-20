@@ -54,16 +54,21 @@ function sessionSignature(session: AuthSession | null): string {
     profileCompletionStatus: session.profileCompletionStatus ?? "",
     passwordSetupStatus: session.passwordSetupStatus ?? "",
     isPremium: Boolean(session.isPremium),
+    membershipPlan: session.membershipPlan ?? "",
     premiumIsPaid: Boolean(session.premiumIsPaid),
     premiumTrialUsed: Boolean(session.premiumTrialUsed),
     premiumTrialActive: Boolean(session.premiumTrialActive),
     premiumTrialEndsAt: session.premiumTrialEndsAt ?? "",
+    specialistTourCompleted: Boolean(session.specialistTourCompleted),
   });
 }
 
 export function setAuthSession(session: AuthSession | null): void {
+  /* Admin accounts belong on /internal — never publish them as a public
+   * marketplace session (that painted Hide / Delete on live profiles). */
+  const next = session && session.role !== "admin" ? session : null;
   const prev = readCache();
-  if (session === null) {
+  if (next === null) {
     if (prev === null && cachedSession === null) return;
     cachedSession = null;
     persistAuthSession(null);
@@ -71,9 +76,9 @@ export function setAuthSession(session: AuthSession | null): void {
     return;
   }
 
-  if (sessionSignature(prev) === sessionSignature(session)) return;
+  if (sessionSignature(prev) === sessionSignature(next)) return;
 
-  cachedSession = session;
-  persistAuthSession(session);
+  cachedSession = next;
+  persistAuthSession(next);
   listeners.forEach((listener) => listener());
 }

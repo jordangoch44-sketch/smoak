@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useAuthSession } from "@/hooks/useAuthSession";
+import { applicationToProfileOverrides } from "@/lib/application-to-trainer";
 import {
   applySpecialistProfileOverrides,
   computeProfileCompletion,
@@ -16,8 +17,6 @@ import {
 import {
   getApprovedSpecialistProfilesServerSnapshot,
   getApprovedSpecialistProfilesSnapshot,
-  getApprovedSpecialistProfilesHydratedServerSnapshot,
-  getApprovedSpecialistProfilesHydratedSnapshot,
   subscribeApprovedSpecialistProfiles,
 } from "@/lib/approved-specialist-profiles-store";
 import {
@@ -80,12 +79,6 @@ export function useManagedSpecialistProfile() {
     getApprovedSpecialistProfilesServerSnapshot
   );
 
-  const catalogHydrated = useSyncExternalStore(
-    subscribeApprovedSpecialistProfiles,
-    getApprovedSpecialistProfilesHydratedSnapshot,
-    getApprovedSpecialistProfilesHydratedServerSnapshot
-  );
-
   const trainerId = resolveManagedSpecialistId(sessionEmail, sessionUserId);
   const application = trainerId
     ? getSpecialistApplicationById(trainerId)
@@ -93,11 +86,56 @@ export function useManagedSpecialistProfile() {
   void applicationRevision;
   const base = trainerId ? getManagedTrainerBaseById(trainerId) : undefined;
   const storedOverrides = trainerId ? overridesMap[trainerId] ?? null : null;
+  /* Live mode keeps overrides in memory only — after reload, rebuild from the
+   * application so More Details / client results still round-trip. */
+  const fromApplication = application
+    ? applicationToProfileOverrides(application)
+    : null;
+  const mergedOverrides = {
+    ...(fromApplication ?? {}),
+    ...(storedOverrides ?? {}),
+  };
+  if (fromApplication) {
+    if (
+      !mergedOverrides.transformationNotes?.trim() &&
+      fromApplication.transformationNotes?.trim()
+    ) {
+      mergedOverrides.transformationNotes = fromApplication.transformationNotes;
+    }
+    if (
+      !mergedOverrides.experienceYears?.trim() &&
+      fromApplication.experienceYears?.trim()
+    ) {
+      mergedOverrides.experienceYears = fromApplication.experienceYears;
+    }
+    if (!mergedOverrides.phone?.trim() && fromApplication.phone?.trim()) {
+      mergedOverrides.phone = fromApplication.phone;
+    }
+    if (!mergedOverrides.email?.trim() && fromApplication.email?.trim()) {
+      mergedOverrides.email = fromApplication.email;
+    }
+    if (
+      !(mergedOverrides.homepageSpecialties &&
+        mergedOverrides.homepageSpecialties.length > 0) &&
+      fromApplication.homepageSpecialties &&
+      fromApplication.homepageSpecialties.length > 0
+    ) {
+      mergedOverrides.homepageSpecialties = [
+        ...fromApplication.homepageSpecialties,
+      ];
+    }
+  }
+  const hasMergedOverrides = Object.keys(mergedOverrides).length > 0;
   const trainer = base
-    ? applySpecialistProfileOverrides(base, storedOverrides)
+    ? applySpecialistProfileOverrides(
+        base,
+        hasMergedOverrides ? mergedOverrides : null
+      )
     : undefined;
 
-  const formDefaults = base ? overridesFromTrainer(base, storedOverrides) : null;
+  const formDefaults = base
+    ? overridesFromTrainer(base, hasMergedOverrides ? mergedOverrides : null)
+    : null;
 
   async function saveForm(
     form: SpecialistProfileEditForm
@@ -119,7 +157,7 @@ export function useManagedSpecialistProfile() {
     formDefaults,
     profileCompletion,
     saveForm,
-    /** False until applications + approved catalog finish first hydrate. */
-    isHydrated: applicationsHydrated && catalogHydrated,
+    /** Own application only — never wait on the public marketplace catalog. */
+    isHydrated: applicationsHydrated,
   };
 }

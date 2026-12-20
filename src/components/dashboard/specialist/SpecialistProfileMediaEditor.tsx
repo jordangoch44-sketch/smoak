@@ -1,56 +1,78 @@
 "use client";
 
-import { useId, useState, type ChangeEvent } from "react";
-import { ProfileMediaUploadField } from "@/components/dashboard/specialist/ProfileMediaUploadField";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { ProfilePhotoCropper } from "@/components/media/ProfilePhotoCropper";
+import { ProfileVideoFramePicker } from "@/components/media/ProfileVideoFramePicker";
+import { usePhotoGridDrag } from "@/hooks/usePhotoGridDrag";
+import { prepareImageDataUrlForUpload } from "@/lib/media/crop-image";
 import {
-  ProfilePhotoCropper,
-} from "@/components/media/ProfilePhotoCropper";
-import { isMarketplaceSupabaseActive } from "@/lib/auth/marketplace-auth";
-import { readFileAsDataUrl } from "@/lib/media/crop-image";
+  dataUrlByteLength,
+  weightedUploadPercent,
+} from "@/lib/media/upload-progress";
 import {
+  rejectUnsupportedPhonePhoto,
+  uploadSpecialistDashboardMedia,
+  uploadSpecialistDashboardVideo,
+} from "@/lib/media/specialist-media-upload";
+import {
+  measureSlideshowCoverAspect,
   normalizeSlideshowImageKey,
   parseSlideshowFrameMap,
   pruneSlideshowFrameMap,
   resolveSlideshowFrame,
   serializeSlideshowFrameMap,
+  slideshowFrameViewArea,
   type SlideshowFrameMap,
 } from "@/lib/media/slideshow-frame";
 import {
-  normalizePinnedPhotos,
   parseMediaUrlList,
-  PINNED_PHOTOS_MAX,
   promoteMediaUrl,
   serializeMediaUrlList,
+  SPECIALIST_MEDIA_LIMITS,
   specialistMediaLimitsForPlan,
 } from "@/lib/specialist-media-limits";
+import {
+  parseVideoPosterMap,
+  pruneVideoPosterMap,
+  resolveVideoPoster,
+  serializeVideoPosterMap,
+  type VideoPosterMap,
+} from "@/lib/media/video-poster";
+import {
+  formatClipSecondsLabel,
+  inspectPhoneVideoFile,
+} from "@/lib/media/video-file";
 import { SPECIALIST_STORAGE_ACCEPT } from "@/lib/supabase/constants";
+import { CloseIcon, LockIcon, PlayIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import type { ProfilePhotoCropSettings } from "@/types/specialist-application";
 
 interface SpecialistProfileMediaEditorProps {
-  profilePhotoUrl: string;
   coverImageUrl: string;
   photoNotes: string;
   slideshowFramesJson: string;
+  headerMediaOrder?: string;
   videoNotes: string;
-  pinnedPhotos: string[];
+  videoPostersJson?: string;
   isPremium: boolean;
+  isProPlus?: boolean;
   specialistId?: string | null;
+  onUpgrade?: () => void;
   onChange: (patch: {
-    profilePhotoUrl?: string;
     coverImageUrl?: string;
     photoNotes?: string;
     slideshowFramesJson?: string;
+    headerMediaOrder?: string;
     videoNotes?: string;
-    pinnedPhotos?: string[];
+    videoPostersJson?: string;
   }) => void;
 }
 
 interface CropQueueItem {
-  file?: File;
   dataUrl: string;
-  name: string;
   replaceIndex?: number;
+  /** Existing slideshow photo this crop replaces. */
+  sourceUrl?: string;
   initialFrame?: ProfilePhotoCropSettings;
 }
 
@@ -61,79 +83,78 @@ interface CropQueueState {
   uploadedFrames: SlideshowFrameMap;
 }
 
-function rejectUnsupportedPhonePhoto(file: File): string | null {
-  const type = (file.type || "").toLowerCase();
-  const name = file.name.toLowerCase();
-  if (
-    type.includes("heic") ||
-    type.includes("heif") ||
-    name.endsWith(".heic") ||
-    name.endsWith(".heif")
-  ) {
-    return "Use JPEG or PNG (on iPhone: Format → Most Compatible).";
-  }
-  return null;
+interface FrameQueueItem {
+  file: File;
+  duration: number;
 }
 
-async function uploadCroppedDataUrl(
-  specialistId: string | null | undefined,
-  dataUrl: string
-): Promise<string> {
-  const id = specialistId?.trim();
-  if (!id || !isMarketplaceSupabaseActive()) return dataUrl;
-
-  const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const basePath = `${id}/gallery/g-${stamp}/image`;
-  const response = await fetch("/api/media/specialist-application", {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path: basePath, dataUrl }),
-  });
-  const payload = (await response.json().catch(() => null)) as
-    | { ok: boolean; publicUrl?: string; message?: string }
-    | null;
-  if (!response.ok || !payload?.ok || !payload.publicUrl) {
-    throw new Error(
-      payload?.message ??
-        (response.status === 413
-          ? "Photo is too large to upload."
-          : "Could not upload image.")
-    );
-  }
-  const publicUrl = payload.publicUrl.includes("?")
-    ? `${payload.publicUrl}&v=${stamp}`
-    : `${payload.publicUrl}?v=${stamp}`;
-  return publicUrl;
+function isVideoFile(file: File): boolean {
+  if (file.type.startsWith("video/")) return true;
+  return /\.(mp4|mov|m4v|webm)$/i.test(file.name);
 }
 
-/** Profile photo, header slideshow, and pins — short labels, multi-photo selection, in-browser crop. */
+function buildSlideshowOrder(
+  stored: string,
+  photos: readonly string[],
+  videos: readonly string[]
+): string[] {
+  const allowed = new Set([...photos, ...videos]);
+  const order = parseMediaUrlList(stored).filter((url) => allowed.has(url));
+  const seen = new Set(order);
+  for (const url of photos) {
+    if (!seen.has(url)) {
+      order.push(url);
+      seen.add(url);
+    }
+  }
+  for (const url of videos) {
+    if (!seen.has(url)) {
+      order.push(url);
+      seen.add(url);
+    }
+  }
+  return order;
+}
+
+/** Header slideshow — photos and videos in one order, with in-browser crop. */
 export function SpecialistProfileMediaEditor({
-  profilePhotoUrl,
   coverImageUrl,
   photoNotes,
   slideshowFramesJson,
+  headerMediaOrder = "",
   videoNotes,
-  pinnedPhotos,
+  videoPostersJson = "",
   isPremium,
+  isProPlus = false,
   specialistId,
+  onUpgrade,
   onChange,
 }: SpecialistProfileMediaEditorProps) {
-  const limits = specialistMediaLimitsForPlan(isPremium);
+  const limits = specialistMediaLimitsForPlan(isPremium, isProPlus);
   const headerImages = parseMediaUrlList(photoNotes);
-  const slideshowFrames = parseSlideshowFrameMap(slideshowFramesJson);
   const headerVideos = parseMediaUrlList(videoNotes);
-  const pins = normalizePinnedPhotos(pinnedPhotos, headerImages);
+  const slideshowUrls = buildSlideshowOrder(
+    headerMediaOrder,
+    headerImages,
+    headerVideos
+  );
+  const slideshowFrames = parseSlideshowFrameMap(slideshowFramesJson);
+  const videoPosters = parseVideoPosterMap(videoPostersJson);
   const cover = coverImageUrl.trim() || headerImages[0] || "";
-  const inputId = useId();
+  const mediaInputId = useId();
+  const pendingVideosRef = useRef<File[]>([]);
+  const videoCap = SPECIALIST_MEDIA_LIMITS.proPlus.videos;
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [brokenHeaderUrls, setBrokenHeaderUrls] = useState<string[]>([]);
   const [cropQueue, setCropQueue] = useState<CropQueueState | null>(null);
+  const [frameQueue, setFrameQueue] = useState<FrameQueueItem[]>([]);
+  const [frameIndex, setFrameIndex] = useState(0);
 
   const atImageLimit = headerImages.length >= limits.images;
-  const atVideoLimit = headerVideos.length >= limits.videos;
-  const atPinLimit = pins.length >= PINNED_PHOTOS_MAX;
+  const atVideoLimit = headerVideos.length >= videoCap;
+  const currentFrame = frameQueue[frameIndex] ?? null;
 
   function markHeaderBroken(url: string) {
     setBrokenHeaderUrls((prev) =>
@@ -141,24 +162,32 @@ export function SpecialistProfileMediaEditor({
     );
   }
 
-  function setHeaderImages(next: string[], nextPins?: string[], nextFrames?: SlideshowFrameMap) {
+  function setHeaderImages(
+    next: string[],
+    nextFrames?: SlideshowFrameMap,
+    coverOverride?: string,
+    nextOrder?: string[]
+  ) {
     const trimmed = next.map((url) => url.trim()).filter(Boolean);
     const nextCover =
-      cover && trimmed.includes(cover) ? cover : trimmed[0] || "";
+      coverOverride && trimmed.includes(coverOverride)
+        ? coverOverride
+        : cover && trimmed.includes(cover)
+          ? cover
+          : trimmed[0] || "";
     const frameBase = nextFrames ?? slideshowFrames;
+    const order =
+      nextOrder ??
+      buildSlideshowOrder(headerMediaOrder, trimmed, headerVideos);
     setBrokenHeaderUrls((prev) => prev.filter((url) => trimmed.includes(url)));
     onChange({
       photoNotes: serializeMediaUrlList(trimmed),
       coverImageUrl: nextCover,
-      pinnedPhotos: normalizePinnedPhotos(nextPins ?? pins, trimmed),
+      headerMediaOrder: serializeMediaUrlList(order),
       slideshowFramesJson: serializeSlideshowFrameMap(
         pruneSlideshowFrameMap(frameBase, trimmed)
       ),
     });
-  }
-
-  function setHeaderVideos(next: string[]) {
-    onChange({ videoNotes: serializeMediaUrlList(next) });
   }
 
   function makeCover(url: string) {
@@ -166,35 +195,14 @@ export function SpecialistProfileMediaEditor({
     onChange({
       photoNotes: serializeMediaUrlList(promoted),
       coverImageUrl: url.trim(),
-      pinnedPhotos: normalizePinnedPhotos(pins, promoted),
+      headerMediaOrder: serializeMediaUrlList(
+        promoteMediaUrl(slideshowUrls, url)
+      ),
     });
   }
 
-  function togglePin(url: string) {
-    if (!isPremium) {
-      setError("Pinned photos unlock with Pro.");
-      return;
-    }
-    const trimmed = url.trim();
-    if (!trimmed || !headerImages.includes(trimmed)) return;
-    if (pins.includes(trimmed)) {
-      onChange({
-        pinnedPhotos: pins.filter((item) => item !== trimmed),
-      });
-      return;
-    }
-    if (atPinLimit) {
-      setError(`You can pin up to ${PINNED_PHOTOS_MAX} photos.`);
-      return;
-    }
-    setError(null);
-    onChange({ pinnedPhotos: [...pins, trimmed] });
-  }
-
-  async function handleAddHeaderImages(event: ChangeEvent<HTMLInputElement>) {
-    const fileList = event.target.files;
-    event.target.value = "";
-    if (!fileList || fileList.length === 0) return;
+  async function queueHeaderImages(selected: File[]): Promise<boolean> {
+    if (selected.length === 0 || currentFrame) return false;
 
     if (atImageLimit) {
       setError(
@@ -202,44 +210,56 @@ export function SpecialistProfileMediaEditor({
           ? `Pro allows up to ${limits.images} header images.`
           : `Free includes ${limits.images} header images.`
       );
-      return;
+      return false;
     }
 
     const remainingSlots = limits.images - headerImages.length;
-    const selectedFiles = Array.from(fileList).slice(0, remainingSlots);
+    const selectedFiles = selected.slice(0, remainingSlots);
 
-    if (fileList.length > remainingSlots) {
+    if (selected.length > remainingSlots) {
       setError(
-        `Selected ${fileList.length} photos; only ${remainingSlots} more allowed on your plan.`
+        `Selected ${selected.length} photos; only ${remainingSlots} more allowed on your plan.`
       );
     } else {
       setError(null);
     }
 
-    // Filter invalid files
-    const validItems: CropQueueItem[] = [];
-    for (const file of selectedFiles) {
-      const phoneReject = rejectUnsupportedPhonePhoto(file);
-      if (phoneReject) {
-        setError(phoneReject);
-        continue;
+    setBusy(true);
+    try {
+      const validItems: CropQueueItem[] = [];
+      for (const file of selectedFiles) {
+        const phoneReject = rejectUnsupportedPhonePhoto(file);
+        if (phoneReject) {
+          setError(phoneReject);
+          continue;
+        }
+        try {
+          validItems.push({
+            dataUrl: await prepareImageDataUrlForUpload(file, "gallery"),
+          });
+        } catch {
+          setError("Could not read one of the selected photos.");
+        }
       }
-      try {
-        const dataUrl = await readFileAsDataUrl(file);
-        validItems.push({ file, dataUrl, name: file.name });
-      } catch {
-        setError("Could not read one of the selected photos.");
-      }
+
+      if (validItems.length === 0) return false;
+
+      setCropQueue({
+        items: validItems,
+        currentIndex: 0,
+        uploadedUrls: [],
+        uploadedFrames: {},
+      });
+      return true;
+    } finally {
+      setBusy(false);
     }
+  }
 
-    if (validItems.length === 0) return;
-
-    setCropQueue({
-      items: validItems,
-      currentIndex: 0,
-      uploadedUrls: [],
-      uploadedFrames: {},
-    });
+  function handleAddHeaderImages(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void queueHeaderImages(selected);
   }
 
   function handleAdjustExistingPhoto(index: number) {
@@ -249,8 +269,8 @@ export function SpecialistProfileMediaEditor({
       items: [
         {
           dataUrl: url,
-          name: `Slideshow photo ${index + 1}`,
           replaceIndex: index,
+          sourceUrl: url,
           initialFrame: resolveSlideshowFrame(slideshowFrames, url),
         },
       ],
@@ -262,7 +282,8 @@ export function SpecialistProfileMediaEditor({
 
   async function handleFrameSave(
     imageData: string,
-    frame: ProfilePhotoCropSettings
+    frame: ProfilePhotoCropSettings,
+    reportProgress?: (percent: number) => void
   ) {
     if (!cropQueue) return;
     const currentItem = cropQueue.items[cropQueue.currentIndex];
@@ -270,30 +291,75 @@ export function SpecialistProfileMediaEditor({
 
     setBusy(true);
     try {
-      const isRemote = /^https?:\/\//i.test(imageData.trim());
-      const uploadedUrl = isRemote
-        ? imageData.trim()
-        : await uploadCroppedDataUrl(specialistId, imageData);
-
-      const frameKey = normalizeSlideshowImageKey(uploadedUrl);
+      const savedFrame: ProfilePhotoCropSettings = {
+        x: frame.x,
+        y: frame.y,
+        zoom: Math.min(3, Math.max(1, frame.zoom || 1)),
+        ...(typeof frame.areaX === "number" &&
+        typeof frame.areaY === "number" &&
+        typeof frame.areaWidth === "number" &&
+        typeof frame.areaHeight === "number"
+          ? {
+              areaX: frame.areaX,
+              areaY: frame.areaY,
+              areaWidth: frame.areaWidth,
+              areaHeight: frame.areaHeight,
+            }
+          : {}),
+      };
       const nextFrames: SlideshowFrameMap = { ...slideshowFrames };
 
-      if (currentItem.replaceIndex !== undefined) {
-        const previousUrl = headerImages[currentItem.replaceIndex];
-        if (previousUrl) {
-          delete nextFrames[normalizeSlideshowImageKey(previousUrl)];
+      const previousUrl =
+        currentItem.sourceUrl ??
+        (currentItem.replaceIndex !== undefined
+          ? headerImages[currentItem.replaceIndex]
+          : undefined);
+      const keepStoredPhoto =
+        Boolean(previousUrl) &&
+        /^https?:\/\//i.test(previousUrl ?? "") &&
+        !imageData.startsWith("data:");
+
+      if (keepStoredPhoto && previousUrl) {
+        nextFrames[normalizeSlideshowImageKey(previousUrl)] = savedFrame;
+        setHeaderImages(headerImages, nextFrames);
+        reportProgress?.(100);
+        setCropQueue(null);
+        return;
+      }
+
+      const uploadedUrl = await uploadSpecialistDashboardMedia(
+        specialistId,
+        imageData,
+        "gallery",
+        reportProgress
+      );
+
+      const frameKey = normalizeSlideshowImageKey(uploadedUrl);
+      if (previousUrl) {
+        delete nextFrames[normalizeSlideshowImageKey(previousUrl)];
+        const index = headerImages.indexOf(previousUrl);
+        if (index < 0) {
+          setCropQueue(null);
+          return;
         }
         const next = [...headerImages];
-        next[currentItem.replaceIndex] = uploadedUrl;
-        nextFrames[frameKey] = frame;
-        setHeaderImages(next, pins, nextFrames);
+        next[index] = uploadedUrl;
+        nextFrames[frameKey] = savedFrame;
+        setHeaderImages(
+          next,
+          nextFrames,
+          cover === previousUrl ? uploadedUrl : undefined,
+          slideshowUrls.map((item) =>
+            item === previousUrl ? uploadedUrl : item
+          )
+        );
         setCropQueue(null);
         return;
       }
 
       const queuedFrames = {
         ...cropQueue.uploadedFrames,
-        [frameKey]: frame,
+        [frameKey]: savedFrame,
       };
       const nextUploaded = [...cropQueue.uploadedUrls, uploadedUrl];
       if (cropQueue.currentIndex < cropQueue.items.length - 1) {
@@ -304,7 +370,7 @@ export function SpecialistProfileMediaEditor({
           uploadedFrames: queuedFrames,
         });
       } else {
-        setHeaderImages([...headerImages, ...nextUploaded], pins, {
+        setHeaderImages([...headerImages, ...nextUploaded], {
           ...nextFrames,
           ...queuedFrames,
         });
@@ -322,217 +388,386 @@ export function SpecialistProfileMediaEditor({
     cropQueue && cropQueue.items[cropQueue.currentIndex]
       ? cropQueue.items[cropQueue.currentIndex]
       : null;
+  const [coverAspect, setCoverAspect] = useState(() =>
+    measureSlideshowCoverAspect()
+  );
+
+  useEffect(() => {
+    if (!currentCropItem) return;
+    setCoverAspect(measureSlideshowCoverAspect());
+  }, [currentCropItem]);
+
+  useEffect(() => {
+    if (cropQueue) return;
+    const pending = pendingVideosRef.current;
+    if (pending.length === 0) return;
+    pendingVideosRef.current = [];
+    void queueHeaderVideos(pending);
+  }, [cropQueue]);
+
+  function reorderSlideshow(next: string[]) {
+    const photoSet = new Set(headerImages);
+    const videoSet = new Set(headerVideos);
+    const photos = next.filter((url) => photoSet.has(url));
+    const videos = next.filter((url) => videoSet.has(url));
+    onChange({
+      photoNotes: serializeMediaUrlList(photos),
+      videoNotes: serializeMediaUrlList(videos),
+      headerMediaOrder: serializeMediaUrlList(next),
+    });
+  }
+
+  const headerDrag = usePhotoGridDrag(
+    slideshowUrls,
+    slideshowUrls.length > 1,
+    reorderSlideshow,
+    (url) =>
+      headerVideos.includes(url)
+        ? resolveVideoPoster(videoPosters, url)?.posterUrl || url
+        : url
+  );
+
+  function openPhoto(url: string) {
+    const index = headerImages.indexOf(url);
+    if (index < 0) return;
+    handleAdjustExistingPhoto(index);
+  }
+
+  function removeHeaderPhoto(url: string) {
+    setHeaderImages(headerImages.filter((item) => item !== url));
+  }
+
+  function commitVideos(nextUrls: string[], nextPosters: VideoPosterMap) {
+    const pruned = pruneVideoPosterMap(nextPosters, nextUrls);
+    const nextSet = new Set(nextUrls);
+    const kept = slideshowUrls.filter(
+      (url) => headerImages.includes(url) || nextSet.has(url)
+    );
+    const added = nextUrls.filter((url) => !kept.includes(url));
+    onChange({
+      videoNotes: serializeMediaUrlList(nextUrls),
+      videoPostersJson: serializeVideoPosterMap(pruned),
+      headerMediaOrder: serializeMediaUrlList([...kept, ...added]),
+    });
+  }
+
+  function removeHeaderVideo(url: string) {
+    commitVideos(
+      headerVideos.filter((item) => item !== url),
+      parseVideoPosterMap(videoPostersJson)
+    );
+  }
+
+  async function queueHeaderVideos(selected: File[]) {
+    if (selected.length === 0 || !isProPlus || currentFrame || cropQueue) return;
+    if (atVideoLimit) {
+      setError(`PRO+ allows up to ${videoCap} videos.`);
+      return;
+    }
+
+    const remaining = videoCap - headerVideos.length;
+    const files = selected.slice(0, remaining);
+    setBusy(true);
+    setError(null);
+    setProgress("Reading…");
+    try {
+      const valid: FrameQueueItem[] = [];
+      for (const file of files) {
+        try {
+          const { duration } = await inspectPhoneVideoFile(file);
+          valid.push({ file, duration });
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "Could not add video."
+          );
+        }
+      }
+      if (valid.length === 0) return;
+      if (selected.length > remaining) {
+        setError(
+          `Selected ${selected.length} videos; only ${remaining} more allowed.`
+        );
+      }
+      setFrameQueue(valid);
+      setFrameIndex(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add video.");
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  async function handleAddSlideshowMedia(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (selected.length === 0 || currentFrame || cropQueue) return;
+
+    const images = selected.filter((file) => !isVideoFile(file));
+    const videos = selected.filter((file) => isVideoFile(file));
+
+    if (videos.length > 0 && !isProPlus) {
+      onUpgrade?.();
+    }
+
+    const videosToAdd = isProPlus ? videos : [];
+    if (images.length === 0 && videosToAdd.length === 0) return;
+
+    if (images.length > 0 && videosToAdd.length > 0) {
+      const started = await queueHeaderImages(images);
+      if (started) pendingVideosRef.current = videosToAdd;
+      else await queueHeaderVideos(videosToAdd);
+      return;
+    }
+
+    if (images.length > 0) {
+      await queueHeaderImages(images);
+      return;
+    }
+
+    await queueHeaderVideos(videosToAdd);
+  }
+
+  async function handleVideoFrameSave(
+    posterDataUrl: string,
+    time: number,
+    reportProgress?: (percent: number) => void
+  ) {
+    const item = currentFrame;
+    if (!item) return;
+    setBusy(true);
+    setProgress("Uploading…");
+    const posterWeight = Math.max(1, dataUrlByteLength(posterDataUrl));
+    const videoWeight = Math.max(1, item.file.size);
+    let posterPercent = 0;
+    let videoPercent = 0;
+    const reportUpload = () => {
+      const next = weightedUploadPercent([
+        { weight: posterWeight, percent: posterPercent },
+        { weight: videoWeight, percent: videoPercent },
+      ]);
+      if (next != null) reportProgress?.(next);
+    };
+    try {
+      const posterUrl = await uploadSpecialistDashboardMedia(
+        specialistId,
+        posterDataUrl,
+        "gallery",
+        (percent) => {
+          posterPercent = percent;
+          reportUpload();
+        }
+      );
+      posterPercent = 100;
+      reportUpload();
+      const videoUrl = await uploadSpecialistDashboardVideo(
+        specialistId,
+        item.file,
+        (percent) => {
+          videoPercent = percent;
+          reportUpload();
+        }
+      );
+      const nextPosters: VideoPosterMap = {
+        ...videoPosters,
+        [videoUrl]: {
+          posterUrl,
+          duration: item.duration,
+          time,
+        },
+      };
+      commitVideos([...headerVideos, videoUrl], nextPosters);
+      if (frameIndex < frameQueue.length - 1) {
+        setFrameIndex(frameIndex + 1);
+      } else {
+        setFrameQueue([]);
+        setFrameIndex(0);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload video.");
+      throw err;
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }
+
+  const editingUrl = currentCropItem?.sourceUrl ?? "";
+  const editingIsCover = Boolean(editingUrl) && editingUrl === cover;
+  const editingView = slideshowFrameViewArea(currentCropItem?.initialFrame);
 
   return (
     <div className="specialist-media-editor">
-      <ProfileMediaUploadField
-        label="Profile photo"
-        value={profilePhotoUrl}
-        onChange={(value) => {
-          setError(null);
-          onChange({ profilePhotoUrl: value });
-        }}
-        aspect="square"
-        specialistId={specialistId}
-        mediaKind="profile"
-        onClear={() => onChange({ profilePhotoUrl: "" })}
-      />
-
-      <div className="specialist-media-editor__header-block">
-        <div className="specialist-media-editor__header-top">
-          <p className="login-field__label">Header slideshow</p>
-          <p className="specialist-media-editor__limit">
-            {headerImages.length}/{limits.images}
-            {!isPremium ? " · Free" : ""}
-          </p>
-        </div>
-
-        <div className="specialist-media-editor__thumbs">
-          {headerImages.map((url, index) => {
-            const isCover = url === cover;
-            const isPinned = pins.includes(url);
-            const isBroken = brokenHeaderUrls.includes(url);
+      <div className="specialist-media-editor__pins">
+        <p className="specialist-media-editor__hint">
+          Drag to Edit slideshow order
+        </p>
+        <p className="specialist-media-editor__usage">
+          Pics - {headerImages.length}/{limits.images} Vids {headerVideos.length}/{videoCap}
+        </p>
+        <div
+          ref={headerDrag.rowRef}
+          className="specialist-media-editor__pin-row"
+          aria-label="Slideshow pictures and videos"
+        >
+          {slideshowUrls.map((url, index) => {
+            const isVideo = headerVideos.includes(url);
+            const isBroken = !isVideo && brokenHeaderUrls.includes(url);
+            const photoIndex = headerImages.indexOf(url);
+            const notLive =
+              !isVideo && !isPremium && photoIndex >= limits.images;
+            const poster = isVideo
+              ? resolveVideoPoster(videoPosters, url)?.posterUrl || url
+              : url;
             return (
               <div
-                key={`${url}-${index}`}
+                key={`${isVideo ? "video" : "photo"}:${url}`}
                 className={cn(
-                  "specialist-media-editor__thumb",
-                  isCover && "specialist-media-editor__thumb--cover",
-                  isPinned && "specialist-media-editor__thumb--pinned",
-                  isBroken && "specialist-media-editor__thumb--broken"
+                  "specialist-transforms-editor__tile",
+                  slideshowUrls.length > 1 &&
+                    "specialist-transforms-editor__tile--sortable",
+                  headerDrag.draggingUrl === url &&
+                    "specialist-transforms-editor__tile--dragging"
                 )}
+                data-result-index={index}
               >
                 {isBroken ? (
-                  <label
-                    htmlFor={inputId}
-                    className="smoac-control specialist-media-editor__thumb-empty"
-                  >
+                  <label className="smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add">
                     <span aria-hidden>+</span>
                     <span>Replace</span>
+                    <input
+                      type="file"
+                      accept={`${SPECIALIST_STORAGE_ACCEPT.galleryImage},.jpg,.jpeg,.png,.webp`}
+                      className="specialist-media-editor__pin-file"
+                      onChange={(event) => void handleAddHeaderImages(event)}
+                      disabled={busy || Boolean(currentFrame)}
+                    />
                   </label>
                 ) : (
-                  <>
+                  <button
+                    type="button"
+                    className={cn(
+                      "smoac-control specialist-media-editor__pin-tile",
+                      isVideo && "specialist-media-editor__pin-tile--video"
+                    )}
+                    onPointerDown={(event) => headerDrag.onPointerDown(event, url)}
+                    onPointerMove={headerDrag.onPointerMove}
+                    onPointerUp={headerDrag.endDrag}
+                    onPointerCancel={headerDrag.endDrag}
+                    onContextMenu={(event) => event.preventDefault()}
+                    onDragStart={(event) => event.preventDefault()}
+                    onClick={() => {
+                      if (headerDrag.consumeSuppressedClick()) return;
+                      if (isVideo) return;
+                      openPhoto(url);
+                    }}
+                    aria-label={
+                      isVideo
+                        ? `Slideshow video ${index + 1}. Drag to reorder.`
+                        : `Edit slideshow photo ${index + 1}. Drag to reorder.`
+                    }
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={url}
+                      src={poster}
                       alt=""
-                      className="specialist-media-editor__thumb-img"
-                      onError={() => markHeaderBroken(url)}
+                      draggable={false}
+                      onError={() => {
+                        if (!isVideo) markHeaderBroken(url);
+                      }}
                     />
-                    <div className="specialist-media-editor__thumb-actions">
-                      <button
-                        type="button"
-                        className="smoac-control specialist-media-editor__thumb-btn"
-                        onClick={() => handleAdjustExistingPhoto(index)}
-                        title="Adjust slideshow framing"
-                      >
-                        Adjust
-                      </button>
-                      <button
-                        type="button"
-                        className="smoac-control specialist-media-editor__thumb-btn"
-                        onClick={() => makeCover(url)}
-                        disabled={isCover}
-                      >
-                        {isCover ? "Cover" : "Set cover"}
-                      </button>
-                      <button
-                        type="button"
-                        className={cn(
-                          "smoac-control specialist-media-editor__thumb-btn",
-                          isPinned &&
-                            "specialist-media-editor__thumb-btn--pinned"
+                    {isVideo ? (
+                      <span className="specialist-media-editor__pin-play" aria-hidden>
+                        <span className="specialist-media-editor__pin-play-badge">
+                          <PlayIcon className="specialist-media-editor__pin-play-icon" />
+                        </span>
+                      </span>
+                    ) : null}
+                    {isVideo &&
+                    (resolveVideoPoster(videoPosters, url)?.duration ?? 0) > 0 ? (
+                      <span className="specialist-media-editor__clip-seconds">
+                        {formatClipSecondsLabel(
+                          resolveVideoPoster(videoPosters, url)?.duration ?? 0
                         )}
-                        onClick={() => togglePin(url)}
-                        disabled={isPremium ? !isPinned && atPinLimit : false}
-                      >
-                        {isPinned ? "Pinned" : "Pin"}
-                      </button>
-                      <button
-                        type="button"
-                        className="smoac-control specialist-media-editor__thumb-btn specialist-media-editor__thumb-btn--danger"
-                        onClick={() =>
-                          setHeaderImages(
-                            headerImages.filter((_, i) => i !== index),
-                            pins.filter((item) => item !== url)
-                          )
-                        }
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </>
+                      </span>
+                    ) : null}
+                    {notLive ? (
+                      <span className="specialist-media-editor__pin-not-live">
+                        Not live
+                      </span>
+                    ) : null}
+                    <span className="specialist-media-editor__pin-index">
+                      {index + 1}
+                    </span>
+                  </button>
                 )}
+                <button
+                  type="button"
+                  className="smoac-control specialist-transforms-editor__remove"
+                  aria-label={
+                    isVideo
+                      ? `Remove slideshow video ${index + 1}`
+                      : `Remove slideshow photo ${index + 1}`
+                  }
+                  onClick={() =>
+                    isVideo ? removeHeaderVideo(url) : removeHeaderPhoto(url)
+                  }
+                >
+                  <CloseIcon className="specialist-transforms-editor__remove-icon" />
+                </button>
               </div>
             );
           })}
 
-          {!atImageLimit ? (
+          {!atImageLimit || !atVideoLimit ? (
             <label
-              htmlFor={inputId}
               className={cn(
-                "smoac-control specialist-media-editor__add",
-                busy && "specialist-media-editor__add--busy"
+                "smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add",
+                busy && "specialist-media-editor__pin-tile--busy"
               )}
             >
               <span aria-hidden>+</span>
-              <span>{busy ? "Uploading…" : "Add photos"}</span>
-            </label>
-          ) : null}
-        </div>
-
-        <input
-          id={inputId}
-          type="file"
-          multiple
-          accept={`${SPECIALIST_STORAGE_ACCEPT.galleryImage},.jpg,.jpeg,.png,.webp`}
-          className="dashboard-upload-zone__input"
-          onChange={(event) => void handleAddHeaderImages(event)}
-          disabled={busy || atImageLimit}
-        />
-      </div>
-
-      <div className="specialist-media-editor__pins">
-        <p className="login-field__label">
-          Pinned photos
-          {isPremium ? ` · ${pins.length}/${PINNED_PHOTOS_MAX}` : " · Pro"}
-        </p>
-        {isPremium ? (
-          pins.length > 0 ? (
-            <div
-              className="specialist-media-editor__pin-row"
-              aria-label="Pinned photos"
-            >
-              {pins.map((url, index) => (
-                <button
-                  key={url}
-                  type="button"
-                  className="specialist-media-editor__pin-tile"
-                  onClick={() => togglePin(url)}
-                  aria-label={`Unpin photo ${index + 1}`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={url} alt="" />
-                  <span className="specialist-media-editor__pin-index">
-                    {index + 1}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="specialist-media-editor__hint">
-              Tap Pin on a header photo.
-            </p>
-          )
-        ) : (
-          <p className="specialist-media-editor__hint">
-            Unlock with Pro — pin up to 3 under your bio.
-          </p>
-        )}
-      </div>
-
-      {isPremium ? (
-        <div className="specialist-media-editor__videos">
-          <p className="login-field__label">
-            Videos · {headerVideos.length}/{limits.videos}
-          </p>
-          {headerVideos.map((url, index) => (
-            <div
-              key={`${url}-${index}`}
-              className="specialist-media-editor__video-row"
-            >
+              <span>
+                {progress
+                  ? progress
+                  : busy
+                    ? "Preparing…"
+                    : "Pic/Vid"}
+              </span>
               <input
-                className="login-field__input profile-edit-input"
-                value={url}
-                onChange={(event) => {
-                  const next = [...headerVideos];
-                  next[index] = event.target.value;
-                  setHeaderVideos(next);
-                }}
-                placeholder="Video URL"
+                id={mediaInputId}
+                type="file"
+                multiple
+                accept={[
+                  !atImageLimit
+                    ? `${SPECIALIST_STORAGE_ACCEPT.galleryImage},.jpg,.jpeg,.png,.webp,image/*`
+                    : "",
+                  !atVideoLimit
+                    ? `${SPECIALIST_STORAGE_ACCEPT.galleryVideo},video/*`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(",")}
+                className="specialist-media-editor__pin-file"
+                onChange={(event) => void handleAddSlideshowMedia(event)}
+                disabled={busy || Boolean(currentFrame) || Boolean(cropQueue)}
               />
-              <button
-                type="button"
-                className="dashboard-edit-remove"
-                onClick={() =>
-                  setHeaderVideos(headerVideos.filter((_, i) => i !== index))
-                }
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          {!atVideoLimit ? (
+            </label>
+          ) : !isPremium || !isProPlus ? (
             <button
               type="button"
-              className="dashboard-edit-add"
-              onClick={() => setHeaderVideos([...headerVideos, ""])}
+              className="smoac-control specialist-media-editor__pin-tile specialist-media-editor__pin-tile--add specialist-media-editor__pin-tile--locked"
+              onClick={() => onUpgrade?.()}
+              aria-label="Unlock more slideshow photos and videos"
             >
-              + Add video URL
+              <LockIcon className="specialist-media-editor__add-lock" />
+              <span>Pic/Vid</span>
             </button>
           ) : null}
         </div>
-      ) : null}
+      </div>
+
+      {headerDrag.ghost}
 
       {error ? (
         <p className="dashboard-upload-error" role="alert">
@@ -542,19 +777,25 @@ export function SpecialistProfileMediaEditor({
 
       {currentCropItem ? (
         <ProfilePhotoCropper
+          key={editingUrl || `new-${cropQueue?.currentIndex ?? 0}`}
           imageSrc={currentCropItem.dataUrl}
-          aspect={16 / 9}
-          exportMode="frame-preview"
-          hideToolbarExtras
-          showAspectPresets={false}
+          aspect={coverAspect}
+          className="profile-photo-cropper--slideshow"
           cropShape="rect"
-          initialCrop={{
-            x: currentCropItem.initialFrame?.x ?? 0,
-            y: currentCropItem.initialFrame?.y ?? 0,
-          }}
-          initialZoom={currentCropItem.initialFrame?.zoom ?? 1}
-          title="Frame Slideshow Photo"
-          lead="Drag and zoom to set how this photo appears in the header slideshow. Your full photo is kept for gallery view."
+          preserveSource
+          hideToolbarExtras
+          initialCroppedAreaPercentages={editingView ?? undefined}
+          initialCrop={
+            editingView
+              ? { x: 0, y: 0 }
+              : {
+                  x: currentCropItem.initialFrame?.x ?? 0,
+                  y: currentCropItem.initialFrame?.y ?? 0,
+                }
+          }
+          initialZoom={editingView ? 1 : (currentCropItem.initialFrame?.zoom ?? 1)}
+          title="Crop photo"
+          lead="This frame is what the slideshow shows. Drag and zoom. The photo stays whole, so you can move it again."
           stepBadge={
             cropQueue && cropQueue.items.length > 1
               ? `Photo ${cropQueue.currentIndex + 1} of ${cropQueue.items.length}`
@@ -566,10 +807,45 @@ export function SpecialistProfileMediaEditor({
               : "Save"
           }
           confirmingLabel="Saving…"
-          onCancel={() => setCropQueue(null)}
-          onSave={async (imageData, frame) => {
-            await handleFrameSave(imageData, frame);
+          actions={
+            editingUrl ? (
+              <button
+                type="button"
+                className={cn(
+                  "smoac-control profile-photo-cropper__photo-action",
+                  editingIsCover && "profile-photo-cropper__photo-action--on"
+                )}
+                onClick={() => makeCover(editingUrl)}
+                disabled={editingIsCover}
+                aria-pressed={editingIsCover}
+              >
+                {editingIsCover ? "Cover photo" : "Set as cover photo"}
+              </button>
+            ) : null
+          }
+          onCancel={() => {
+            setCropQueue(null);
           }}
+          onSave={async (imageData, frame, _area, _rotation, reportProgress) => {
+            await handleFrameSave(imageData, frame, reportProgress);
+          }}
+        />
+      ) : null}
+
+      {currentFrame ? (
+        <ProfileVideoFramePicker
+          file={currentFrame.file}
+          duration={currentFrame.duration}
+          stepBadge={
+            frameQueue.length > 1
+              ? `Video ${frameIndex + 1} of ${frameQueue.length}`
+              : undefined
+          }
+          onCancel={() => {
+            setFrameQueue([]);
+            setFrameIndex(0);
+          }}
+          onSave={handleVideoFrameSave}
         />
       ) : null}
     </div>

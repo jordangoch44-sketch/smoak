@@ -1,4 +1,7 @@
 import type { SpecialistServiceType, TravelToClients } from "@/types/specialist-service-area";
+import type { SpecialistTrainingOptionId } from "@/types/specialist-training-options";
+import type { SpecialistPricingOffering } from "@/types/specialist-pricing";
+import type { SpecialistFaqAnswers } from "@/lib/specialist-faqs";
 import type { SpecialistProfileStyle } from "@/lib/specialist-profile-style";
 
 export type Gender = "male" | "female" | "non-binary";
@@ -43,6 +46,8 @@ export interface TrainerMediaItem {
   type: "image" | "video";
   src: string;
   poster?: string;
+  /** Whole-clip length in seconds (videos). */
+  duration?: number;
   alt: string;
 }
 
@@ -50,6 +55,13 @@ export interface ClientTransformationPhoto {
   id: string;
   src: string;
   alt: string;
+}
+
+/** Pro / PRO+ intro clip — “Hi, I'm X” play control above the public bio. */
+export interface TrainerIntroVideo {
+  src: string;
+  poster?: string;
+  duration?: number;
 }
 
 /** Per-platform review counts — `reviewCount` is derived from these when present */
@@ -66,12 +78,22 @@ export interface TrainerReviewSources {
  */
 export interface Trainer {
   id: string;
+  /**
+   * Public marketplace path (`/trainers/{slug}`). Internal `id` stays the
+   * data key for saves, inquiries, and reviews.
+   */
+  slug?: string;
   name: string;
   /**
    * Personal first name (from onboarding full name / profiles.first_name).
    * Optional so seed/demo rows stay unchanged.
    */
   specialistFirstName?: string;
+  /**
+   * Personal name for marketplace search (first + last).
+   * Listing name stays `name`. Not shown on cards.
+   */
+  specialistPersonName?: string;
   /** Main profession category on cards — one of MAIN_PROFESSION_CATEGORIES */
   profession: string;
   /** Short positioning line on profile */
@@ -95,12 +117,28 @@ export interface Trainer {
   latitude: number;
   longitude: number;
   /**
-   * Optional work / studio address used to set precise lat/lng.
-   * Private to the specialist account — not rendered on public cards.
+   * Work / facility address from onboarding. Shown on the Details tab
+   * when the specialist opted into a precise pin (`locationPrecision: address`).
    */
   workAddress?: string;
+  /**
+   * Optional explicit gym id. When set, map pins group on this id.
+   * Different ids stay separate even at the same street address.
+   * Without it, specialists who saved the same confirmed street address
+   * still share one gym pin.
+   */
+  gymLocationId?: string;
   /** zip = ZIP centroid (default for existing profiles); address = pinned street */
   locationPrecision?: "zip" | "address";
+  /** Optional secondary facility — shown on the public profile only.
+   * Maps, Explore distance, and search stay on the primary pin. */
+  workAddress2?: string;
+  locationPrecision2?: "zip" | "address";
+  city2?: string;
+  neighborhood2?: string;
+  zipCode2?: string;
+  latitude2?: number;
+  longitude2?: number;
   /** Yes / no / n/a — whether the specialist travels to the client */
   travelToClients?: TravelToClients;
   /** When true, user ZIP within serviceRadiusMiles can match in Explore */
@@ -111,6 +149,8 @@ export interface Trainer {
   travelRadius?: string;
   /** In-person, virtual, or both — drives matching */
   serviceType?: SpecialistServiceType;
+  /** One-on-one / semi-private / class / online / hybrid — public “Training options” */
+  trainingOptions?: SpecialistTrainingOptionId[];
   /** Paid placement — stays above organic results when sorting by user ZIP */
   sponsored?: boolean;
   /**
@@ -122,12 +162,28 @@ export interface Trainer {
   verified?: boolean;
   specialty: string[];
   /**
-   * Up to two specialties featured on homepage cards.
+   * Up to three specialties featured on marketplace cards.
    * When empty/absent, cards use the first specialties from `specialty`.
    */
   homepageSpecialties?: string[];
   gender: Gender | "";
+  /**
+   * High end of the advertised 1:1 session range (USD). Also the legacy
+   * single listing rate and `specialist_profiles.price_per_session`.
+   */
   pricePerSession: number;
+  /** Low end of the advertised 1:1 session range (USD). */
+  pricePerSessionMin?: number;
+  /** High end of the advertised 1:1 session range (USD). */
+  pricePerSessionMax?: number;
+  /** Specialist-authored packages on the Details tab (Pricing & Packages). */
+  pricingOfferings?: SpecialistPricingOffering[];
+  /**
+   * Opt into the marketplace “Free 1st session” rail.
+   * New specialists start Off; unset on older listings still reads as On.
+   * Public placement still requires Pro / PRO+.
+   */
+  offersFreeFirstSession?: boolean;
   rating: number;
   /** Sum of `reviewSources` when set; otherwise legacy total */
   reviewCount: number;
@@ -140,13 +196,24 @@ export interface Trainer {
     { x: number; y: number; zoom: number }
   >;
   /**
-   * Pro / trial only — up to 3 gallery URLs pinned under the hero bio.
-   * Hidden on public profiles when empty or when not Pro.
+   * Legacy stored pins. The public profile shows the gallery strip
+   * in slideshow order and does not read this field.
    */
   pinnedPhotos?: string[];
   image: string;
   heroImage: string;
+  /**
+   * Pro / PRO+ intro clip. Marketplace hides it on Free; stored value stays
+   * in specialist_profiles until the specialist restores a paid plan.
+   */
+  introVideo?: TrainerIntroVideo;
   bio: string;
+  /**
+   * Answered public FAQs. Unanswered prompts are omitted.
+   * The edit form keeps the full ten-question map in profile overrides.
+   */
+  faqAnswers?: SpecialistFaqAnswers;
+  /** “Are we the right fit?” copy — one paragraph, or legacy client-type pills */
   bestFor: string[];
   coachingStyle: string[];
   whyClientsChoose: string[];
@@ -160,9 +227,19 @@ export interface Trainer {
   topRanked?: boolean;
   /** Listing entitlement mirror (also on user_roles.is_premium) */
   isPremium?: boolean;
-  /** Curated profile personalization (accent, avatar frame, name font) */
+  /**
+   * Highest paid membership. Stripe/DB key for PRO+ is `platinum`.
+   * Independent of Boost placement flags.
+   */
+  membershipPlan?: "free" | "premium" | "platinum";
+  /** Curated profile personalization (ambience glow accent) */
   profileStyle?: SpecialistProfileStyle;
   certifications: Certification[];
   reviews: Review[];
   social: SocialLinks;
+  /**
+   * Public profiles only. True when a private inbox exists that is not the
+   * support address. The address itself is never sent to the browser.
+   */
+  acceptsInquiries?: boolean;
 }

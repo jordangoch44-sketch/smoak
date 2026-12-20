@@ -44,18 +44,19 @@ AuthSessionProvider
 
 ## Interaction rules (do not regress)
 
-1. **No new full-screen `pointer-events: none` on `.app-main`** — use a portaled overlay with `pointer-events: auto` instead (`login-gate`, welcome intro pattern).
+1. **No new full-screen `pointer-events: none` on `.app-main`** — use a portaled overlay with `pointer-events: auto` instead (`login-gate`).
 2. **iOS Safari scroll lock**: use body classes + `.app-main { overflow: hidden }` under `@supports (-webkit-touch-callout: none)` in `globals.css` — never `touch-action: none` on `body`, avoid inline `body.style.overflow` in modals.
 3. **Mobile page transitions**: `PageTransition` skips `AnimatePresence` on mobile — do not reintroduce exit layers that steal taps.
 4. **Save control**: real `<button>`, heart **outside** card `<Link>`, `data-save-control` on slot — use `onClick` + `stopPropagation`, not pointer-up/click dedupe hacks.
 5. **Header overlays**: mount only when open (`HeaderOverlayRoot`, desktop `SavedPanelDropdown` in `SiteHeader`).
+6. **Specialist dashboard hydrate**: do not block `/specialist-dashboard` on the public marketplace catalog. Refreshing `specialist_profiles` must not set `hydrated = false` (that returns everyone to “Loading your dashboard…”). Coalesce in-flight hydrates so a second fetch cannot cancel the unstick timeout. Loading screens must grow a Retry after a stall.
 
 ## CSS organization
 
 | File | Scope |
 |------|--------|
 | `globals.css` | Tokens, Tailwind, scroll-lock, imports `site-chrome`, `login-gate`, `mobile-safari` |
-| `site-shell.css` | Homepage + header panels (`home`, `saved-panel`, `create-account-intro`) |
+| `site-shell.css` | Homepage + header panels (`home`, `saved-panel`) |
 | `site-chrome.css` | Header, z-index tokens, tap allowlist for controls |
 | Feature CSS | `explore.css`, `profile.css`, `specialist-reviews.css`, `footer.css`, `dashboard.css`, etc. |
 
@@ -66,16 +67,37 @@ Specialist profiles show **two separate** reputation systems:
 | Source | Module / UI | Notes |
 |--------|-------------|--------|
 | **SMOAC client reviews** | `lib/reviews/`, `SmoacReviewsSection`, `useSpecialistReviews` | Live Supabase; submit via `submit_specialist_review` RPC |
-| **Catalog / Google demo** | `lib/trainer-reviews.ts`, `Reviews.tsx` | Seed `reviewSources` + legacy review list; hero ★ uses `resolveTrainerReviewDisplay` |
+| **Catalog / Google demo** | `lib/trainer-reviews.ts`, `ProfileGoogleReviewsLink` | Seed `reviewSources`; hero ★ uses `resolveTrainerReviewDisplay` |
 | **Dashboard reputation** | `lib/specialist-reputation.ts` | Specialist dashboard mock feed only |
 
 Never average SMOAC and Google counts. Hero shows classic ★ + total plus a separate SMOAK line.
+
+## Named differently (do not rename)
+
+Stored names are older than the UI. Keep them; map in code.
+
+| You mean | Stored as | Notes |
+|----------|-----------|--------|
+| Header slideshow photos | `media.trainingVideoUrls` | Dashboard form: `photoNotes` |
+| Profile videos | `videoNotes` (profile overrides) | PRO+ only. Phone upload, 45s max. Do not put videos in `trainingVideoUrls` |
+| Video pin thumbnails | `videoPostersJson` | Chosen still + duration for pin squares. Not a trim. |
+| Slideshow framing | `slideshowFramesJson` | Legacy pan/zoom for old photos; new photos are baked JPEGs |
+
+Specialist crop → data URL → `/api/media/specialist-application`. Client avatars use `getCroppedAvatarFile` (a File). Do not merge those helpers.
 
 ## Footer & legal routes
 
 Global footer: `components/layout/Footer.tsx` + `lib/footer-nav.ts` (`FOOTER_NAV_GROUPS`).  
 Legal pages use `LegalDocumentPage` + content from `lib/legal-content.ts`.  
 Canonical paths: `SITE_ROUTES` in `lib/navigation.ts` (`/pricing`, `/contact`, `/faq`, `/safety`, `/privacy`, `/terms`, `/cookies`, `/accessibility`, etc.).
+
+## Client workouts (launch ceiling)
+
+The client owns the log and can use it with or without a trainer. A specialist can invite a client, send a workout onto a day, and see what happened to **that** workout: sent, started, or done, plus the weights and reps logged on those exercises.
+
+Roster cards may show last finished workout, finished-per-week over the last 4 weeks, weeks since they accepted, and a done count. Those numbers come only from workouts the specialist sent.
+
+Do not add, for launch: programs, specialist access to the client’s private log or body weight, missed-session alerts, or editing a workout the client already started.
 
 ## Adding a feature (checklist)
 

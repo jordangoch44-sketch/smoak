@@ -3,16 +3,20 @@
 import { useId, useState, type InputHTMLAttributes } from "react";
 import "@/styles/password-input.css";
 
-type PasswordInputVariant = "login" | "internal";
+type PasswordInputVariant = "login" | "internal" | "inquiry" | "gate";
 
 export interface PasswordInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
   variant?: PasswordInputVariant;
+  /** Show a green check when this value matches its pair. */
+  matched?: boolean;
 }
 
 const VARIANT_INPUT_CLASS: Record<PasswordInputVariant, string> = {
   login: "login-field__input",
   internal: "internal-login__input",
+  inquiry: "inquiry-sheet__input",
+  gate: "login-gate__input",
 };
 
 function EyeShowIcon() {
@@ -57,6 +61,7 @@ export function PasswordInput({
   className,
   id: idProp,
   disabled,
+  matched = false,
   ...inputProps
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
@@ -64,7 +69,15 @@ export function PasswordInput({
   const id = idProp ?? autoId;
 
   return (
-    <div className="password-input">
+    <div
+      className={[
+        "password-input",
+        `password-input--${variant}`,
+        matched ? "password-input--matched" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <input
         {...inputProps}
         id={id}
@@ -78,6 +91,25 @@ export function PasswordInput({
           .filter(Boolean)
           .join(" ")}
       />
+      {matched ? (
+        <span className="password-input__match">
+          <svg
+            className="password-input__match-icon"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#4ade80"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M4.5 12.75l6 6 9-13.5" />
+          </svg>
+          <span className="sr-only">Passwords match</span>
+        </span>
+      ) : null}
       <button
         type="button"
         className="password-input__toggle"

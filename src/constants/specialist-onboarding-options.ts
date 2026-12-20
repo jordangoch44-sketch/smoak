@@ -1,46 +1,13 @@
+import { marketplaceSpecialtyOptions } from "@/data/marketplace-specialties";
+import { MAIN_PROFESSION_CATEGORIES } from "@/data/professions";
+
 /** Specialist onboarding — short signup path; depth deferred to dashboard after approval */
 export const SPECIALIST_ONBOARDING_TOTAL_STEPS = 6;
 
-export const PROFESSIONAL_TYPE_OPTIONS = [
-  "Personal Trainer",
-  "Strength Coach",
-  "Physical Therapist",
-  "Massage Therapist",
-  "Nutrition Coach",
-  "Hybrid Coach",
-  "Running Coach",
-  "Sports Performance Coach",
-  "Chiropractor",
-  "Pilates Instructor",
-  "Yoga Instructor",
-  "Recovery Specialist",
-  "Mental Performance Coach",
-  "Other",
-] as const;
+export const PROFESSIONAL_TYPE_OPTIONS = MAIN_PROFESSION_CATEGORIES;
 
-export const SPECIALIST_SPECIALTY_OPTIONS = [
-  "Fat Loss",
-  "Muscle Gain",
-  "Strength",
-  "Powerlifting",
-  "Athletic Performance",
-  "HYROX",
-  "Rehab",
-  "Mobility",
-  "Women's Fitness",
-  "Senior Fitness",
-  "Youth Training",
-  "Sports Specific",
-  "Nutrition",
-  "Posture",
-  "Back Pain",
-  "Corrective Exercise",
-  "Bodybuilding",
-  "General Fitness",
-  "Endurance",
-  "Tactical Fitness",
-  "Functional Fitness",
-] as const;
+/** Same tags as Explore / dashboard — do not keep a second specialty vocabulary. */
+export const SPECIALIST_SPECIALTY_OPTIONS = marketplaceSpecialtyOptions;
 
 export const AGE_RANGE_OPTIONS = [
   "18–25",
@@ -88,6 +55,68 @@ export const GENDER_OPTIONS = [
   { value: "male" as const, label: "Male" },
   { value: "female" as const, label: "Female" },
 ] as const;
+
+/** Canonical coaching-style pills on specialist profiles — select from these only. */
+export const COACHING_STYLE_OPTIONS = [
+  "Science-Based",
+  "Supportive Coaching",
+  "High Accountability",
+  "Results-Focused",
+  "Beginner Friendly",
+  "Athletic Performance",
+  "Tough Love",
+] as const;
+
+export type CoachingStyleOption = (typeof COACHING_STYLE_OPTIONS)[number];
+
+const COACHING_STYLE_BY_KEY = new Map<string, CoachingStyleOption>(
+  COACHING_STYLE_OPTIONS.map((option) => [option.toLowerCase(), option])
+);
+
+const COACHING_STYLE_ALIASES: Record<string, CoachingStyleOption> = {
+  supportive: "Supportive Coaching",
+  "high accountability": "High Accountability",
+  "results focused": "Results-Focused",
+  "science based": "Science-Based",
+  "beginner friendly": "Beginner Friendly",
+  "tough love": "Tough Love",
+  "athletic performance": "Athletic Performance",
+};
+
+function coachingStyleKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+export function parseCoachingStyleSelection(
+  value: string
+): CoachingStyleOption[] {
+  if (!value.trim()) return [];
+  const parts = /[,;\n·]/.test(value) ? value.split(/[,;\n·]+/) : [value];
+  const seen = new Set<CoachingStyleOption>();
+  const next: CoachingStyleOption[] = [];
+  for (const part of parts) {
+    const key = coachingStyleKey(part);
+    if (!key) continue;
+    const match =
+      COACHING_STYLE_BY_KEY.get(key) ??
+      COACHING_STYLE_BY_KEY.get(part.trim().toLowerCase()) ??
+      COACHING_STYLE_ALIASES[key];
+    if (!match || seen.has(match)) continue;
+    seen.add(match);
+    next.push(match);
+  }
+  return next;
+}
+
+export function formatCoachingStyleSelection(
+  selected: readonly string[]
+): string {
+  return parseCoachingStyleSelection(selected.join(" · ")).join(" · ");
+}
 
 export const SPECIALIST_ONBOARDING_STEP_LABELS = [
   "Professional type",
