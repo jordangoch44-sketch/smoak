@@ -3,6 +3,7 @@ import {
   SPECIALIST_AD_ADDON_CATALOG,
   SPECIALIST_TIER_CATALOG,
 } from "@/data/admin-specialist-billing-catalog";
+import { readAdminAnalyticsSince } from "@/lib/admin-analytics-rows";
 import {
   activityRangeStartIso,
   buildAdminActivityCalendar,
@@ -282,18 +283,16 @@ async function fetchTrafficWeek(
   visits: AdminActivityVisit[];
 } | null> {
   const rangeStartIso = activityRangeStartIso(new Date(now));
-  const { data, error } = await supabase
-    .from("site_visits")
-    .select(
-      "occurred_at, visitor_key, utm_source, referrer_host, path, device, is_new_visitor"
-    )
-    .gte("occurred_at", rangeStartIso)
-    .order("occurred_at", { ascending: false })
-    .limit(20000);
+  const { rows, error } = await readAdminAnalyticsSince(
+    supabase,
+    "site_visits",
+    "occurred_at, visitor_key, utm_source, referrer_host, path, device, is_new_visitor",
+    rangeStartIso
+  );
 
   if (error) {
     /* Table may not be migrated yet — traffic stays unavailable, totals still load */
-    console.warn("[SMOAC admin] site_visits read failed:", error.message);
+    console.warn("[SMOAC admin] site_visits read failed:", error);
     return null;
   }
 
@@ -313,14 +312,19 @@ async function fetchTrafficWeek(
     unknown: 0,
   };
 
-  for (const visit of data ?? []) {
-    const occurredAt = visit.occurred_at as string;
+  for (const visit of rows) {
+    const occurredAt = String(visit.occurred_at ?? "");
+    const visitorKey = String(visit.visitor_key ?? "");
+    const utmSource = visit.utm_source == null ? null : String(visit.utm_source);
+    const referrerHost =
+      visit.referrer_host == null ? null : String(visit.referrer_host);
     visits.push({
       occurredAt,
-      visitorKey: String(visit.visitor_key ?? ""),
-      source: sourceLabel(
-        visit as { utm_source: string | null; referrer_host: string | null }
-      ),
+      visitorKey,
+      source: sourceLabel({
+        utm_source: utmSource,
+        referrer_host: referrerHost,
+      }),
       path: String(visit.path ?? "/").slice(0, 80) || "/",
       device: visit.device == null ? null : String(visit.device),
       isNewVisitor: Boolean(visit.is_new_visitor),
@@ -328,12 +332,13 @@ async function fetchTrafficWeek(
     const at = new Date(occurredAt).getTime();
     if (at >= weekAgo) {
       views += 1;
-      visitors.add(visit.visitor_key as string);
+      visitors.add(visitorKey);
       if (visit.is_new_visitor) newVisitors += 1;
 
-      const label = sourceLabel(
-        visit as { utm_source: string | null; referrer_host: string | null }
-      );
+      const label = sourceLabel({
+        utm_source: utmSource,
+        referrer_host: referrerHost,
+      });
       sourceViews.set(label, (sourceViews.get(label) ?? 0) + 1);
 
       const path = String(visit.path ?? "/").slice(0, 80) || "/";
@@ -345,7 +350,7 @@ async function fetchTrafficWeek(
       else devices.unknown += 1;
     } else if (at >= prevWeekStart) {
       prevViews += 1;
-      prevVisitors.add(visit.visitor_key as string);
+      prevVisitors.add(visitorKey);
     }
   }
 
@@ -413,15 +418,15 @@ async function fetchEngagementWeek(
   clicks: AdminActivityClick[];
 } | null> {
   const rangeStartIso = activityRangeStartIso(new Date(now));
-  const { data, error } = await supabase
-    .from("specialist_engagement_events")
-    .select("occurred_at, event_type, surface")
-    .gte("occurred_at", rangeStartIso)
-    .order("occurred_at", { ascending: false })
-    .limit(30000);
+  const { rows, error } = await readAdminAnalyticsSince(
+    supabase,
+    "specialist_engagement_events",
+    "occurred_at, event_type, surface",
+    rangeStartIso
+  );
 
   if (error) {
-    console.warn("[SMOAC admin] engagement read failed:", error.message);
+    console.warn("[SMOAC admin] engagement read failed:", error);
     return null;
   }
 
@@ -434,8 +439,8 @@ async function fetchEngagementWeek(
   const surfaceCounts = new Map<string, number>();
   const clicks: AdminActivityClick[] = [];
 
-  for (const row of data ?? []) {
-    const occurredAt = row.occurred_at as string;
+  for (const row of rows) {
+    const occurredAt = String(row.occurred_at ?? "");
     const at = new Date(occurredAt).getTime();
     const type = String(row.event_type ?? "");
     const inCurrentWeek = at >= weekAgo;
@@ -445,14 +450,18 @@ async function fetchEngagementWeek(
       clicks.push({
         occurredAt,
         kind: type === "booking_click" ? "booking" : "contact",
-        surface: surfaceLabel(row.surface as string | null),
+        surface: surfaceLabel(
+          row.surface == null ? null : String(row.surface)
+        ),
       });
     }
 
     if (type === "search_appearance") {
       if (inCurrentWeek) {
         searchAppearances += 1;
-        const label = surfaceLabel(row.surface as string | null);
+        const label = surfaceLabel(
+          row.surface == null ? null : String(row.surface)
+        );
         surfaceCounts.set(label, (surfaceCounts.get(label) ?? 0) + 1);
       } else if (inPreviousWeek) {
         prevSearchAppearances += 1;

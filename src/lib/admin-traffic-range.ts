@@ -4,6 +4,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAdminAnalyticsSince } from "@/lib/admin-analytics-rows";
 import {
   activityRangeStartIso,
   buildAdminActivityCalendar,
@@ -30,9 +31,6 @@ import type {
 } from "@/types/admin-platform-pulse";
 
 export const ADMIN_TRAFFIC_RANGES = [7, 30, 90] as const;
-
-const PAGE_SIZE = 1000;
-const MAX_ROWS = 200_000;
 
 export function parseAdminTrafficRangeDays(
   raw: string | null
@@ -155,32 +153,6 @@ export function buildAdminTrafficRange(input: {
   };
 }
 
-async function readSince(
-  supabase: SupabaseClient,
-  table: "site_visits" | "specialist_engagement_events",
-  columns: string,
-  sinceIso: string,
-  eventTypes?: readonly string[]
-): Promise<{ rows: Record<string, unknown>[]; error: string | null }> {
-  const rows: Record<string, unknown>[] = [];
-  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
-    let query = supabase
-      .from(table)
-      .select(columns)
-      .gte("occurred_at", sinceIso)
-      .order("occurred_at", { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-    if (eventTypes) query = query.in("event_type", [...eventTypes]);
-    const { data, error } = await query;
-    if (error) return { rows, error: error.message };
-    const page = (data ?? []) as unknown as Record<string, unknown>[];
-    rows.push(...page);
-    if (page.length < PAGE_SIZE) return { rows, error: null };
-  }
-  console.warn(`[SMOAC admin] ${table} range read hit ${MAX_ROWS} rows`);
-  return { rows, error: null };
-}
-
 function sourceLabel(row: Record<string, unknown>): string {
   const utm = row.utm_source == null ? null : String(row.utm_source);
   const host = row.referrer_host == null ? null : String(row.referrer_host);
@@ -197,18 +169,18 @@ export async function loadAdminTrafficRange(
 ): Promise<AdminTrafficRange | null> {
   const sinceIso = trafficRangeStartIso(now, days);
   const [visitsResult, clicksResult] = await Promise.all([
-    readSince(
+    readAdminAnalyticsSince(
       supabase,
       "site_visits",
       "occurred_at, visitor_key, utm_source, referrer_host, path, device, is_new_visitor",
       sinceIso
     ),
-    readSince(
+    readAdminAnalyticsSince(
       supabase,
       "specialist_engagement_events",
       "occurred_at, event_type, surface",
       sinceIso,
-      ["contact_click", "booking_click"]
+      { eventTypes: ["contact_click", "booking_click"] }
     ),
   ]);
 
@@ -250,18 +222,18 @@ export async function loadAdminActivityCalendar(
 ): Promise<AdminActivityCalendar | null> {
   const sinceIso = activityRangeStartIso(now, days);
   const [visitsResult, clicksResult] = await Promise.all([
-    readSince(
+    readAdminAnalyticsSince(
       supabase,
       "site_visits",
       "occurred_at, visitor_key, utm_source, referrer_host, path, device, is_new_visitor",
       sinceIso
     ),
-    readSince(
+    readAdminAnalyticsSince(
       supabase,
       "specialist_engagement_events",
       "occurred_at, event_type, surface",
       sinceIso,
-      ["contact_click", "booking_click"]
+      { eventTypes: ["contact_click", "booking_click"] }
     ),
   ]);
 

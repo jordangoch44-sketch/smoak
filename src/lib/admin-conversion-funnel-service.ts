@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAdminAnalyticsSince } from "@/lib/admin-analytics-rows";
 import type {
   FunnelKeyInsight,
   FunnelStageMetric,
@@ -68,27 +69,33 @@ export async function buildMarketplaceConversionFunnel(
     inquiriesRes,
     profilesRes,
   ] = await Promise.all([
-    supabase
-      .from("specialist_engagement_events")
-      .select("specialist_id, event_type, occurred_at")
-      .gte("occurred_at", prevSinceIso)
-      .limit(50000),
-    supabase
-      .from("site_visits")
-      .select("path, occurred_at")
-      .like("path", "/trainers/%")
-      .gte("occurred_at", prevSinceIso)
-      .limit(50000),
-    supabase
-      .from("saved_trainers")
-      .select("specialist_id, created_at")
-      .gte("created_at", prevSinceIso)
-      .limit(20000),
-    supabase
-      .from("inquiry_conversations")
-      .select("specialist_id, created_at")
-      .gte("created_at", prevSinceIso)
-      .limit(10000),
+    readAdminAnalyticsSince(
+      supabase,
+      "specialist_engagement_events",
+      "specialist_id, event_type, occurred_at",
+      prevSinceIso
+    ),
+    readAdminAnalyticsSince(
+      supabase,
+      "site_visits",
+      "path, occurred_at",
+      prevSinceIso,
+      { pathLike: "/trainers/%" }
+    ),
+    readAdminAnalyticsSince(
+      supabase,
+      "saved_trainers",
+      "specialist_id, created_at",
+      prevSinceIso,
+      { timeColumn: "created_at" }
+    ),
+    readAdminAnalyticsSince(
+      supabase,
+      "inquiry_conversations",
+      "specialist_id, created_at",
+      prevSinceIso,
+      { timeColumn: "created_at" }
+    ),
     supabase
       .from("specialist_profiles")
       .select("id, name, avatar_url, primary_service, city, tier")
@@ -105,12 +112,13 @@ export async function buildMarketplaceConversionFunnel(
   let bookingClicksCurr = 0;
   let bookingClicksPrev = 0;
 
-  if (engagementRes.data) {
-    for (const row of engagementRes.data) {
-      const at = new Date(row.occurred_at as string).getTime();
+  if (!engagementRes.error) {
+    for (const row of engagementRes.rows) {
+      const at = new Date(String(row.occurred_at ?? "")).getTime();
       const inCurrent = at >= currentSinceMs;
       const type = row.event_type;
-      const specId = row.specialist_id as string | undefined;
+      const specId =
+        row.specialist_id == null ? undefined : String(row.specialist_id);
 
       if (type === "search_appearance") {
         if (inCurrent) {
@@ -141,11 +149,13 @@ export async function buildMarketplaceConversionFunnel(
   let profileViewsCurr = 0;
   let profileViewsPrev = 0;
 
-  if (visitsRes.data) {
-    for (const row of visitsRes.data) {
-      const at = new Date(row.occurred_at as string).getTime();
+  if (!visitsRes.error) {
+    for (const row of visitsRes.rows) {
+      const at = new Date(String(row.occurred_at ?? "")).getTime();
       const inCurrent = at >= currentSinceMs;
-      const specId = extractSpecialistIdFromPath(row.path as string);
+      const specId = extractSpecialistIdFromPath(
+        row.path == null ? null : String(row.path)
+      );
 
       if (inCurrent) {
         profileViewsCurr += 1;
@@ -160,11 +170,12 @@ export async function buildMarketplaceConversionFunnel(
   let savesCurr = 0;
   let savesPrev = 0;
 
-  if (savesRes.data) {
-    for (const row of savesRes.data) {
-      const at = new Date(row.created_at as string).getTime();
+  if (!savesRes.error) {
+    for (const row of savesRes.rows) {
+      const at = new Date(String(row.created_at ?? "")).getTime();
       const inCurrent = at >= currentSinceMs;
-      const specId = row.specialist_id as string | undefined;
+      const specId =
+        row.specialist_id == null ? undefined : String(row.specialist_id);
 
       if (inCurrent) {
         savesCurr += 1;
@@ -179,11 +190,12 @@ export async function buildMarketplaceConversionFunnel(
   let inquiriesCurr = 0;
   let inquiriesPrev = 0;
 
-  if (inquiriesRes.data) {
-    for (const row of inquiriesRes.data) {
-      const at = new Date(row.created_at as string).getTime();
+  if (!inquiriesRes.error) {
+    for (const row of inquiriesRes.rows) {
+      const at = new Date(String(row.created_at ?? "")).getTime();
       const inCurrent = at >= currentSinceMs;
-      const specId = row.specialist_id as string | undefined;
+      const specId =
+        row.specialist_id == null ? undefined : String(row.specialist_id);
 
       if (inCurrent) {
         inquiriesCurr += 1;
