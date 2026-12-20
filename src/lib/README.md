@@ -90,6 +90,7 @@ See `docs/PHASE2_AUTH_ARCHITECTURE.md`.
 - permissions, notifications
 - live revenue via `/api/admin/revenue` + Stripe sync (`fetchStripeMrrCents`, `fetchStripeCollectedWeek`)
 - live overview via `/api/admin/platform-pulse` (`site_visits` + Stripe)
+- token-gated aggregate analytics via `/api/admin/analytics` (`ANALYTICS_API_TOKEN`)
 - specialist roster $ from Stripe-synced `specialist_billing`, not profile flags
 - `internal-auth*.ts`, `internal-routes.ts`
 - `admin-email-catalog.ts`, `admin-email-store.ts`, `admin-email-db.ts`, `admin-email-send.ts`, `admin-email-audience.ts`, `admin-email-analytics.ts` — admin Email tab (live Resend + cron)
