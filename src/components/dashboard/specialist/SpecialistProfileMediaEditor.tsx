@@ -151,6 +151,7 @@ export function SpecialistProfileMediaEditor({
   const [cropQueue, setCropQueue] = useState<CropQueueState | null>(null);
   const [frameQueue, setFrameQueue] = useState<FrameQueueItem[]>([]);
   const [frameIndex, setFrameIndex] = useState(0);
+  const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
 
   const atImageLimit = headerImages.length >= limits.images;
   const atVideoLimit = headerVideos.length >= videoCap;
@@ -353,6 +354,7 @@ export function SpecialistProfileMediaEditor({
             item === previousUrl ? uploadedUrl : item
           )
         );
+        setSelectedUrl(uploadedUrl);
         setCropQueue(null);
         return;
       }
@@ -430,10 +432,12 @@ export function SpecialistProfileMediaEditor({
   function openPhoto(url: string) {
     const index = headerImages.indexOf(url);
     if (index < 0) return;
+    setSelectedUrl(url);
     handleAdjustExistingPhoto(index);
   }
 
   function removeHeaderPhoto(url: string) {
+    setSelectedUrl((current) => (current === url ? null : current));
     setHeaderImages(headerImages.filter((item) => item !== url));
   }
 
@@ -452,6 +456,7 @@ export function SpecialistProfileMediaEditor({
   }
 
   function removeHeaderVideo(url: string) {
+    setSelectedUrl((current) => (current === url ? null : current));
     commitVideos(
       headerVideos.filter((item) => item !== url),
       parseVideoPosterMap(videoPostersJson)
@@ -595,6 +600,9 @@ export function SpecialistProfileMediaEditor({
   const editingUrl = currentCropItem?.sourceUrl ?? "";
   const editingIsCover = Boolean(editingUrl) && editingUrl === cover;
   const editingView = slideshowFrameViewArea(currentCropItem?.initialFrame);
+  const highlightedUrl =
+    editingUrl ||
+    (selectedUrl && slideshowUrls.includes(selectedUrl) ? selectedUrl : "");
 
   return (
     <div className="specialist-media-editor">
@@ -619,6 +627,7 @@ export function SpecialistProfileMediaEditor({
             const poster = isVideo
               ? resolveVideoPoster(videoPosters, url)?.posterUrl || url
               : url;
+            const isSelected = highlightedUrl === url;
             return (
               <div
                 key={`${isVideo ? "video" : "photo"}:${url}`}
@@ -648,7 +657,8 @@ export function SpecialistProfileMediaEditor({
                     type="button"
                     className={cn(
                       "smoac-control specialist-media-editor__pin-tile",
-                      isVideo && "specialist-media-editor__pin-tile--video"
+                      isVideo && "specialist-media-editor__pin-tile--video",
+                      isSelected && "specialist-media-editor__pin-tile--selected"
                     )}
                     onPointerDown={(event) => headerDrag.onPointerDown(event, url)}
                     onPointerMove={headerDrag.onPointerMove}
@@ -658,12 +668,14 @@ export function SpecialistProfileMediaEditor({
                     onDragStart={(event) => event.preventDefault()}
                     onClick={() => {
                       if (headerDrag.consumeSuppressedClick()) return;
+                      setSelectedUrl(url);
                       if (isVideo) return;
                       openPhoto(url);
                     }}
+                    aria-pressed={isSelected}
                     aria-label={
                       isVideo
-                        ? `Slideshow video ${index + 1}. Drag to reorder.`
+                        ? `Select slideshow video ${index + 1}. Drag to reorder.`
                         : `Edit slideshow photo ${index + 1}. Drag to reorder.`
                     }
                   >
