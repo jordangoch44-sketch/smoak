@@ -4,7 +4,11 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import { createPortal } from "react-dom";
 import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
-import { getCroppedImageDataUrl } from "@/lib/media/crop-image";
+import { FreeformPhotoCropStage } from "@/components/media/FreeformPhotoCropStage";
+import {
+  getCroppedImageDataUrl,
+  rotateImageDataUrl90,
+} from "@/lib/media/crop-image";
 import { useBlockingModalOpen } from "@/hooks/useBlockingModalOpen";
 import type { ProfilePhotoCropSettings } from "@/types/specialist-application";
 import { cn } from "@/lib/utils";
@@ -16,6 +20,8 @@ export interface ProfilePhotoCropperProps {
   initialZoom?: number;
   initialRotation?: number;
   aspect?: number;
+  /** Unlocked crop box with drag handles. Used by client results photos. */
+  freeform?: boolean;
   /** Circular mask for avatar preview (output file remains square). */
   cropShape?: "rect" | "round";
   title?: string;
@@ -56,6 +62,7 @@ export function ProfilePhotoCropper({
   initialZoom = 1,
   initialRotation = 0,
   aspect = 1,
+  freeform = false,
   cropShape = "rect",
   title = "Adjust Photo",
   lead = "Drag to reposition. Pinch or use the slider to zoom.",
@@ -78,6 +85,10 @@ export function ProfilePhotoCropper({
   const [saving, setSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [workingSrc, setWorkingSrc] = useState(imageSrc);
+  const [freeformPixels, setFreeformPixels] = useState<Area | null>(null);
+  const [freeformResetKey, setFreeformResetKey] = useState(0);
+  const [rotating, setRotating] = useState(false);
   const restoreKey = initialCroppedAreaPercentages
     ? [
         initialCroppedAreaPercentages.x,
@@ -93,6 +104,8 @@ export function ProfilePhotoCropper({
       setZoom(initialZoom);
       setRotation(preserveSource ? 0 : initialRotation);
     }
+    setWorkingSrc(imageSrc);
+    setFreeformPixels(null);
     setError(null);
   }, [
     imageSrc,
@@ -104,6 +117,10 @@ export function ProfilePhotoCropper({
     restoreKey,
   ]);
 
+  const handleFreeformPixels = useCallback((pixels: Area | null) => {
+    setFreeformPixels(pixels);
+  }, []);
+
   useBlockingModalOpen(true);
 
   const onCropComplete = useCallback((area: Area, pixels: Area) => {
@@ -112,13 +129,35 @@ export function ProfilePhotoCropper({
   }, []);
 
   function handleRotate90() {
-    setRotation((prev) => (prev + 90) % 360);
+    if (!freeform) {
+      setRotation((prev) => (prev + 90) % 360);
+      return;
+    }
+    if (saving || rotating) return;
+    setRotating(true);
+    setError(null);
+    void rotateImageDataUrl90(workingSrc)
+      .then((nextSrc) => {
+        setWorkingSrc(nextSrc);
+        setFreeformPixels(null);
+      })
+      .catch(() => {
+        setError("Could not rotate this photo. Please try again.");
+      })
+      .finally(() => {
+        setRotating(false);
+      });
   }
 
   function handleReset() {
     setCrop({ x: 0, y: 0 });
     setZoom(1);
     setRotation(0);
+    if (freeform) {
+      setWorkingSrc(imageSrc);
+      setFreeformPixels(null);
+      setFreeformResetKey((key) => key + 1);
+    }
   }
 
   function reportUploadProgress(percent: number) {
@@ -128,12 +167,37 @@ export function ProfilePhotoCropper({
   }
 
   async function handleConfirm() {
-    if (!croppedAreaPixels || saving) return;
-    if (preserveSource && !croppedArea) return;
+    if (saving || rotating) return;
+    if (freeform) {
+      if (!freeformPixels) return;
+    } else if (!croppedAreaPixels) {
+      return;
+    }
+    if (!freeform && preserveSource && !croppedArea) return;
     setSaving(true);
     setUploadProgress(null);
     setError(null);
     try {
+      if (freeform && freeformPixels) {
+        const croppedImageData = await getCroppedImageDataUrl(
+          workingSrc,
+          freeformPixels,
+          "image/jpeg",
+          0.92,
+          0
+        );
+        await onSave(
+          croppedImageData,
+          { x: 0, y: 0, zoom: 1 },
+          freeformPixels,
+          0,
+          reportUploadProgress
+        );
+        return;
+      }
+
+      if (!croppedAreaPixels) return;
+
       if (preserveSource && croppedArea) {
         const round = (value: number) => Math.round(value * 10000) / 10000;
         await onSave(
@@ -182,7 +246,11 @@ export function ProfilePhotoCropper({
 
   const modal = (
     <div
-      className={cn("profile-photo-cropper", className)}
+      className={cn(
+        "profile-photo-cropper",
+        freeform && "profile-photo-cropper--freeform",
+        className
+      )}
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-photo-crop-title"
@@ -209,27 +277,36 @@ export function ProfilePhotoCropper({
       </header>
 
       <div className="profile-photo-cropper__stage">
-        <Cropper
-          image={imageSrc}
-          crop={crop}
-          zoom={zoom}
-          rotation={preserveSource ? 0 : rotation}
-          aspect={aspect}
-          cropShape={cropShape}
-          objectFit={cropShape === "round" ? "cover" : "contain"}
-          showGrid={true}
-          restrictPosition={true}
-          initialCroppedAreaPercentages={initialCroppedAreaPercentages}
-          style={
-            cropShape === "round"
-              ? { mediaStyle: { maxWidth: "none", maxHeight: "none" } }
-              : {}
-          }
-          onCropChange={setCrop}
-          onZoomChange={setZoom}
-          onRotationChange={preserveSource ? undefined : setRotation}
-          onCropComplete={onCropComplete}
-        />
+        {freeform ? (
+          <FreeformPhotoCropStage
+            key={`${workingSrc}:${freeformResetKey}`}
+            imageSrc={workingSrc}
+            disabled={saving || rotating}
+            onCropPixelsChange={handleFreeformPixels}
+          />
+        ) : (
+          <Cropper
+            image={imageSrc}
+            crop={crop}
+            zoom={zoom}
+            rotation={preserveSource ? 0 : rotation}
+            aspect={aspect}
+            cropShape={cropShape}
+            objectFit={cropShape === "round" ? "cover" : "contain"}
+            showGrid={true}
+            restrictPosition={true}
+            initialCroppedAreaPercentages={initialCroppedAreaPercentages}
+            style={
+              cropShape === "round"
+                ? { mediaStyle: { maxWidth: "none", maxHeight: "none" } }
+                : {}
+            }
+            onCropChange={setCrop}
+            onZoomChange={setZoom}
+            onRotationChange={preserveSource ? undefined : setRotation}
+            onCropComplete={onCropComplete}
+          />
+        )}
       </div>
 
       <div className="profile-photo-cropper__controls">
@@ -239,7 +316,7 @@ export function ProfilePhotoCropper({
               <button
                 type="button"
                 className="profile-photo-cropper__tool-btn"
-                disabled={saving}
+                disabled={saving || rotating}
                 onClick={handleRotate90}
                 title="Rotate 90 degrees clockwise"
               >
@@ -249,50 +326,56 @@ export function ProfilePhotoCropper({
               <button
                 type="button"
                 className="profile-photo-cropper__tool-btn"
-                disabled={saving}
+                disabled={saving || rotating}
                 onClick={handleReset}
-                title="Reset position, rotation, and zoom"
+                title={
+                  freeform
+                    ? "Reset crop and rotation"
+                    : "Reset position, rotation, and zoom"
+                }
               >
                 <span>Reset</span>
               </button>
             </div>
           ) : null}
 
-          <div className="profile-photo-cropper__zoom-wrap">
-            <span className="profile-photo-cropper__zoom-label">Zoom</span>
-            <button
-              type="button"
-              className="profile-photo-cropper__zoom-step-btn"
-              disabled={saving || zoom <= 1}
-              onClick={() => setZoom((z) => Math.max(1, +(z - 0.2).toFixed(2)))}
-              aria-label="Zoom out"
-            >
-              −
-            </button>
-            <input
-              type="range"
-              min={1}
-              max={3}
-              step={0.05}
-              value={zoom}
-              disabled={saving}
-              onChange={(e) => setZoom(Number.parseFloat(e.target.value))}
-              className="profile-photo-cropper__zoom-input"
-              aria-label="Zoom slider"
-              aria-valuemin={1}
-              aria-valuemax={3}
-              aria-valuenow={zoom}
-            />
-            <button
-              type="button"
-              className="profile-photo-cropper__zoom-step-btn"
-              disabled={saving || zoom >= 3}
-              onClick={() => setZoom((z) => Math.min(3, +(z + 0.2).toFixed(2)))}
-              aria-label="Zoom in"
-            >
-              +
-            </button>
-          </div>
+          {freeform ? null : (
+            <div className="profile-photo-cropper__zoom-wrap">
+              <span className="profile-photo-cropper__zoom-label">Zoom</span>
+              <button
+                type="button"
+                className="profile-photo-cropper__zoom-step-btn"
+                disabled={saving || zoom <= 1}
+                onClick={() => setZoom((z) => Math.max(1, +(z - 0.2).toFixed(2)))}
+                aria-label="Zoom out"
+              >
+                −
+              </button>
+              <input
+                type="range"
+                min={1}
+                max={3}
+                step={0.05}
+                value={zoom}
+                disabled={saving}
+                onChange={(e) => setZoom(Number.parseFloat(e.target.value))}
+                className="profile-photo-cropper__zoom-input"
+                aria-label="Zoom slider"
+                aria-valuemin={1}
+                aria-valuemax={3}
+                aria-valuenow={zoom}
+              />
+              <button
+                type="button"
+                className="profile-photo-cropper__zoom-step-btn"
+                disabled={saving || zoom >= 3}
+                onClick={() => setZoom((z) => Math.min(3, +(z + 0.2).toFixed(2)))}
+                aria-label="Zoom in"
+              >
+                +
+              </button>
+            </div>
+          )}
         </div>
 
         {error ? (
@@ -329,7 +412,11 @@ export function ProfilePhotoCropper({
           <button
             type="button"
             className="profile-photo-cropper__btn profile-photo-cropper__btn--confirm"
-            disabled={saving || !croppedAreaPixels}
+            disabled={
+              saving ||
+              rotating ||
+              (freeform ? !freeformPixels : !croppedAreaPixels)
+            }
             onClick={() => void handleConfirm()}
           >
             {saving ? confirmingLabel : confirmLabel}

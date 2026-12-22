@@ -17,9 +17,6 @@ import {
 import { CloseIcon, LockIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
-/** Matches the client results slider on the public profile. */
-const CLIENT_RESULT_ASPECT = 5 / 4;
-
 interface CropQueueItem {
   dataUrl: string;
   replaceIndex?: number;
@@ -157,6 +154,7 @@ export function SpecialistTransformationsEditor({
     <div
       className={cn(
         "specialist-media-editor__pins",
+        "specialist-transforms-editor",
         !isProPlus && "specialist-media-editor__feature--locked"
       )}
     >
@@ -170,10 +168,10 @@ export function SpecialistTransformationsEditor({
       </div>
       <p className="specialist-media-editor__hint">
         {isProPlus
-          ? "Crop each photo as you add it. Drag to reorder."
+          ? "Crop each photo freely as you add it. Drag to reorder."
           : urls.length > 0
             ? "Saved from PRO+. Clients cannot see these until you restore PRO+."
-            : "Multi-select photos. Crop each one, then the next opens."}
+            : "Multi-select photos. Crop each one freely, then the next opens."}
       </p>
       <div
         ref={drag.rowRef}
@@ -271,10 +269,10 @@ export function SpecialistTransformationsEditor({
       {currentCrop ? (
         <ProfilePhotoCropper
           imageSrc={currentCrop.dataUrl}
-          aspect={CLIENT_RESULT_ASPECT}
+          freeform
           cropShape="rect"
-          title="Frame client result"
-          lead="Drag and zoom so this photo fits the client results slider."
+          title="Crop client result"
+          lead="Drag the corners to crop however you want. The Results slider centers this crop, and tapping the photo shows it in full."
           stepBadge={
             cropQueue && cropQueue.items.length > 1
               ? `Photo ${cropQueue.currentIndex + 1} of ${cropQueue.items.length}`

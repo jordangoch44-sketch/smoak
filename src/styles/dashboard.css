@@ -10654,8 +10654,15 @@ body:has(.specialist-overview-gate) .site-footer {
   pointer-events: none;
 }
 
+.specialist-transforms-editor .specialist-media-editor__pin-tile,
 .specialist-transforms-editor__tile .specialist-media-editor__pin-tile {
   width: 100%;
+  aspect-ratio: 5 / 4;
+}
+
+.specialist-transforms-editor .specialist-media-editor__pin-tile img {
+  object-fit: cover;
+  object-position: center;
 }
 
 .specialist-transforms-editor__remove {

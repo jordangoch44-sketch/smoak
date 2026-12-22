@@ -18,6 +18,22 @@ function createImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Rotate a photo 90° clockwise and return a JPEG data URL. */
+export async function rotateImageDataUrl90(imageSrc: string): Promise<string> {
+  const image = await createImage(imageSrc);
+  const canvas = document.createElement("canvas");
+  canvas.width = image.height;
+  canvas.height = image.width;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not get canvas context");
+  }
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(image, -image.width / 2, -image.height / 2);
+  return encodeCanvasDataUrl(canvas, "image/jpeg", 0.92);
+}
+
 function canvasToBlob(
   canvas: HTMLCanvasElement,
   mimeType: string,

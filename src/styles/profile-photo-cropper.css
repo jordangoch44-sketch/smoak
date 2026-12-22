@@ -388,6 +388,229 @@
   touch-action: auto;
 }
 
+.profile-photo-cropper--freeform .profile-photo-cropper__stage {
+  touch-action: none;
+}
+
+.freeform-crop {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  touch-action: none;
+  padding: 1.5rem;
+  box-sizing: border-box;
+}
+
+.freeform-crop__stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.freeform-crop__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.freeform-crop__box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+  cursor: move;
+  touch-action: none;
+}
+
+.freeform-crop__grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to right,
+      transparent calc(33.333% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(33.333% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(33.333% + 0.5px),
+      transparent calc(33.333% + 0.5px)
+    ),
+    linear-gradient(
+      to right,
+      transparent calc(66.666% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(66.666% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(66.666% + 0.5px),
+      transparent calc(66.666% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(33.333% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(33.333% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(33.333% + 0.5px),
+      transparent calc(33.333% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(66.666% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(66.666% - 0.5px),
+      rgba(255, 255, 255, 0.45) calc(66.666% + 0.5px),
+      transparent calc(66.666% + 0.5px)
+    );
+}
+
+.freeform-crop__handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.freeform-crop__handle::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  background: transparent;
+}
+
+.freeform-crop__handle--nw,
+.freeform-crop__handle--ne,
+.freeform-crop__handle--sw,
+.freeform-crop__handle--se {
+  z-index: 2;
+}
+
+.freeform-crop__handle--nw {
+  top: -22px;
+  left: -22px;
+  cursor: nwse-resize;
+}
+
+.freeform-crop__handle--nw::after {
+  top: 16px;
+  left: 16px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.freeform-crop__handle--ne {
+  top: -22px;
+  right: -22px;
+  cursor: nesw-resize;
+}
+
+.freeform-crop__handle--ne::after {
+  top: 16px;
+  right: 16px;
+  border-left: 0;
+  border-bottom: 0;
+}
+
+.freeform-crop__handle--sw {
+  bottom: -22px;
+  left: -22px;
+  cursor: nesw-resize;
+}
+
+.freeform-crop__handle--sw::after {
+  bottom: 16px;
+  left: 16px;
+  border-right: 0;
+  border-top: 0;
+}
+
+.freeform-crop__handle--se {
+  right: -22px;
+  bottom: -22px;
+  cursor: nwse-resize;
+}
+
+.freeform-crop__handle--se::after {
+  right: 16px;
+  bottom: 16px;
+  border-left: 0;
+  border-top: 0;
+}
+
+.freeform-crop__handle--n,
+.freeform-crop__handle--s {
+  left: 50%;
+  width: 56px;
+  margin-left: -28px;
+  cursor: ns-resize;
+}
+
+.freeform-crop__handle--n {
+  top: -22px;
+}
+
+.freeform-crop__handle--s {
+  bottom: -22px;
+}
+
+.freeform-crop__handle--n::after,
+.freeform-crop__handle--s::after {
+  left: 50%;
+  width: 22px;
+  height: 3px;
+  margin-left: -11px;
+  border: 0;
+  background: #fff;
+}
+
+.freeform-crop__handle--n::after {
+  top: 20px;
+}
+
+.freeform-crop__handle--s::after {
+  bottom: 20px;
+}
+
+.freeform-crop__handle--e,
+.freeform-crop__handle--w {
+  top: 50%;
+  height: 56px;
+  margin-top: -28px;
+  cursor: ew-resize;
+}
+
+.freeform-crop__handle--e {
+  right: -22px;
+}
+
+.freeform-crop__handle--w {
+  left: -22px;
+}
+
+.freeform-crop__handle--e::after,
+.freeform-crop__handle--w::after {
+  top: 50%;
+  width: 3px;
+  height: 22px;
+  margin-top: -11px;
+  border: 0;
+  background: #fff;
+}
+
+.freeform-crop__handle--e::after {
+  right: 20px;
+}
+
+.freeform-crop__handle--w::after {
+  left: 20px;
+}
+
 .profile-photo-cropper__saving {
   position: absolute;
   inset: 0;
