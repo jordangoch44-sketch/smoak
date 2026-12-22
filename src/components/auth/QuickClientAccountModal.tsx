@@ -396,7 +396,7 @@ export function QuickClientAccountModal({
   const resolvedSignupSupport =
     signupSupport ??
     (purpose === "save"
-      ? "Save them now. Finish setting up your account later."
+      ? "One-step sign up. Create and save."
       : "Save specialists now. Finish setting up your account later.");
   const resolvedSignupCta =
     signupCta ?? (purpose === "save" ? "Save Specialist" : "Continue");

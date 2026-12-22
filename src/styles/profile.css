@@ -86,15 +86,103 @@
 .profile-section-header-lead {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
   min-width: 0;
 }
 
 .profile-section-header-icon {
-  width: 1.05rem;
-  height: 1.05rem;
+  --heading-icon-glow: 168, 85, 247;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
   flex-shrink: 0;
-  color: #fff;
+  overflow: hidden;
+  border-radius: 0.52rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background:
+    linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.05) 38%,
+      rgba(8, 8, 14, 0.55) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(var(--heading-icon-glow), 0.42) 0%,
+      rgba(var(--heading-icon-glow), 0.16) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.38),
+    0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 14px rgba(0, 0, 0, 0.38),
+    0 0 16px rgba(var(--heading-icon-glow), 0.28);
+}
+
+.profile-section-header-icon::before {
+  content: "";
+  position: absolute;
+  inset: 1px 1px auto;
+  height: 46%;
+  border-radius: 0.42rem 0.42rem 0.7rem 0.7rem;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.profile-section-header-icon__glyph {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 1.28rem;
+  height: 1.28rem;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+
+.profile-section-header-icon--about {
+  --heading-icon-glow: 251, 146, 60;
+}
+
+.profile-section-header-icon--specialties {
+  --heading-icon-glow: 192, 132, 252;
+}
+
+.profile-section-header-icon--fit {
+  --heading-icon-glow: 244, 114, 182;
+}
+
+.profile-section-header-icon--location {
+  --heading-icon-glow: 34, 211, 238;
+}
+
+.profile-section-header-icon--credentials {
+  --heading-icon-glow: 250, 204, 21;
+}
+
+.profile-section-header-icon--coaching {
+  --heading-icon-glow: 232, 121, 249;
+}
+
+.profile-section-header-icon--training {
+  --heading-icon-glow: 139, 92, 246;
+}
+
+.profile-section-header-icon--pricing {
+  --heading-icon-glow: 251, 191, 36;
+}
+
+.profile-section-header-icon--results {
+  --heading-icon-glow: 234, 179, 8;
+}
+
+.profile-section-header-icon--faqs {
+  --heading-icon-glow: 56, 189, 248;
 }
 
 .profile-section-header-row::after {
@@ -2007,8 +2095,13 @@ button.profile-hero__free-session:active {
   }
 
   .profile-section-header-icon {
-    width: 1.15rem;
-    height: 1.15rem;
+    width: 1.85rem;
+    height: 1.85rem;
+  }
+
+  .profile-section-header-icon__glyph {
+    width: 1.38rem;
+    height: 1.38rem;
   }
 
   .profile-body-text {

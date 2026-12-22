@@ -74,7 +74,7 @@ export function SaveQuickSignupModal({
       signupSupport={
         isSpecialistSession
           ? "You are signed in to a specialist profile. To save favorites, create or log in to a client account."
-          : "Save them now. Finish setting up your account later."
+          : "One-step sign up. Create and save."
       }
       signupCta={
         isSpecialistSession
