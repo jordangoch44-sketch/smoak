@@ -26,6 +26,8 @@ export interface ProfilePhotoCropperProps {
   cropShape?: "rect" | "round";
   title?: string;
   lead?: string;
+  /** Slideshow crop keeps the hint in the shaded area under the frame. */
+  leadPlacement?: "header" | "below-crop";
   stepBadge?: string;
   confirmLabel?: string;
   confirmingLabel?: string;
@@ -66,6 +68,7 @@ export function ProfilePhotoCropper({
   cropShape = "rect",
   title = "Adjust Photo",
   lead = "Drag to reposition. Pinch or use the slider to zoom.",
+  leadPlacement = "header",
   stepBadge,
   confirmLabel = "Confirm Crop",
   confirmingLabel = "Processing…",
@@ -255,7 +258,13 @@ export function ProfilePhotoCropper({
       aria-modal="true"
       aria-labelledby="profile-photo-crop-title"
     >
-      <header className="profile-photo-cropper__header">
+      <header
+        className={cn(
+          "profile-photo-cropper__header",
+          leadPlacement === "below-crop" &&
+            "profile-photo-cropper__header--compact"
+        )}
+      >
         <button
           type="button"
           className="profile-photo-cropper__close-btn"
@@ -273,7 +282,9 @@ export function ProfilePhotoCropper({
         <h2 id="profile-photo-crop-title" className="profile-photo-cropper__title">
           {title}
         </h2>
-        <p className="profile-photo-cropper__lead">{lead}</p>
+        {leadPlacement === "header" ? (
+          <p className="profile-photo-cropper__lead">{lead}</p>
+        ) : null}
       </header>
 
       <div className="profile-photo-cropper__stage">
@@ -307,6 +318,11 @@ export function ProfilePhotoCropper({
             onCropComplete={onCropComplete}
           />
         )}
+        {leadPlacement === "below-crop" ? (
+          <p className="profile-photo-cropper__lead profile-photo-cropper__lead--below-crop">
+            {lead}
+          </p>
+        ) : null}
       </div>
 
       <div className="profile-photo-cropper__controls">

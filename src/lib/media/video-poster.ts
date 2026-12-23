@@ -2,8 +2,14 @@ import { normalizeSlideshowImageKey } from "@/lib/media/slideshow-frame";
 
 export interface VideoPosterEntry {
   posterUrl: string;
+  /** Trimmed clip length in seconds. */
   duration: number;
+  /** Thumbnail timestamp in the source clip. */
   time: number;
+  /** Source in-point. Missing means the clip starts at 0. */
+  trimStart?: number;
+  /** Source out-point. Missing means the clip plays to `duration`. */
+  trimEnd?: number;
 }
 
 export type VideoPosterMap = Record<string, VideoPosterEntry>;
@@ -32,10 +38,23 @@ export function parseVideoPosterMap(json: string): VideoPosterMap {
       if (!url.trim() || !isPosterEntry(entry)) continue;
       const key = normalizeSlideshowImageKey(url);
       if (!key) continue;
+      const duration = Math.max(0, entry.duration);
+      const trimStart =
+        typeof entry.trimStart === "number" && Number.isFinite(entry.trimStart)
+          ? Math.max(0, entry.trimStart)
+          : undefined;
+      const trimEnd =
+        typeof entry.trimEnd === "number" && Number.isFinite(entry.trimEnd)
+          ? Math.max(0, entry.trimEnd)
+          : undefined;
       next[key] = {
         posterUrl: entry.posterUrl.trim(),
-        duration: Math.max(0, entry.duration),
+        duration,
         time: typeof entry.time === "number" ? Math.max(0, entry.time) : 0,
+        ...(trimStart != null ? { trimStart } : {}),
+        ...(trimEnd != null && trimEnd > (trimStart ?? 0)
+          ? { trimEnd }
+          : {}),
       };
     }
     return next;

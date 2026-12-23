@@ -80,7 +80,7 @@ Stored names are older than the UI. Keep them; map in code.
 |----------|-----------|--------|
 | Header slideshow photos | `media.trainingVideoUrls` | Dashboard form: `photoNotes` |
 | Profile videos | `videoNotes` (profile overrides) | PRO+ only. Phone upload, 45s max. Do not put videos in `trainingVideoUrls` |
-| Video pin thumbnails | `videoPostersJson` | Chosen still + duration for pin squares. Not a trim. |
+| Video pin thumbnails | `videoPostersJson` | Chosen still, trimmed length, and optional `trimStart` / `trimEnd` for slideshow playback. |
 | Slideshow framing | `slideshowFramesJson` | Legacy pan/zoom for old photos; new photos are baked JPEGs |
 
 Specialist crop → data URL → `/api/media/specialist-application`. Client avatars use `getCroppedAvatarFile` (a File). Do not merge those helpers.

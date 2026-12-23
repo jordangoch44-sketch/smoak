@@ -2,7 +2,10 @@
 
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { ProfilePhotoCropper } from "@/components/media/ProfilePhotoCropper";
-import { ProfileVideoFramePicker } from "@/components/media/ProfileVideoFramePicker";
+import {
+  ProfileVideoEditor,
+  type ProfileVideoEditorSave,
+} from "@/components/media/ProfileVideoEditor";
 import { usePhotoGridDrag } from "@/hooks/usePhotoGridDrag";
 import { prepareImageDataUrlForUpload } from "@/lib/media/crop-image";
 import {
@@ -39,6 +42,7 @@ import {
   type VideoPosterMap,
 } from "@/lib/media/video-poster";
 import {
+  clampVideoTrim,
   formatClipSecondsLabel,
   inspectPhoneVideoFile,
 } from "@/lib/media/video-file";
@@ -152,6 +156,7 @@ export function SpecialistProfileMediaEditor({
   const [frameQueue, setFrameQueue] = useState<FrameQueueItem[]>([]);
   const [frameIndex, setFrameIndex] = useState(0);
   const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
+  const [editingVideoUrl, setEditingVideoUrl] = useState<string | null>(null);
 
   const atImageLimit = headerImages.length >= limits.images;
   const atVideoLimit = headerVideos.length >= videoCap;
@@ -533,16 +538,62 @@ export function SpecialistProfileMediaEditor({
     await queueHeaderVideos(videosToAdd);
   }
 
-  async function handleVideoFrameSave(
-    posterDataUrl: string,
-    time: number,
+  async function handleVideoEditorSave(
+    result: ProfileVideoEditorSave,
     reportProgress?: (percent: number) => void
   ) {
+    const trim = clampVideoTrim(
+      result.sourceDuration || currentFrame?.duration || result.trimEnd,
+      result.trimStart,
+      result.trimEnd
+    );
+
+    if (editingVideoUrl) {
+      setBusy(true);
+      setProgress("Saving…");
+      try {
+        const current = resolveVideoPoster(videoPosters, editingVideoUrl);
+        let posterUrl = current?.posterUrl ?? "";
+        if (result.posterDataUrl) {
+          posterUrl = await uploadSpecialistDashboardMedia(
+            specialistId,
+            result.posterDataUrl,
+            "gallery",
+            reportProgress
+          );
+        }
+        if (!posterUrl) {
+          throw new Error("Could not save that thumbnail.");
+        }
+        commitVideos(headerVideos, {
+          ...videoPosters,
+          [editingVideoUrl]: {
+            posterUrl,
+            duration: trim.duration,
+            time: result.time,
+            trimStart: trim.start,
+            trimEnd: trim.end,
+          },
+        });
+        setEditingVideoUrl(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save video.");
+        throw err;
+      } finally {
+        setBusy(false);
+        setProgress(null);
+      }
+      return;
+    }
+
     const item = currentFrame;
     if (!item) return;
+    if (!result.posterDataUrl) {
+      throw new Error("Could not capture that frame.");
+    }
     setBusy(true);
     setProgress("Uploading…");
-    const posterWeight = Math.max(1, dataUrlByteLength(posterDataUrl));
+    const posterWeight = Math.max(1, dataUrlByteLength(result.posterDataUrl));
     const videoWeight = Math.max(1, item.file.size);
     let posterPercent = 0;
     let videoPercent = 0;
@@ -556,7 +607,7 @@ export function SpecialistProfileMediaEditor({
     try {
       const posterUrl = await uploadSpecialistDashboardMedia(
         specialistId,
-        posterDataUrl,
+        result.posterDataUrl,
         "gallery",
         (percent) => {
           posterPercent = percent;
@@ -577,8 +628,10 @@ export function SpecialistProfileMediaEditor({
         ...videoPosters,
         [videoUrl]: {
           posterUrl,
-          duration: item.duration,
-          time,
+          duration: trim.duration,
+          time: result.time,
+          trimStart: trim.start,
+          trimEnd: trim.end,
         },
       };
       commitVideos([...headerVideos, videoUrl], nextPosters);
@@ -669,13 +722,16 @@ export function SpecialistProfileMediaEditor({
                     onClick={() => {
                       if (headerDrag.consumeSuppressedClick()) return;
                       setSelectedUrl(url);
-                      if (isVideo) return;
+                      if (isVideo) {
+                        setEditingVideoUrl(url);
+                        return;
+                      }
                       openPhoto(url);
                     }}
                     aria-pressed={isSelected}
                     aria-label={
                       isVideo
-                        ? `Select slideshow video ${index + 1}. Drag to reorder.`
+                        ? `Edit slideshow video ${index + 1}. Drag to reorder.`
                         : `Edit slideshow photo ${index + 1}. Drag to reorder.`
                     }
                   >
@@ -808,6 +864,7 @@ export function SpecialistProfileMediaEditor({
           initialZoom={editingView ? 1 : (currentCropItem.initialFrame?.zoom ?? 1)}
           title="Crop photo"
           lead="This frame is what the slideshow shows. Drag and zoom. The photo stays whole, so you can move it again."
+          leadPlacement="below-crop"
           stepBadge={
             cropQueue && cropQueue.items.length > 1
               ? `Photo ${cropQueue.currentIndex + 1} of ${cropQueue.items.length}`
@@ -845,7 +902,7 @@ export function SpecialistProfileMediaEditor({
       ) : null}
 
       {currentFrame ? (
-        <ProfileVideoFramePicker
+        <ProfileVideoEditor
           file={currentFrame.file}
           duration={currentFrame.duration}
           stepBadge={
@@ -857,7 +914,29 @@ export function SpecialistProfileMediaEditor({
             setFrameQueue([]);
             setFrameIndex(0);
           }}
-          onSave={handleVideoFrameSave}
+          onSave={handleVideoEditorSave}
+        />
+      ) : null}
+
+      {editingVideoUrl ? (
+        <ProfileVideoEditor
+          src={editingVideoUrl}
+          duration={Math.max(
+            resolveVideoPoster(videoPosters, editingVideoUrl)?.duration ?? 0,
+            resolveVideoPoster(videoPosters, editingVideoUrl)?.trimEnd ?? 0
+          )}
+          initialTime={resolveVideoPoster(videoPosters, editingVideoUrl)?.time}
+          initialTrimStart={
+            resolveVideoPoster(videoPosters, editingVideoUrl)?.trimStart ?? 0
+          }
+          initialTrimEnd={
+            resolveVideoPoster(videoPosters, editingVideoUrl)?.trimEnd
+          }
+          existingPosterUrl={
+            resolveVideoPoster(videoPosters, editingVideoUrl)?.posterUrl
+          }
+          onCancel={() => setEditingVideoUrl(null)}
+          onSave={handleVideoEditorSave}
         />
       ) : null}
     </div>

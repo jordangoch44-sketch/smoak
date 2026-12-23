@@ -46,8 +46,12 @@ export interface TrainerMediaItem {
   type: "image" | "video";
   src: string;
   poster?: string;
-  /** Whole-clip length in seconds (videos). */
+  /** Trimmed clip length in seconds (videos). */
   duration?: number;
+  /** Source in-point for a trimmed profile video. */
+  trimStart?: number;
+  /** Source out-point for a trimmed profile video. */
+  trimEnd?: number;
   alt: string;
 }
 

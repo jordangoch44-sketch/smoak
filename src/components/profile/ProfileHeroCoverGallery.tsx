@@ -21,6 +21,8 @@ export interface ProfileHeroCoverSlide {
   type: "image" | "video";
   src: string;
   poster?: string;
+  trimStart?: number;
+  trimEnd?: number;
 }
 
 interface ProfileHeroCoverGalleryProps {
@@ -42,6 +44,8 @@ function armInlineVideo(node: HTMLVideoElement) {
 function CoverSlideVideo({
   src,
   poster,
+  trimStart = 0,
+  trimEnd,
   loop,
   onEnded,
   onBlocked,
@@ -49,6 +53,8 @@ function CoverSlideVideo({
 }: {
   src: string;
   poster?: string;
+  trimStart?: number;
+  trimEnd?: number;
   loop: boolean;
   onEnded: () => void;
   /** Clip never started — let the slideshow move on. */
@@ -65,6 +71,18 @@ function CoverSlideVideo({
     onReadyChange?.(ready);
   }, [onReadyChange, ready]);
 
+  const trimStartRef = useRef(trimStart);
+  const trimEndRef = useRef(trimEnd);
+  const loopRef = useRef(loop);
+  const onEndedRef = useRef(onEnded);
+  trimStartRef.current = trimStart;
+  trimEndRef.current = trimEnd;
+  loopRef.current = loop;
+  onEndedRef.current = onEnded;
+  const hasTrim =
+    trimStart > 0.04 ||
+    (typeof trimEnd === "number" && Number.isFinite(trimEnd) && trimEnd > 0);
+
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
@@ -75,16 +93,42 @@ function CoverSlideVideo({
       blockedRef.current = true;
       onBlockedRef.current();
     };
+    const startAt = () => Math.max(0, trimStartRef.current || 0);
     const start = () => {
       if (cancelled) return;
       armInlineVideo(video);
+      if (video.currentTime < startAt() - 0.05) {
+        try {
+          video.currentTime = startAt();
+        } catch {
+          /* iOS can reject a seek before metadata. */
+        }
+      }
       const play = video.play();
       if (play) play.catch(() => {});
+    };
+    const onTimeUpdate = () => {
+      const end = trimEndRef.current;
+      if (typeof end !== "number" || !Number.isFinite(end) || end <= 0) return;
+      if (video.currentTime < end - 0.04) return;
+      if (loopRef.current) {
+        try {
+          video.currentTime = startAt();
+        } catch {
+          /* ignore */
+        }
+        const play = video.play();
+        if (play) play.catch(() => {});
+        return;
+      }
+      video.pause();
+      onEndedRef.current();
     };
     const galleryOpen = () =>
       document.body.classList.contains("gallery-modal-open");
     start();
     video.addEventListener("canplay", start);
+    video.addEventListener("timeupdate", onTimeUpdate);
     // The lightbox uses the only decoder on iPhone. Pause this clip while
     // that player is open, then resume when it closes.
     const syncGallery = () => {
@@ -107,7 +151,9 @@ function CoverSlideVideo({
       if (galleryOpen()) return;
       if (
         video.error ||
-        (video.readyState >= 2 && video.paused && video.currentTime < 0.05)
+        (video.readyState >= 2 &&
+          video.paused &&
+          video.currentTime < startAt() + 0.05)
       ) {
         reportBlocked();
       }
@@ -122,6 +168,7 @@ function CoverSlideVideo({
       window.clearTimeout(hung);
       galleryObserver.disconnect();
       video.removeEventListener("canplay", start);
+      video.removeEventListener("timeupdate", onTimeUpdate);
       video.pause();
     };
   }, [src]);
@@ -141,7 +188,7 @@ function CoverSlideVideo({
         playsInline
         muted
         autoPlay
-        loop={loop}
+        loop={loop && !hasTrim}
         preload="auto"
         onLoadedData={markReady}
         onPlaying={markReady}
@@ -319,6 +366,8 @@ export function ProfileHeroCoverGallery({
                 <CoverSlideVideo
                   src={slide.src}
                   poster={still}
+                  trimStart={slide.trimStart}
+                  trimEnd={slide.trimEnd}
                   loop={!canSlide}
                   onEnded={() => {
                     if (canSlide) goNext();

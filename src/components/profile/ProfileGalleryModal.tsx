@@ -17,6 +17,7 @@ import { useCarousel } from "@/hooks/useCarousel";
 import { useHorizontalSwipe } from "@/hooks/useHorizontalSwipe";
 import type { ProfileGalleryMedia } from "@/types/profile-gallery";
 import {
+  clampVideoTrim,
   formatClipSecondsLabel,
   formatPlayerClock,
 } from "@/lib/media/video-file";
@@ -98,6 +99,7 @@ export function ProfileGalleryModal({
   const [mediaReady, setMediaReady] = useState(false);
   const [mediaAspect, setMediaAspect] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const trimRef = useRef({ start: 0, end: 0, duration: 0 });
   const thumbsRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -116,7 +118,7 @@ export function ProfileGalleryModal({
     try {
       video.pause();
       if (reset) {
-        video.currentTime = 0;
+        video.currentTime = trimRef.current.start;
         setVideoTime(0);
       }
     } catch {
@@ -252,6 +254,7 @@ export function ProfileGalleryModal({
       setMediaReady(false);
       setVideoTime(0);
       setVideoDuration(0);
+      trimRef.current = { start: 0, end: 0, duration: 0 };
     });
   }, [index]);
 
@@ -345,6 +348,14 @@ export function ProfileGalleryModal({
 
     try {
       video.muted = videoMuted;
+      const trim = trimRef.current;
+      if (
+        video.currentTime < trim.start - 0.04 ||
+        (trim.end > 0 && video.currentTime >= trim.end - 0.04)
+      ) {
+        video.currentTime = trim.start;
+        setVideoTime(0);
+      }
       await video.play();
       setVideoPlaying(true);
     } catch (error) {
@@ -394,9 +405,10 @@ export function ProfileGalleryModal({
   const handleSeek = useCallback((nextTime: number) => {
     const video = videoRef.current;
     if (!video) return;
-    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const trim = trimRef.current;
+    const duration = trim.duration || (Number.isFinite(video.duration) ? video.duration : 0);
     const clamped = Math.min(Math.max(0, nextTime), Math.max(0, duration));
-    video.currentTime = clamped;
+    video.currentTime = trim.start + clamped;
     setVideoTime(clamped);
   }, []);
 
@@ -548,7 +560,15 @@ export function ProfileGalleryModal({
                           onLoadedData={() => {
                             const video = videoRef.current;
                             if (video && Number.isFinite(video.duration)) {
-                              setVideoDuration(video.duration);
+                              const trim = clampVideoTrim(
+                                video.duration,
+                                item.trimStart ?? 0,
+                                item.trimEnd ?? video.duration
+                              );
+                              trimRef.current = trim;
+                              video.currentTime = trim.start;
+                              setVideoDuration(trim.duration);
+                              setVideoTime(0);
                             }
                             const aspect = readMediaAspect(video);
                             if (aspect) setMediaAspect(aspect);
@@ -557,8 +577,18 @@ export function ProfileGalleryModal({
                           }}
                           onTimeUpdate={(event) => {
                             const video = event.currentTarget;
-                            setVideoTime(video.currentTime);
-                            if (Number.isFinite(video.duration)) {
+                            const trim = trimRef.current;
+                            if (trim.end > 0 && video.currentTime >= trim.end - 0.04) {
+                              video.pause();
+                              video.currentTime = trim.start;
+                              setVideoPlaying(false);
+                              setVideoTime(0);
+                              return;
+                            }
+                            setVideoTime(Math.max(0, video.currentTime - trim.start));
+                            if (trim.duration > 0) {
+                              setVideoDuration(trim.duration);
+                            } else if (Number.isFinite(video.duration)) {
                               setVideoDuration(video.duration);
                             }
                           }}
@@ -567,7 +597,7 @@ export function ProfileGalleryModal({
                             setVideoPlaying(false);
                             setVideoTime(0);
                             const video = videoRef.current;
-                            if (video) video.currentTime = 0;
+                            if (video) video.currentTime = trimRef.current.start;
                           }}
                           onPause={(event) => {
                             if (!event.currentTarget.isConnected) return;

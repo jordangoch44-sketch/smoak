@@ -139,6 +139,31 @@ export async function inspectPhoneVideoFile(
   return { duration };
 }
 
+export const SPECIALIST_VIDEO_MIN_TRIM_SECONDS = 1;
+
+/** Keep a playable in/out range inside the source clip and the 45s cap. */
+export function clampVideoTrim(
+  sourceDuration: number,
+  trimStart = 0,
+  trimEnd?: number,
+  maxLength = SPECIALIST_VIDEO_MAX_SECONDS
+): { start: number; end: number; duration: number } {
+  const source = Math.max(0, sourceDuration);
+  if (source <= 0) {
+    return { start: 0, end: 0, duration: 0 };
+  }
+  const minLength = Math.min(SPECIALIST_VIDEO_MIN_TRIM_SECONDS, source);
+  const start = Math.min(
+    Math.max(0, Number.isFinite(trimStart) ? trimStart : 0),
+    Math.max(0, source - minLength)
+  );
+  const maxEnd = Math.min(source, start + Math.max(minLength, maxLength));
+  const requestedEnd =
+    typeof trimEnd === "number" && Number.isFinite(trimEnd) ? trimEnd : source;
+  const end = Math.min(maxEnd, Math.max(start + minLength, requestedEnd));
+  return { start, end, duration: Math.max(0, end - start) };
+}
+
 export function formatClipSecondsLabel(duration: number): string {
   const seconds = Math.max(0, Math.round(duration));
   return `${seconds}s`;

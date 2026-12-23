@@ -5,5 +5,7 @@ export interface ProfileGalleryMedia {
   url: string;
   thumbnail?: string;
   duration?: number;
+  trimStart?: number;
+  trimEnd?: number;
   alt?: string;
 }

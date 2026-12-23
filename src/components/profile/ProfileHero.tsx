@@ -172,6 +172,8 @@ export function ProfileHero({
                     type: "video" as const,
                     src: item.url,
                     poster: item.thumbnail,
+                    trimStart: item.trimStart,
+                    trimEnd: item.trimEnd,
                   }
                 : { type: "image" as const, src: item.url }
             )}

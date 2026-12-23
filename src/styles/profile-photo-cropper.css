@@ -26,6 +26,10 @@
   background: #000;
 }
 
+.profile-photo-cropper__header--compact {
+  padding-bottom: 0.55rem;
+}
+
 .profile-photo-cropper__close-btn {
   position: absolute;
   top: max(0.65rem, env(safe-area-inset-top, 0px));
@@ -84,6 +88,19 @@
   font-size: 0.8125rem;
   line-height: 1.35;
   color: rgba(235, 235, 245, 0.6);
+}
+
+.profile-photo-cropper__lead--below-crop {
+  position: absolute;
+  left: 1.25rem;
+  right: 1.25rem;
+  bottom: 0.7rem;
+  z-index: 2;
+  margin: 0 auto;
+  text-align: center;
+  pointer-events: none;
+  color: rgba(235, 235, 245, 0.78);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
 }
 
 .profile-photo-cropper__stage {
@@ -364,6 +381,149 @@
 .profile-photo-cropper__btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.profile-video-editor__filmstrip-source {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.profile-video-editor__play {
+  position: absolute;
+  left: 50%;
+  bottom: 3.4rem;
+  z-index: 3;
+  transform: translateX(-50%);
+  min-height: 2.1rem;
+  padding: 0.35rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-video-editor__strip {
+  position: relative;
+  height: 3.35rem;
+  overflow: hidden;
+  border-radius: 0.45rem;
+  background: #1c1c1e;
+  touch-action: none;
+  user-select: none;
+}
+
+.profile-video-editor__frames {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.profile-video-editor__frames img,
+.profile-video-editor__frame-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  background: #2c2c2e;
+}
+
+.profile-video-editor__shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.profile-video-editor__shade--start {
+  left: 0;
+}
+
+.profile-video-editor__shade--end {
+  right: 0;
+}
+
+.profile-video-editor__window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid #ffd60a;
+  border-radius: 0.35rem;
+  pointer-events: none;
+}
+
+.profile-video-editor__handle {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 1.15rem;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #ffd60a;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.profile-video-editor__handle--start {
+  border-radius: 0.35rem 0 0 0.35rem;
+}
+
+.profile-video-editor__handle--end {
+  border-radius: 0 0.35rem 0.35rem 0;
+}
+
+.profile-video-editor__playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 2px;
+  background: #fff;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.profile-video-editor__meta {
+  display: flex;
+  justify-content: space-between;
+  color: rgba(235, 235, 245, 0.6);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.profile-video-editor__thumb-row {
+  display: grid;
+  grid-template-columns: 3.4rem 1fr;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.profile-video-editor__thumb {
+  width: 3.4rem;
+  height: 3.4rem;
+  overflow: hidden;
+  border-radius: 0.45rem;
+  background: #2c2c2e;
+  color: rgba(235, 235, 245, 0.55);
+  font-size: 0.625rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.profile-video-editor__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .profile-video-frame-picker {

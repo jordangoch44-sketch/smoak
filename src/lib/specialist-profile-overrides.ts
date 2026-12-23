@@ -568,6 +568,12 @@ export function applySpecialistProfileOverrides(
           alt: `${merged.name} video ${index + 1}`,
           ...(poster?.posterUrl ? { poster: poster.posterUrl } : {}),
           ...(poster ? { duration: poster.duration } : {}),
+          ...(typeof poster?.trimStart === "number"
+            ? { trimStart: poster.trimStart }
+            : {}),
+          ...(typeof poster?.trimEnd === "number"
+            ? { trimEnd: poster.trimEnd }
+            : {}),
         };
       });
       merged.gallery = [...imageItems, ...videoItems];
@@ -785,6 +791,12 @@ export function overridesFromTrainer(
                 duration:
                   typeof item.duration === "number" ? item.duration : 0,
                 time: 0,
+                ...(typeof item.trimStart === "number"
+                  ? { trimStart: item.trimStart }
+                  : {}),
+                ...(typeof item.trimEnd === "number"
+                  ? { trimEnd: item.trimEnd }
+                  : {}),
               },
             ])
         )

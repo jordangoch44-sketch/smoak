@@ -42,6 +42,14 @@ export function getProfileGalleryMedia(
           item.type === "video" && typeof item.duration === "number"
             ? item.duration
             : undefined,
+        trimStart:
+          item.type === "video" && typeof item.trimStart === "number"
+            ? item.trimStart
+            : undefined,
+        trimEnd:
+          item.type === "video" && typeof item.trimEnd === "number"
+            ? item.trimEnd
+            : undefined,
         alt: item.alt,
       }));
   }
