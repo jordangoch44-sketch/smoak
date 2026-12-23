@@ -9,17 +9,19 @@ import {
 import { createPortal } from "react-dom";
 import { SmoacSavingMark } from "@/components/brand/SmoacSavingMark";
 import { ProfilePhotoCropper } from "@/components/media/ProfilePhotoCropper";
+import { ProfileMediaShimmer } from "@/components/profile/ProfileMediaShimmer";
+import { PauseIcon, PlayIcon } from "@/components/ui/icons";
 import { useBlockingModalOpen } from "@/hooks/useBlockingModalOpen";
 import {
   captureVideoFrameDataUrl,
   clampVideoTrim,
-  formatClipSecondsLabel,
   formatPlayerClock,
   primeVideoPreviewFrame,
   seekVideoToTime,
 } from "@/lib/media/video-file";
 import { SPECIALIST_VIDEO_MAX_SECONDS } from "@/lib/specialist-media-limits";
 import { cn } from "@/lib/utils";
+import "@/styles/media-shimmer.css";
 import "@/styles/profile-photo-cropper.css";
 
 const FILMSTRIP_FRAMES = 12;
@@ -94,6 +96,7 @@ export function ProfileVideoEditor({
   const [previewReady, setPreviewReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [filmstrip, setFilmstrip] = useState<string[]>([]);
+  const [filmstripLoading, setFilmstripLoading] = useState(true);
   const [posterPreview, setPosterPreview] = useState(existingPosterUrl);
   const [pendingPoster, setPendingPoster] = useState<string | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
@@ -120,10 +123,14 @@ export function ProfileVideoEditor({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !mediaSrc) return;
+    if (!video || !mediaSrc) {
+      setFilmstripLoading(false);
+      return;
+    }
     let cancelled = false;
     setPreviewReady(false);
     setFilmstrip([]);
+    setFilmstripLoading(true);
     void (async () => {
       try {
         const start = await primeVideoPreviewFrame(video);
@@ -148,9 +155,20 @@ export function ProfileVideoEditor({
         await seekVideoToTime(video, nextTime);
         if (cancelled) return;
         setPreviewReady(true);
+        if (!existingPosterUrl) {
+          try {
+            const frame = await captureVideoFrameDataUrl(video, 240);
+            if (!cancelled) setPosterPreview(frame);
+          } catch {
+            /* The tile can stay empty until Crop thumbnail captures a frame. */
+          }
+        }
 
         const filmstripVideo = filmstripVideoRef.current;
-        if (!filmstripVideo) return;
+        if (!filmstripVideo) {
+          setFilmstripLoading(false);
+          return;
+        }
         try {
           await primeVideoPreviewFrame(filmstripVideo);
           const frames: string[] = [];
@@ -166,9 +184,12 @@ export function ProfileVideoEditor({
           if (!cancelled && frames.length > 0) setFilmstrip(frames);
         } catch {
           /* CORS or decode failure still leaves trim and thumbnail crop usable. */
+        } finally {
+          if (!cancelled) setFilmstripLoading(false);
         }
       } catch (previewError) {
         if (cancelled) return;
+        setFilmstripLoading(false);
         setError(
           previewError instanceof Error
             ? previewError.message
@@ -180,7 +201,14 @@ export function ProfileVideoEditor({
       cancelled = true;
       video.pause();
     };
-  }, [mediaSrc, duration, initialTime, initialTrimStart, initialTrimEnd]);
+  }, [
+    mediaSrc,
+    duration,
+    initialTime,
+    initialTrimStart,
+    initialTrimEnd,
+    existingPosterUrl,
+  ]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -370,6 +398,7 @@ export function ProfileVideoEditor({
                 const video = videoRef.current;
                 if (!video || video.getAttribute("src") !== mediaSrc) return;
                 setPreviewReady(false);
+                setFilmstripLoading(false);
                 setError("Could not play this video. Try another clip.");
               }}
             />
@@ -388,19 +417,26 @@ export function ProfileVideoEditor({
         {!previewReady && !error ? (
           <p className="profile-video-frame-picker__loading">Loading preview…</p>
         ) : null}
-        <p className="profile-photo-cropper__lead profile-photo-cropper__lead--below-crop">
+        <p className="profile-photo-cropper__lead profile-photo-cropper__lead--below-crop profile-video-editor__hint">
           Drag the yellow handles to trim the clip. Crop the thumbnail from the
           frame on screen. Clips can be up to {SPECIALIST_VIDEO_MAX_SECONDS}{" "}
           seconds.
         </p>
         <button
           type="button"
-          className="profile-video-editor__play"
+          className={cn(
+            "profile-video-editor__play",
+            playing && "profile-video-editor__play--playing"
+          )}
           onClick={() => void togglePlay()}
           disabled={!previewReady || saving}
           aria-label={playing ? "Pause preview" : "Play trimmed clip"}
         >
-          {playing ? "Pause" : "Play"}
+          {playing ? (
+            <PauseIcon className="profile-video-editor__play-icon" />
+          ) : (
+            <PlayIcon className="profile-video-editor__play-icon" />
+          )}
         </button>
       </div>
 
@@ -423,6 +459,9 @@ export function ProfileVideoEditor({
                   <span key={index} className="profile-video-editor__frame-slot" />
                 ))}
           </div>
+          {filmstripLoading ? (
+            <ProfileMediaShimmer />
+          ) : null}
           <span
             className="profile-video-editor__shade profile-video-editor__shade--start"
             style={{ width: `${startPct}%` }}
@@ -463,19 +502,10 @@ export function ProfileVideoEditor({
 
         <div className="profile-video-editor__meta">
           <span>{formatPlayerClock(trim.start)}</span>
-          <span>{formatClipSecondsLabel(trim.duration)}</span>
           <span>{formatPlayerClock(trim.end)}</span>
         </div>
 
         <div className="profile-video-editor__thumb-row">
-          <div className="profile-video-editor__thumb">
-            {posterPreview ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={posterPreview} alt="" />
-            ) : (
-              <span>Thumbnail</span>
-            )}
-          </div>
           <button
             type="button"
             className="smoac-control profile-photo-cropper__photo-action"
@@ -484,6 +514,27 @@ export function ProfileVideoEditor({
           >
             Crop thumbnail
           </button>
+          <div className="profile-video-editor__thumb">
+            {posterPreview ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={posterPreview}
+                alt=""
+                onError={() => {
+                  const video = videoRef.current;
+                  if (!video || !previewReady) {
+                    setPosterPreview("");
+                    return;
+                  }
+                  void captureVideoFrameDataUrl(video, 240)
+                    .then((frame) => setPosterPreview(frame))
+                    .catch(() => setPosterPreview(""));
+                }}
+              />
+            ) : previewReady ? null : (
+              <ProfileMediaShimmer />
+            )}
+          </div>
         </div>
 
         {error ? (

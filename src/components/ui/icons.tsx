@@ -938,6 +938,21 @@ export function PlayIcon({ className = "h-4 w-4" }: IconProps) {
   );
 }
 
+/** Filled pause bars for video playback controls */
+export function PauseIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden
+    >
+      <rect x="6.4" y="5.5" width="3.8" height="13" rx="0.7" />
+      <rect x="13.8" y="5.5" width="3.8" height="13" rx="0.7" />
+    </svg>
+  );
+}
+
 /** Plus mark for Live “Add a video” intro chip */
 export function PlusIcon({ className = "h-4 w-4" }: IconProps) {
   return (
