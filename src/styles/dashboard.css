@@ -10697,7 +10697,8 @@ body:has(.specialist-overview-gate) .site-footer {
   aspect-ratio: 5 / 4;
 }
 
-.specialist-transforms-editor .specialist-media-editor__pin-tile img {
+.specialist-transforms-editor .specialist-media-editor__pin-tile img,
+.specialist-transforms-editor .specialist-media-editor__pin-video {
   object-fit: cover;
   object-position: center;
 }
@@ -10752,6 +10753,7 @@ body:has(.specialist-overview-gate) .site-footer {
   height: 100%;
   object-fit: cover;
   display: block;
+  pointer-events: none;
 }
 
 .specialist-media-editor__pin-tile--video {

@@ -92,6 +92,96 @@ interface FrameQueueItem {
   duration: number;
 }
 
+function armPinVideo(node: HTMLVideoElement) {
+  node.defaultMuted = true;
+  node.muted = true;
+  node.playsInline = true;
+  node.setAttribute("playsinline", "");
+  node.setAttribute("webkit-playsinline", "");
+}
+
+function pinVideoPoster(posterUrl: string | undefined, videoUrl: string) {
+  const poster = posterUrl?.trim() ?? "";
+  if (!poster || poster === videoUrl) return undefined;
+  if (/\.(mov|mp4|m4v|webm)(\?|#|$)/i.test(poster)) return undefined;
+  return poster;
+}
+
+/** Muted looping preview for a slideshow video tile. Restarts after refresh. */
+function SlideshowPinVideo({
+  src,
+  poster,
+  paused,
+}: {
+  src: string;
+  poster?: string;
+  paused: boolean;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    let cancelled = false;
+
+    const start = () => {
+      if (cancelled) return;
+      armPinVideo(video);
+      if (paused || document.hidden) {
+        video.pause();
+        return;
+      }
+      const play = video.play();
+      if (play) void play.catch(() => {});
+    };
+
+    start();
+    video.addEventListener("loadeddata", start);
+    video.addEventListener("canplay", start);
+    document.addEventListener("visibilitychange", start);
+    window.addEventListener("pageshow", start);
+    const retry = window.setInterval(() => {
+      if (cancelled || paused || document.hidden) return;
+      if (!video.paused && !video.ended) {
+        window.clearInterval(retry);
+        return;
+      }
+      start();
+    }, 400);
+    const stopRetry = window.setTimeout(() => window.clearInterval(retry), 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(retry);
+      window.clearTimeout(stopRetry);
+      video.removeEventListener("loadeddata", start);
+      video.removeEventListener("canplay", start);
+      document.removeEventListener("visibilitychange", start);
+      window.removeEventListener("pageshow", start);
+      video.pause();
+    };
+  }, [paused, src]);
+
+  return (
+    <video
+      ref={(node) => {
+        ref.current = node;
+        if (node) armPinVideo(node);
+      }}
+      className="specialist-media-editor__pin-video"
+      src={src.includes("#") ? src : `${src}#t=0.001`}
+      poster={pinVideoPoster(poster, src)}
+      muted
+      playsInline
+      autoPlay={!paused}
+      loop
+      preload="auto"
+      disablePictureInPicture
+      aria-hidden
+    />
+  );
+}
+
 function isVideoFile(file: File): boolean {
   if (file.type.startsWith("video/")) return true;
   return /\.(mp4|mov|m4v|webm)$/i.test(file.name);
@@ -678,7 +768,7 @@ export function SpecialistProfileMediaEditor({
             const notLive =
               !isVideo && !isPremium && photoIndex >= limits.images;
             const poster = isVideo
-              ? resolveVideoPoster(videoPosters, url)?.posterUrl || url
+              ? resolveVideoPoster(videoPosters, url)?.posterUrl
               : url;
             const isSelected = highlightedUrl === url;
             return (
@@ -735,15 +825,21 @@ export function SpecialistProfileMediaEditor({
                         : `Edit slideshow photo ${index + 1}. Drag to reorder.`
                     }
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={poster}
-                      alt=""
-                      draggable={false}
-                      onError={() => {
-                        if (!isVideo) markHeaderBroken(url);
-                      }}
-                    />
+                    {isVideo ? (
+                      <SlideshowPinVideo
+                        src={url}
+                        poster={poster}
+                        paused={Boolean(editingVideoUrl) || Boolean(currentFrame)}
+                      />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={poster}
+                        alt=""
+                        draggable={false}
+                        onError={() => markHeaderBroken(url)}
+                      />
+                    )}
                     {isVideo ? (
                       <span className="specialist-media-editor__pin-play" aria-hidden>
                         <span className="specialist-media-editor__pin-play-badge">
