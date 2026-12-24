@@ -1,4 +1,9 @@
-import type { ClientTransformationPhoto, TrainerMediaItem } from "@/types";
+import { isTrainerProPlus } from "@/lib/specialist-premium";
+import type {
+  ClientTransformationPhoto,
+  Trainer,
+  TrainerMediaItem,
+} from "@/types";
 
 /** Demo gallery — replace with real coach photos & reels */
 const SAMPLE_VIDEO =
@@ -9,6 +14,22 @@ const TRAINERS_WITH_TRANSFORMATIONS = new Set([
   "elena-vasquez",
   "david-okonkwo",
 ]);
+
+/** Visible client-result photos for a profile. Empty when none were added. */
+export function trainerClientResultPhotos(
+  trainer: Pick<Trainer, "clientTransformations" | "membershipPlan">
+): ClientTransformationPhoto[] {
+  if (!isTrainerProPlus(trainer)) return [];
+  return (trainer.clientTransformations ?? []).filter(
+    (photo) => typeof photo?.src === "string" && photo.src.trim().length > 0
+  );
+}
+
+export function trainerHasClientResults(
+  trainer: Pick<Trainer, "clientTransformations" | "membershipPlan">
+): boolean {
+  return trainerClientResultPhotos(trainer).length > 0;
+}
 
 /** Client before/after photos — empty when the specialist has none */
 export function getTrainerTransformations(

@@ -4140,13 +4140,6 @@ body.review-modal-open .specialist-live-chrome {
   margin-top: 0.35rem;
 }
 
-.profile-faqs__empty {
-  margin: 0.85rem 0 0;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.48);
-}
-
 .profile-faq {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }

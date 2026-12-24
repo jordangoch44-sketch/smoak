@@ -62,26 +62,32 @@ export function ProfileSheetTabs({
     reviews,
     faqs,
   };
+  const visibleTabs = TABS.filter((tab) => {
+    if (tab.id === "results") return results != null;
+    if (tab.id === "faqs") return faqs != null;
+    return true;
+  });
+  const visibleTabKey = visibleTabs.map((tab) => tab.id).join(",");
 
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    const current = TABS.findIndex((tab) => tab.id === value);
+    const current = visibleTabs.findIndex((tab) => tab.id === value);
     if (current < 0) return;
 
     let next = current;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      next = (current + 1) % TABS.length;
+      next = (current + 1) % visibleTabs.length;
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      next = (current - 1 + TABS.length) % TABS.length;
+      next = (current - 1 + visibleTabs.length) % visibleTabs.length;
     } else if (event.key === "Home") {
       next = 0;
     } else if (event.key === "End") {
-      next = TABS.length - 1;
+      next = visibleTabs.length - 1;
     } else {
       return;
     }
 
     event.preventDefault();
-    onChange(TABS[next].id);
+    onChange(visibleTabs[next].id);
     const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
       '[role="tab"]'
     );
@@ -105,7 +111,7 @@ export function ProfileSheetTabs({
     const observer = new ResizeObserver(measure);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [value]);
+  }, [value, visibleTabKey]);
 
   return (
     <div className="profile-sheet-tabs">
@@ -128,7 +134,7 @@ export function ProfileSheetTabs({
             aria-hidden
           />
         ) : null}
-        {TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const selected = value === tab.id;
           return (
             <FastActivateButton
@@ -152,7 +158,7 @@ export function ProfileSheetTabs({
         })}
       </div>
 
-      {TABS.map((tab) => (
+      {visibleTabs.map((tab) => (
         <div
           key={tab.id}
           id={`${baseId}-panel-${tab.id}`}

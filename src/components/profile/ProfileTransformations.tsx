@@ -5,7 +5,7 @@ import type { Trainer } from "@/types";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
 import { TAP_SLOP_PX } from "@/hooks/useFastActivate";
-import { isTrainerProPlus } from "@/lib/specialist-premium";
+import { trainerClientResultPhotos } from "@/lib/trainer-media";
 import { cn } from "@/lib/utils";
 import { ProfileGalleryModal } from "./ProfileGalleryModal";
 import { ProfileSection } from "./ProfileSection";
@@ -21,11 +21,7 @@ function padIndex(value: number, total: number): string {
 }
 
 export function ProfileTransformations({ trainer }: ProfileTransformationsProps) {
-  const photos = isTrainerProPlus(trainer)
-    ? (trainer.clientTransformations ?? []).filter(
-        (photo) => typeof photo?.src === "string" && photo.src.trim().length > 0
-      )
-    : [];
+  const photos = trainerClientResultPhotos(trainer);
   const count = photos.length;
   const canSlide = count > 1;
   const trackRef = useRef<HTMLDivElement>(null);

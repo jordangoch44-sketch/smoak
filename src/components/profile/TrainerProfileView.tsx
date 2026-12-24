@@ -7,6 +7,8 @@ import { useHydrated } from "@/hooks/useHydrated";
 import { useSpecialistReviews } from "@/hooks/useSpecialistReviews";
 import { isTrainerFreeFirstSessionEligible } from "@/lib/free-first-session";
 import { isLeaveReviewQuery } from "@/lib/reviews/leave-review-href";
+import { publicSpecialistFaqs } from "@/lib/specialist-faqs";
+import { trainerHasClientResults } from "@/lib/trainer-media";
 import {
   getProfileAccentRgb,
   normalizeProfileStyle,
@@ -76,6 +78,20 @@ export function TrainerProfileView({
     "--profile-accent-rgb": getProfileAccentRgb(profileStyle.accent),
   } as CSSProperties;
   const offersFreeFirstSession = isTrainerFreeFirstSessionEligible(trainer);
+  const hasClientResults = trainerHasClientResults(trainer);
+  const hasPublicFaqs = publicSpecialistFaqs(trainer.faqAnswers).length > 0;
+
+  useEffect(() => {
+    if (!hasClientResults && sheetTab === "results") {
+      setSheetTab("overview");
+    }
+  }, [hasClientResults, sheetTab]);
+
+  useEffect(() => {
+    if (!hasPublicFaqs && sheetTab === "faqs") {
+      setSheetTab("overview");
+    }
+  }, [hasPublicFaqs, sheetTab]);
 
   useEffect(() => {
     if (!hydrated || isSpecialistLive) return;
@@ -173,8 +189,12 @@ export function TrainerProfileView({
                 <ProfilePricing trainer={trainer} />
               </>
             }
-            results={<ProfileTransformations trainer={trainer} />}
-            faqs={<ProfileFaqs trainer={trainer} />}
+            results={
+              hasClientResults ? (
+                <ProfileTransformations trainer={trainer} />
+              ) : null
+            }
+            faqs={hasPublicFaqs ? <ProfileFaqs trainer={trainer} /> : null}
             reviews={
               <SmoacReviewsSection
                 specialistId={trainer.id}
