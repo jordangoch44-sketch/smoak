@@ -909,11 +909,13 @@
 }
 
 .inquiry-inbox-page__body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: none;
   -webkit-overflow-scrolling: touch;
+  container-type: size;
 }
 
 .inquiry-inbox-page__body .dashboard-empty {

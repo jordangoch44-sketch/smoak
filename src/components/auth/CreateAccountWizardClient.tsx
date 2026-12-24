@@ -24,6 +24,7 @@ import { persistCreateAccountProfile } from "@/lib/create-account-profile-storag
 import { ApplicationSubmitError } from "@/lib/specialist-application-validation";
 import { sendClientWelcomeEmail } from "@/lib/email/confirmation-email-service";
 import { shouldResumeIncompleteSpecialistOnboarding } from "@/lib/specialist-onboarding-resume";
+import { hasResumableSpecialistOnboardingDraft } from "@/lib/specialist-application-storage";
 import {
   ensureSpecialistApplicationsHydrated,
   getSpecialistApplicationsHydratedServerSnapshot,
@@ -209,6 +210,13 @@ export function CreateAccountWizardClient({
       acceptedAt: new Date().toISOString(),
     });
   }, [initialFoundingInvite, initialFoundingInviteCode]);
+
+  useEffect(() => {
+    if (initialAccountType === "client") return;
+    if (hasResumableSpecialistOnboardingDraft()) {
+      setShowSpecialistOnboarding(true);
+    }
+  }, [initialAccountType]);
 
   const interviewCopy = createAccountInterviewCopy(step);
   const showBack = step > 1 && initialAccountType !== "client";

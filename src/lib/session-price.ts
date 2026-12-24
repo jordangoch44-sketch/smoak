@@ -120,7 +120,8 @@ export function applicationPricingFromRange(
     oneOnOnePriceMin: minText,
     oneOnOnePriceMax: maxText,
     /* Legacy single field stays the high end so older readers still work. */
-    oneOnOnePrice: maxText || minText || (range.max > 0 ? String(range.max) : ""),
+    oneOnOnePrice:
+      range.max > 0 ? String(range.max) : maxText || minText,
   };
 }
 

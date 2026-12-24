@@ -14,10 +14,12 @@ import {
 } from "@/lib/specialist-application-fields";
 import {
   loadSpecialistOnboardingDraftRecord,
+  mergeRemoteSpecialistOnboardingDraft,
   parseSpecialistOnboardingDraftRecord,
   persistSpecialistOnboardingDraft,
   saveSpecialistApplication,
 } from "@/lib/specialist-application-storage";
+import { applicationPricingFromRange } from "@/lib/session-price";
 import {
   ApplicationSubmitError,
   assertCanSubmitSpecialistApplication,
@@ -148,6 +150,43 @@ describe("specialist onboarding draft restore", () => {
       loadSpecialistOnboardingDraftRecord()?.state.media.profilePhotoOriginalUrl,
       PHOTO
     );
+  });
+
+  it("keeps the local profile photo when remote progress stripped the data URL", () => {
+    const local: SpecialistOnboardingState = {
+      ...INITIAL_SPECIALIST_ONBOARDING_STATE,
+      email: "jordan@example.com",
+      password: "password1",
+      media: {
+        ...INITIAL_SPECIALIST_ONBOARDING_STATE.media,
+        profilePhotoUrl: CROPPED,
+        trainingVideoUrls: PHOTO,
+      },
+    };
+    const remote: SpecialistOnboardingState = {
+      ...local,
+      password: "",
+      bio: "Remote bio that is long enough to keep.",
+      media: {
+        ...local.media,
+        profilePhotoUrl: "",
+        trainingVideoUrls: "",
+      },
+    };
+    const merged = mergeRemoteSpecialistOnboardingDraft(local, remote);
+    assert.equal(merged.media.profilePhotoUrl, CROPPED);
+    assert.equal(merged.media.trainingVideoUrls, PHOTO);
+    assert.equal(merged.password, "password1");
+    assert.equal(merged.bio, "Remote bio that is long enough to keep.");
+  });
+
+  it("stores the high end of an inverted session range on the legacy price field", () => {
+    const next = applicationPricingFromRange(
+      "150",
+      "80",
+      INITIAL_SPECIALIST_ONBOARDING_STATE.pricing
+    );
+    assert.equal(next.oneOnOnePrice, "150");
   });
 });
 

@@ -119,6 +119,8 @@ interface InquiryInboxPanelProps {
   listTitle?: string;
   /** Header control for a saved conversation (specialist “Add to roster”). */
   renderThreadAction?: (conversationId: string) => ReactNode;
+  /** Drawn inside the list scroller so an under-review veil can use native scroll. */
+  bodyOverlay?: ReactNode;
 }
 
 export function InquiryInboxPanel({
@@ -141,6 +143,7 @@ export function InquiryInboxPanel({
   variant = "card",
   listTitle,
   renderThreadAction,
+  bodyOverlay,
 }: InquiryInboxPanelProps) {
   const titleId = useId();
   const isPage = variant === "page";
@@ -697,6 +700,7 @@ export function InquiryInboxPanel({
         </header>
 
         <div className="inquiry-inbox-page__body">
+          {bodyOverlay}
           {loading && rows.length === 0 ? (
             <InquiryInboxLoading />
           ) : rows.length === 0 ? (

@@ -92,16 +92,20 @@ async function findAuthUserByEmail(
   email: string
 ): Promise<User | null> {
   const normalized = email.trim().toLowerCase();
-  const { data, error } = await service.auth.admin.listUsers({
-    page: 1,
-    perPage: 200,
-  });
-  if (error) throw new Error(error.message);
-  return (
-    (data?.users ?? []).find(
+  for (let page = 1; page <= 20; page += 1) {
+    const { data, error } = await service.auth.admin.listUsers({
+      page,
+      perPage: 200,
+    });
+    if (error) throw new Error(error.message);
+    const users = data?.users ?? [];
+    const match = users.find(
       (u) => (u.email || "").trim().toLowerCase() === normalized
-    ) ?? null
-  );
+    );
+    if (match) return match;
+    if (users.length < 200) break;
+  }
+  return null;
 }
 
 async function tryPasswordSignIn(
@@ -219,6 +223,7 @@ export async function sendSpecialistEmailOtp(params: {
   const existingMeta = readOtpMeta(user);
   if (
     existingMeta &&
+    existingMeta.sentAt > 0 &&
     Date.now() - existingMeta.sentAt < RESEND_COOLDOWN_MS &&
     existingMeta.exp > Date.now()
   ) {
@@ -248,6 +253,16 @@ export async function sendSpecialistEmailOtp(params: {
   const emailPayload = buildOtpEmail(email, code, firstName);
   const sent = await sendOutboundEmail(emailPayload);
   if (!sent.success) {
+    /* Keep the hash so a late-arriving code can still verify, but clear
+     * sentAt so a retry is not treated as a successful send. */
+    await service.auth.admin.updateUserById(user.id, {
+      user_metadata: {
+        ...user.user_metadata,
+        role: "specialist",
+        first_name: firstName || user.user_metadata?.first_name || "",
+        [META_KEY]: { ...meta, sentAt: 0 },
+      },
+    });
     return {
       ok: false,
       message:

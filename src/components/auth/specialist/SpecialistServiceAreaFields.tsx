@@ -257,6 +257,7 @@ export function SpecialistServiceAreaFields({
             autoComplete="postal-code"
             placeholder="92129"
             maxLength={5}
+            aria-label="Primary ZIP code"
             aria-invalid={zipInvalid || (state.zipCode.length === 5 && !zipValid)}
             aria-describedby="specialist-zip-hint"
             aria-required={state.serviceType !== "virtual"}

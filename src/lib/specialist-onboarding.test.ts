@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  canEditSpecialistInterviewBeat,
   firstBeatIdForSection,
   getSpecialistInterviewBeatError,
   getSpecialistInterviewResumeBeatId,
@@ -47,6 +48,7 @@ function readyState(
     media: {
       ...INITIAL_SPECIALIST_ONBOARDING_STATE.media,
       profilePhotoUrl: "data:image/jpeg;base64,abc",
+      trainingVideoUrls: "data:image/jpeg;base64,cover",
     },
     ...overrides,
     ...(overrides.pricing
@@ -86,6 +88,7 @@ describe("specialist onboarding required fields", () => {
       "Password (8+ characters)",
       "Phone number",
       "Profile photo",
+      "Cover photo",
       "Service type",
       "Primary ZIP code",
       "Specialties",
@@ -149,6 +152,20 @@ describe("specialist onboarding required fields", () => {
     assert.equal(
       getSpecialistOnboardingResumeStep(state, { savedStep: 2 }),
       2
+    );
+  });
+
+  it("requires at least one cover photo", () => {
+    assert.ok(
+      labels(
+        readyState({
+          media: {
+            ...INITIAL_SPECIALIST_ONBOARDING_STATE.media,
+            profilePhotoUrl: "data:image/jpeg;base64,abc",
+            trainingVideoUrls: "",
+          },
+        })
+      ).includes("Cover photo")
     );
   });
 
@@ -260,11 +277,77 @@ describe("specialist onboarding interview", () => {
     );
   });
 
+  it("blocks the photo beat until a cover photo is added", () => {
+    const photo = listSpecialistInterviewBeats().find(
+      (beat) => beat.id === "photo"
+    );
+    assert.ok(photo);
+    assert.equal(
+      getSpecialistInterviewBeatError(
+        photo,
+        readyState({
+          media: {
+            ...INITIAL_SPECIALIST_ONBOARDING_STATE.media,
+            profilePhotoUrl: "data:image/jpeg;base64,abc",
+            trainingVideoUrls: "",
+          },
+        })
+      ),
+      "Add a cover photo."
+    );
+    assert.equal(getSpecialistInterviewBeatError(photo, readyState()), null);
+  });
+
   it("treats the profile photo as the last account beat", () => {
     assert.equal(isLastAccountInterviewBeat("photo"), true);
     assert.equal(isLastAccountInterviewBeat("phone"), false);
     assert.equal(isLastAccountInterviewBeat("preview"), false);
     assert.equal(firstBeatIdForSection(5), "bio");
     assert.equal(firstBeatIdForSection(6), "preview");
+  });
+
+  it("lets the trail reopen only completed beats", () => {
+    const incomplete = readyState({
+      specialties: [],
+      bio: "",
+    });
+    assert.equal(
+      canEditSpecialistInterviewBeat("location", "specialties", incomplete),
+      true
+    );
+    assert.equal(
+      canEditSpecialistInterviewBeat("bio", "specialties", incomplete),
+      false
+    );
+    assert.equal(
+      canEditSpecialistInterviewBeat("specialties", "specialties", incomplete),
+      false
+    );
+    assert.equal(
+      canEditSpecialistInterviewBeat(
+        "street",
+        "location",
+        readyState({ specialties: [], bio: "" })
+      ),
+      false
+    );
+
+    const finished = readyState();
+    assert.equal(
+      canEditSpecialistInterviewBeat("specialties", "preview", finished),
+      true
+    );
+    assert.equal(
+      canEditSpecialistInterviewBeat("bio", "specialties", finished),
+      true
+    );
+    assert.equal(
+      canEditSpecialistInterviewBeat("preview", "specialties", finished),
+      true
+    );
+    assert.equal(
+      canEditSpecialistInterviewBeat("preview", "preview", finished),
+      false
+    );
   });
 });

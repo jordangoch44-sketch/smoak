@@ -412,19 +412,28 @@ export function SpecialistOnboardingSteps({
           <div className="interview-cover-photos">
             <p className="interview-cover-photos__title">Cover photos</p>
             <p className="interview-cover-photos__hint">
-              Optional. Add up to 3 to start strong — you can add more later.
+              Add up to 3 to start strong — you can add more later.
             </p>
             <div className="interview-cover-photos__row">
               {Array.from({ length: COVER_PHOTO_LIMIT }, (_, index) => {
                 const photo = coverPhotos[index];
                 if (!photo) {
+                  const requiredSlot = index === 0;
                   return (
                     <button
                       key={index}
                       type="button"
-                      className="interview-cover-slot"
+                      className={cn(
+                        "interview-cover-slot",
+                        requiredSlot && "interview-cover-slot--required"
+                      )}
                       onClick={() => openCoverPicker(coverPhotos.length)}
-                      aria-label={`Add cover photo ${coverPhotos.length + 1} of ${COVER_PHOTO_LIMIT}`}
+                      aria-label={
+                        requiredSlot
+                          ? "Add required cover photo"
+                          : `Add cover photo ${coverPhotos.length + 1} of ${COVER_PHOTO_LIMIT}`
+                      }
+                      aria-required={requiredSlot || undefined}
                     >
                       <span aria-hidden>+</span>
                     </button>

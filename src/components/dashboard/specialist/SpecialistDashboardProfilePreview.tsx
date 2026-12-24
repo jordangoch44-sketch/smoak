@@ -18,6 +18,7 @@ import {
 import { SpecialistIgBillingSheet } from "@/components/dashboard/specialist/SpecialistIgBillingSheet";
 import { SpecialistIgPlanSheet } from "@/components/dashboard/specialist/SpecialistIgPlanSheet";
 import { SpecialistInquiriesInbox } from "@/components/dashboard/specialist/SpecialistInquiriesInbox";
+import { SpecialistReviewScrollOverlay } from "@/components/dashboard/specialist/SpecialistReviewScrollOverlay";
 import { SpecialistProfileMediaEditor } from "@/components/dashboard/specialist/SpecialistProfileMediaEditor";
 import { ProfileMediaUploadField } from "@/components/dashboard/specialist/ProfileMediaUploadField";
 import { SpecialistTransformationsEditor } from "@/components/dashboard/specialist/SpecialistTransformationsEditor";
@@ -168,6 +169,7 @@ interface SpecialistDashboardProfilePreviewProps {
   isProPlus?: boolean;
   isLivePublished?: boolean;
   chromeStatus?: "live" | "pending";
+  reviewLocked?: boolean;
   focusSection?: string | null;
   onClearFocus?: () => void;
   onUpgrade?: () => void;
@@ -554,7 +556,7 @@ function LiveProfileChrome({
             )}
             aria-hidden
           />
-          {isPending ? "Pending" : "Live view"}
+          {isPending ? "Under review" : "Live view"}
         </span>
       </h1>
       {isPending ? (
@@ -617,6 +619,7 @@ export function SpecialistDashboardProfilePreview({
   isProPlus = false,
   isLivePublished = false,
   chromeStatus,
+  reviewLocked = false,
   focusSection = null,
   onClearFocus,
   onUpgrade,
@@ -726,9 +729,13 @@ export function SpecialistDashboardProfilePreview({
   const [modeOverride, setModeOverride] = useState<ProfilePreviewMode | null>(
     null
   );
-  const previewMode = modeOverride ?? urlMode;
+  const previewMode = reviewLocked
+    ? urlMode === "inquiries" || modeOverride === "inquiries"
+      ? "inquiries"
+      : "live"
+    : (modeOverride ?? urlMode);
   const [portalReady, setPortalReady] = useState(false);
-  const canEdit = editable && Boolean(formDefaults && trainerId);
+  const canEdit = !reviewLocked && editable && Boolean(formDefaults && trainerId);
   const canEditLiveListing = Boolean(
     canEdit &&
       trainerId &&
@@ -806,7 +813,15 @@ export function SpecialistDashboardProfilePreview({
   }, [showLiveChrome, previewMode]);
 
   function replacePreviewMode(next: ProfilePreviewMode) {
-    if (isPendingListing && next !== "live" && next !== "edit") return;
+    if (reviewLocked && next !== "live" && next !== "inquiries") return;
+    if (
+      isPendingListing &&
+      !reviewLocked &&
+      next !== "live" &&
+      next !== "edit"
+    ) {
+      return;
+    }
     threadRestoreRef.current = null;
     setPendingThreadId(null);
     setModeOverride(next);
@@ -822,6 +837,7 @@ export function SpecialistDashboardProfilePreview({
   }
 
   useEffect(() => {
+    if (!canEdit) return;
     const target =
       focusSection || searchParams.get("focus") || searchParams.get("section");
     const mapped = mapTargetSectionToSectionId(target);
@@ -862,6 +878,7 @@ export function SpecialistDashboardProfilePreview({
       window.clearTimeout(clearTimer);
     };
   }, [
+    canEdit,
     focusSection,
     searchParams,
     onClearFocus,
@@ -1652,20 +1669,40 @@ export function SpecialistDashboardProfilePreview({
             leads={inquiryLeads}
             loading={inquiriesLoading}
             senderUserId={inquirySenderUserId}
-            onOpenLead={(lead) => {
-              threadRestoreRef.current = null;
-              setPendingThreadId(lead.id);
-              onOpenInquiryLead?.(lead);
-            }}
-            initialConversationId={conversationParam || initialConversationId}
-            onCloseThread={() => {
-              threadRestoreRef.current = null;
-              setPendingThreadId(null);
-              onCloseInquiryThread?.();
-            }}
-            onHideLead={onHideInquiryLead}
-            onMarkRead={onMarkInquiryLeadsRead}
-            onMarkUnread={onMarkInquiryLeadsUnread}
+            onOpenLead={
+              reviewLocked
+                ? undefined
+                : (lead) => {
+                    threadRestoreRef.current = null;
+                    setPendingThreadId(lead.id);
+                    onOpenInquiryLead?.(lead);
+                  }
+            }
+            initialConversationId={
+              reviewLocked
+                ? null
+                : conversationParam || initialConversationId
+            }
+            onCloseThread={
+              reviewLocked
+                ? undefined
+                : () => {
+                    threadRestoreRef.current = null;
+                    setPendingThreadId(null);
+                    onCloseInquiryThread?.();
+                  }
+            }
+            onHideLead={reviewLocked ? undefined : onHideInquiryLead}
+            onMarkRead={reviewLocked ? undefined : onMarkInquiryLeadsRead}
+            onMarkUnread={reviewLocked ? undefined : onMarkInquiryLeadsUnread}
+            bodyOverlay={
+              reviewLocked ? (
+                <SpecialistReviewScrollOverlay
+                  className="specialist-live-review-overlay--inquiries"
+                  trainer={liveTrainer}
+                />
+              ) : null
+            }
           />
         ) : (
           <p className="inquiry-inbox__status">Opening inquiries</p>
@@ -1693,18 +1730,22 @@ export function SpecialistDashboardProfilePreview({
       id={LIVE_PROFILE_ANCHOR_ID}
       className={cn(
         "specialist-profile-mode specialist-profile-mode--live",
-        showLiveChrome && "specialist-live-page"
+        showLiveChrome && "specialist-live-page",
+        reviewLocked && "specialist-live-page--review-lock"
       )}
     >
       {showLiveChrome ? (
         <>
           <LiveProfileChrome
-            status={liveChromeStatus}
+            status={reviewLocked ? "pending" : liveChromeStatus}
             onOpenEdit={() => replacePreviewMode("edit")}
             onSignOut={onSignOut}
           />
           <div className="specialist-live-page__body">
-            {isPendingListing ? (
+            {reviewLocked ? (
+              <SpecialistReviewScrollOverlay trainer={liveTrainer} />
+            ) : null}
+            {isPendingListing && !reviewLocked ? (
               <p className="specialist-live-pending-banner" role="status">
                 {application?.profileStatus === "APPROVED"
                   ? "Private preview — this profile is not publicly listed yet."
@@ -1723,16 +1764,16 @@ export function SpecialistDashboardProfilePreview({
               cityRanking={cityRanking}
               variant="specialist-live"
               lockedPreviewIntro={lockedPreviewIntro}
-              onClaimFreeSession={selfPreviewNote}
-              onInquire={selfPreviewNote}
-              onBookConsultation={selfBookNote}
+              onClaimFreeSession={reviewLocked ? undefined : selfPreviewNote}
+              onInquire={reviewLocked ? () => undefined : selfPreviewNote}
+              onBookConsultation={reviewLocked ? undefined : selfBookNote}
               onEditProfilePhoto={
                 canEditLiveListing ? () => startEdit("avatar") : undefined
               }
               onAddIntroVideo={
                 canEditLiveListing ? () => startEdit("intro-video") : undefined
               }
-              onUpgrade={onUpgrade}
+              onUpgrade={reviewLocked ? undefined : onUpgrade}
             />
           </div>
         </>

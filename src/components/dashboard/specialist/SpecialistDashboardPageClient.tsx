@@ -22,9 +22,13 @@ import { ProTrialLastChanceBanner } from "@/components/dashboard/specialist/ProT
 import { SpecialistDashboardProfilePreview } from "@/components/dashboard/specialist/SpecialistDashboardProfilePreview";
 import { SpecialistFirstTour } from "@/components/dashboard/specialist/SpecialistFirstTour";
 import { SpecialistLockedOverview } from "@/components/dashboard/specialist/SpecialistLockedOverview";
+import { SpecialistReviewScrollOverlay } from "@/components/dashboard/specialist/SpecialistReviewScrollOverlay";
 import { AuroraPageHeader } from "@/components/ui/AuroraPageHeader";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { useSpecialistDashboard } from "@/hooks/useSpecialistDashboard";
+import { DEMO_SPECIALIST_ID } from "@/constants/specialist-dashboard-mock";
+import { getDemoSpecialistDashboardData } from "@/data/dashboard-mock";
+import { getTrainerById } from "@/data/trainers";
 import { resubmitSpecialistApplicationForReviewAsync } from "@/lib/admin-applications-service";
 import { syncApprovedProfileFromApplicationAsync } from "@/lib/managed-specialist-profile";
 import {
@@ -477,6 +481,13 @@ export function SpecialistDashboardPageClient() {
     }
   }
 
+  useEffect(() => {
+    if (!isReady || !isHydrated) return;
+    if (application?.profileStatus !== "APPROVED") return;
+    if (!catalogKnown || catalogPublished) return;
+    void syncApprovedProfileFromApplicationAsync(application);
+  }, [isReady, isHydrated, application, catalogKnown, catalogPublished]);
+
   if (!isReady || !session) {
     return <DashboardLoadingState />;
   }
@@ -503,10 +514,11 @@ export function SpecialistDashboardPageClient() {
     catalogPublished,
     catalogKnown,
   });
-  const showActivationBoard =
-    activationPhase === "under-review" ||
-    activationPhase === "changes-requested" ||
-    activationPhase === "approved-unpublished";
+  const underReview = activationPhase === "under-review";
+  const pendingOverview =
+    underReview && (tabParam === "overview" || tabParam === "plan");
+  const pendingInquiries = underReview && openInquiries;
+  const showActivationBoard = activationPhase === "changes-requested";
   const activationEdit =
     showActivationBoard &&
     (editView ||
@@ -533,7 +545,8 @@ export function SpecialistDashboardPageClient() {
       : null;
   const showsInquiries =
     !showActivationBoard &&
-    (dashboardMode === "approved-free" ||
+    (underReview ||
+      dashboardMode === "approved-free" ||
       dashboardMode === "approved-premium" ||
       dashboardMode === "demo-premium");
 
@@ -551,38 +564,48 @@ export function SpecialistDashboardPageClient() {
   const freeOverview = isFreeLive && freeTab === "overview";
   const headerSurface: SpecialistDashHeaderSurface = showActivationBoard
     ? "status"
-    : premiumDashboard
-      ? premiumTab === "profile"
-        ? "profile"
-        : "overview"
-      : isFreeLive
-        ? freeTab === "profile"
-          ? "profile"
-          : "overview"
-        : "status";
+    : pendingOverview
+      ? "overview"
+      : underReview
+        ? "status"
+        : premiumDashboard
+          ? premiumTab === "profile"
+            ? "profile"
+            : "overview"
+          : isFreeLive
+            ? freeTab === "profile"
+              ? "profile"
+              : "overview"
+            : "status";
 
   const inquiryPreviewProps = showsInquiries
-    ? {
-        inquiryLeads: data.newLeads,
-        inquiriesLoading,
-        inquirySenderUserId: session.userId,
-        initialConversationId: conversationParam || null,
-        onOpenInquiryLead: (lead: (typeof data.newLeads)[number]) => {
-          void handleOpenInquiryLead(lead);
-          replaceConversationParam(lead.id);
-        },
-        onCloseInquiryThread: () => replaceConversationParam(null),
-        onHideInquiryLead: (id: string) => {
-          void handleHideInquiry(id);
-          if (conversationParam === id) replaceConversationParam(null);
-        },
-        onMarkInquiryLeadsRead: (ids: string[]) => {
-          void handleMarkInquiriesRead(ids);
-        },
-        onMarkInquiryLeadsUnread: (ids: string[]) => {
-          void handleMarkInquiriesUnread(ids);
-        },
-      }
+    ? underReview
+      ? {
+          inquiryLeads: data.newLeads,
+          inquiriesLoading,
+          inquirySenderUserId: session.userId,
+        }
+      : {
+          inquiryLeads: data.newLeads,
+          inquiriesLoading,
+          inquirySenderUserId: session.userId,
+          initialConversationId: conversationParam || null,
+          onOpenInquiryLead: (lead: (typeof data.newLeads)[number]) => {
+            void handleOpenInquiryLead(lead);
+            replaceConversationParam(lead.id);
+          },
+          onCloseInquiryThread: () => replaceConversationParam(null),
+          onHideInquiryLead: (id: string) => {
+            void handleHideInquiry(id);
+            if (conversationParam === id) replaceConversationParam(null);
+          },
+          onMarkInquiryLeadsRead: (ids: string[]) => {
+            void handleMarkInquiriesRead(ids);
+          },
+          onMarkInquiryLeadsUnread: (ids: string[]) => {
+            void handleMarkInquiriesUnread(ids);
+          },
+        }
     : {};
 
   function dismissProfileWelcome() {
@@ -768,26 +791,48 @@ export function SpecialistDashboardPageClient() {
             subtitle: dashboardSubtitle(dashboardMode),
           };
 
+  const demoPreview = underReview ? getDemoSpecialistDashboardData(session) : null;
+  const demoTrainer = underReview ? getTrainerById(DEMO_SPECIALIST_ID) : undefined;
+  const overviewTrainer =
+    underReview && trainer && demoTrainer
+      ? {
+          ...trainer,
+          rating: demoTrainer.rating,
+          reviewCount: demoTrainer.reviewCount,
+          reviews: demoTrainer.reviews,
+          reviewSources: demoTrainer.reviewSources,
+        }
+      : trainer;
+  const overviewRanking = underReview
+    ? (demoPreview?.ranking ?? { rank: 12, listingTitle: trainer?.city || "Your city" })
+    : (data.ranking ?? null);
+
   const overviewBoard = (premium: boolean) => (
     <SpecialistOverviewBoard
       analytics={analytics}
       isPremium={premium}
-      ranking={data.ranking ?? null}
+      ranking={overviewRanking}
       city={trainer?.city}
-      trainer={trainer}
+      trainer={overviewTrainer}
       smoacRating={rankingRating.rating}
       smoacReviewCount={rankingRating.reviewCount}
       sampleReputation={showSampleMetrics}
       live={!showSampleMetrics}
       profileStrength={formDefaults ? profileStrength : null}
       categoryLabel={
-        trainer ? resolveTrainerProfessionCategory(trainer) : undefined
+        overviewTrainer
+          ? resolveTrainerProfessionCategory(overviewTrainer)
+          : undefined
       }
       onOpenBoost={
-        isMonetizationEnabled() ? () => setBoostOpen(true) : undefined
+        underReview || !isMonetizationEnabled()
+          ? undefined
+          : () => setBoostOpen(true)
       }
       onUpgrade={
-        isMonetizationEnabled() ? () => setUpgradeOpen(true) : undefined
+        underReview || !isMonetizationEnabled()
+          ? undefined
+          : () => setUpgradeOpen(true)
       }
     />
   );
@@ -805,17 +850,17 @@ export function SpecialistDashboardPageClient() {
       hideHeader={
         headerSurface === "profile" ||
         headerSurface === "overview" ||
-        showActivationBoard
+        showActivationBoard || underReview
       }
       statusLabel={
-        showActivationBoard || isLivePublished || freeOverview
+        showActivationBoard || underReview || isLivePublished || freeOverview
           ? null
           : profileStatusLabel
       }
       statusTone={statusTone}
     >
       <div className="specialist-dash-layout">
-        {headerSurface === "overview" ? (
+        {headerSurface === "overview" && !pendingOverview ? (
           <AuroraPageHeader
             className="aurora-page-header--business"
             eyebrow="Business"
@@ -833,7 +878,7 @@ export function SpecialistDashboardPageClient() {
         {showLastChance &&
         headerSurface !== "profile" &&
         !freeOverview &&
-        !showActivationBoard ? (
+        !showActivationBoard && !underReview ? (
           <ProTrialLastChanceBanner
             daysRemaining={session.premiumTrialDaysRemaining}
             onUpgrade={() => setUpgradeOpen(true)}
@@ -924,6 +969,63 @@ export function SpecialistDashboardPageClient() {
               ) : null}
             </div>
           </>
+        ) : null}
+
+        {underReview ? (
+          pendingInquiries && hasProfilePreview ? (
+            <SpecialistDashboardProfilePreview
+              trainer={trainer!}
+              editable={false}
+              isPremium={isPremium}
+              isProPlus={isProPlus}
+              isLivePublished={false}
+              chromeStatus="pending"
+              reviewLocked
+              cityRanking={cityRanking}
+              onSignOut={() => setSignOutConfirmOpen(true)}
+              {...inquiryPreviewProps}
+            />
+          ) : pendingOverview ? (
+            <div className="specialist-review-lock">
+              <SpecialistReviewScrollOverlay
+                className="specialist-live-review-overlay--page"
+                portal
+                trainer={trainer}
+              />
+              <AuroraPageHeader
+                className="aurora-page-header--business"
+                eyebrow="Business"
+                title={
+                  <>
+                    <span className="aurora-page-header__title-text">
+                      Good to see you, {firstName}
+                    </span>
+                    {liveDot}
+                  </>
+                }
+                subtitle={headerCopy.subtitle}
+              />
+              <div className="specialist-review-lock__stage">
+                {overviewBoard(true)}
+              </div>
+            </div>
+          ) : hasProfilePreview ? (
+            <SpecialistDashboardProfilePreview
+              trainer={trainer!}
+              editable={false}
+              isPremium={isPremium}
+              isProPlus={isProPlus}
+              isLivePublished={false}
+              chromeStatus="pending"
+              reviewLocked
+              cityRanking={cityRanking}
+              onSignOut={() => setSignOutConfirmOpen(true)}
+            />
+          ) : (
+            <p className="specialist-dash-notice__text">
+              Your application is still saving. Pull to refresh if this stays here.
+            </p>
+          )
         ) : null}
 
         {showActivationBoard && activationPhase ? (

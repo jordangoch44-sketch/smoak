@@ -207,6 +207,14 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
   overflow: hidden;
 }
 
+.login-page--specialist-onboarding
+  .interview-stage:has(.interview-card--preview)
+  .interview-card-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: stretch;
+}
+
 /* The photo step is taller than the screen. Scroll this stage, not the page.
    The frame is wider than the card so the blue card glow is not cut off. */
 .login-page--specialist-onboarding .interview-stage:has(.interview-card--account-gate) {
@@ -374,6 +382,7 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
 .login-page--wizard.login-page--specialist-onboarding .interview-card--preview {
   flex: 1 1 auto;
   min-height: 0;
+  height: 100%;
   max-height: 100%;
 }
 
@@ -426,12 +435,18 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
   .login-page--wizard.login-page--specialist-onboarding
     .interview-card:has(.wizard-scroll-options),
   .login-page--wizard.login-page--specialist-onboarding
-    .interview-card:has(.specialty-picker),
-  .login-page--wizard.login-page--specialist-onboarding .interview-card--preview {
+    .interview-card:has(.specialty-picker) {
     flex: 0 0 auto;
     min-height: 0;
     height: min(31rem, calc(100svh - var(--site-header-total-height) - 12rem));
     max-height: min(31rem, calc(100svh - var(--site-header-total-height) - 12rem));
+  }
+
+  .login-page--wizard.login-page--specialist-onboarding .interview-card--preview {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    max-height: 100%;
   }
 }
 
@@ -479,6 +494,31 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
 .login-page--specialist-onboarding .interview-card__icon-btn--spacer {
   visibility: hidden;
   pointer-events: none;
+}
+
+.login-page--specialist-onboarding .interview-step-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.28rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(var(--interview-accent-rgb), 0.42);
+  background: rgba(var(--interview-accent-rgb), 0.16);
+  color: var(--interview-accent-strong);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.login-page--specialist-onboarding .interview-step-chip--card {
+  justify-self: start;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  font-size: 0.6875rem;
 }
 
 .login-page--specialist-onboarding .interview-card__title {
@@ -687,6 +727,22 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
   text-align: center;
 }
 
+.login-page--specialist-onboarding .interview-legal--awaiting-age .auth-age {
+  color: var(--accent-glow-bright, #7dd3fc);
+}
+
+.login-page--specialist-onboarding .interview-legal--awaiting-age .auth-age span {
+  font-weight: 650;
+  color: var(--accent-glow-bright, #7dd3fc);
+  text-shadow: 0 0 14px rgba(var(--accent-glow-rgb, 56, 189, 248), 0.55);
+}
+
+.login-page--specialist-onboarding .interview-legal--awaiting-age .auth-age input {
+  accent-color: var(--accent-glow, #38bdf8);
+  outline: 2px solid rgba(var(--accent-glow-rgb, 56, 189, 248), 0.85);
+  outline-offset: 2px;
+}
+
 .login-page--specialist-onboarding .interview-trail {
   display: flex;
   flex: 1 1 auto;
@@ -718,11 +774,19 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
 }
 
 .login-page--specialist-onboarding .interview-stage:has(.wizard-scroll-options) .interview-trail,
-.login-page--specialist-onboarding .interview-stage:has(.specialty-picker) .interview-trail,
-.login-page--specialist-onboarding .interview-stage:has(.interview-card--preview) .interview-trail {
+.login-page--specialist-onboarding .interview-stage:has(.specialty-picker) .interview-trail {
   flex: 1 1 0%;
   max-height: none;
   min-height: 0;
+}
+
+.login-page--specialist-onboarding .interview-stage:has(.interview-card--preview) .interview-trail {
+  flex: 0 1 auto;
+  gap: 0.45rem;
+  max-height: min(10.5rem, 22svh);
+  min-height: 0;
+  padding-top: 0.45rem;
+  padding-bottom: 0.65rem;
 }
 
 @media (max-width: 1023px) {
@@ -738,6 +802,51 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
   gap: 0.85rem;
 }
 
+.login-page--specialist-onboarding .interview-trail__hit {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.28rem 0.4rem;
+  border: 0;
+  border-radius: 0.9rem;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.login-page--specialist-onboarding .interview-trail__item--editable .interview-trail__title {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.login-page--specialist-onboarding .interview-trail__item--highlight .interview-trail__hit {
+  background: rgba(var(--interview-accent-rgb), 0.18);
+  box-shadow:
+    0 0 0 1px rgba(var(--interview-accent-rgb), 0.5),
+    0 0 18px rgba(var(--interview-accent-rgb), 0.22);
+  transform: scale(0.985);
+}
+
+@media (hover: hover) {
+  .login-page--specialist-onboarding .interview-trail__hit:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+.login-page--specialist-onboarding .interview-trail__lead {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .login-page--specialist-onboarding .interview-trail__icon {
   display: grid;
   place-items: center;
@@ -748,6 +857,13 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(255, 255, 255, 0.72);
+}
+
+.login-page--specialist-onboarding .interview-trail__item--editable .interview-step-chip,
+.login-page--specialist-onboarding .interview-trail__item--highlight .interview-step-chip {
+  border-color: rgba(var(--interview-accent-rgb), 0.62);
+  background: rgba(var(--interview-accent-rgb), 0.24);
+  color: #fff;
 }
 
 .login-page--specialist-onboarding .interview-trail__copy {
@@ -947,7 +1063,8 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-page--specialist-onboarding .interview-continue {
+  .login-page--specialist-onboarding .interview-continue,
+  .login-page--specialist-onboarding .interview-trail__hit {
     transition: none;
   }
 
@@ -1314,6 +1431,16 @@ body:has(.login-page--interview-flow):not(:has(.login-page--create-account)) .mo
   font-weight: 400;
   line-height: 1;
   cursor: pointer;
+}
+
+.login-page--specialist-onboarding .interview-cover-slot--required {
+  border-style: solid;
+  border-color: rgba(var(--accent-glow-rgb, 56, 189, 248), 0.92);
+  background: rgba(var(--accent-glow-rgb, 56, 189, 248), 0.16);
+  color: var(--accent-glow-bright, #7dd3fc);
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-glow-rgb, 56, 189, 248), 0.28),
+    0 0 18px rgba(var(--accent-glow-rgb, 56, 189, 248), 0.28);
 }
 
 .login-page--specialist-onboarding .interview-cover-slot--filled {

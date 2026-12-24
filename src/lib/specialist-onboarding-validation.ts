@@ -13,6 +13,18 @@ interface OnboardingMissingField {
 
 export type SpecialistOnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
 
+/** At least one header slideshow photo is required to finish onboarding. */
+export function hasSpecialistCoverPhoto(
+  trainingVideoUrls: string | undefined
+): boolean {
+  return Boolean(
+    trainingVideoUrls
+      ?.split("\n")
+      .map((line) => line.trim())
+      .find(Boolean)
+  );
+}
+
 interface MissingFieldOptions {
   /** Auth account already exists — password is not required to continue. */
   skipPassword?: boolean;
@@ -42,6 +54,9 @@ function missingForStep(
       }
       if (!state.phone.trim()) missing.push("Phone number");
       if (!state.media.profilePhotoUrl.trim()) missing.push("Profile photo");
+      if (!hasSpecialistCoverPhoto(state.media.trainingVideoUrls)) {
+        missing.push("Cover photo");
+      }
       break;
     case 3: {
       if (!state.serviceType) missing.push("Service type");

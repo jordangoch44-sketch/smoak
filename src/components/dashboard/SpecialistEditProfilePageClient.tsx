@@ -238,6 +238,12 @@ export function SpecialistEditProfilePageClient({
   }, [isReady, session, isHydrated, dashboardMode, router]);
 
   useEffect(() => {
+    if (!isReady || !session || !isHydrated) return;
+    if (dashboardMode !== "pending") return;
+    router.replace(SPECIALIST_DASHBOARD_PROFILE_TAB_HREF);
+  }, [isReady, session, isHydrated, dashboardMode, router]);
+
+  useEffect(() => {
     if (presentation !== "page") return;
     if (!isReady || !session || !isHydrated) return;
     const forceTour = searchParams.get("tour") === "1";

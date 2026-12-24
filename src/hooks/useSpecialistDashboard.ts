@@ -3,7 +3,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { PULL_REFRESH_EVENT } from "@/lib/pull-to-refresh";
 import {
+  DEMO_SPECIALIST_ANALYTICS,
   DEMO_SPECIALIST_ID,
+  DEMO_SPECIALIST_LEADS,
   DEV_SPECIALIST_DASHBOARD_ID,
 } from "@/constants/specialist-dashboard-mock";
 import { getDemoSpecialistDashboardData } from "@/data/dashboard-mock";
@@ -82,6 +84,8 @@ export function useSpecialistDashboard() {
   } = useManagedSpecialistProfile();
 
   const useDemoData = isDemoSpecialistDashboard(trainerId, session?.email);
+  const pendingReview = application?.profileStatus === "PENDING_APPROVAL";
+  const previewMockDashboard = useDemoData || pendingReview;
   const catalogSnapshot = useSyncExternalStore(
     subscribeApprovedSpecialistProfiles,
     getApprovedSpecialistProfilesSnapshot,
@@ -173,7 +177,7 @@ export function useSpecialistDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!trainerId || useDemoData) {
+    if (!trainerId || useDemoData || pendingReview) {
       setLiveAnalytics(null);
       return;
     }
@@ -191,7 +195,14 @@ export function useSpecialistDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [trainerId, useDemoData, profileCompletion, liveRanking?.rank, refreshTick]);
+  }, [
+    trainerId,
+    useDemoData,
+    pendingReview,
+    profileCompletion,
+    liveRanking?.rank,
+    refreshTick,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -290,21 +301,27 @@ export function useSpecialistDashboard() {
   }
 
   const trainer = managedTrainer ?? data.trainer;
-  const analytics =
-    liveAnalytics ??
-    getSpecialistProfileAnalytics(
-      resolveAnalyticsTrainerId(trainerId, useDemoData),
-      {
-        profileCompletionPercent: profileCompletion,
-        rankingPosition: data.ranking?.rank ?? null,
-        useDemoMetrics: useDemoData,
-      }
-    );
-
-  const rankingRating = useDemoData
+  const analytics = pendingReview
     ? {
-        rating: demoData.trainer?.rating ?? null,
-        reviewCount: demoData.trainer?.reviewCount ?? 0,
+        ...DEMO_SPECIALIST_ANALYTICS,
+        periodLabel: "Example · last 30 days",
+        profileCompletionPercent: profileCompletion,
+        rankingPosition: 12,
+      }
+    : liveAnalytics ??
+      getSpecialistProfileAnalytics(
+        resolveAnalyticsTrainerId(trainerId, useDemoData),
+        {
+          profileCompletionPercent: profileCompletion,
+          rankingPosition: data.ranking?.rank ?? null,
+          useDemoMetrics: useDemoData,
+        }
+      );
+
+  const rankingRating = previewMockDashboard
+    ? {
+        rating: demoData.trainer?.rating ?? 5,
+        reviewCount: demoData.trainer?.reviewCount ?? 93,
       }
     : { rating: smoacRating, reviewCount: smoacReviewCount };
 
@@ -386,27 +403,30 @@ export function useSpecialistDashboard() {
     dashboardMode === "approved-free" ||
     dashboardMode === "approved-premium" ||
     dashboardMode === "demo-premium";
-  const inquiriesLoading =
-    (Boolean(trainerId) || !isHydrated) &&
-    (!inquiriesReady || (isHydrated && welcomeEligible && !welcomeSettled));
+  const inquiriesLoading = pendingReview
+    ? false
+    : (Boolean(trainerId) || !isHydrated) &&
+      (!inquiriesReady || (isHydrated && welcomeEligible && !welcomeSettled));
 
   /* Prefer real inquiries; demo leads only when demo mode has nothing live. */
   const hiddenIds =
     isHydrated && trainerId
       ? new Set(listHiddenInquiryIds(trainerId))
       : new Set<string>();
-  const mergedLeads =
-    (inquiryLeads.length > 0
-      ? inquiryLeads
-      : useDemoData
-        ? data.newLeads
-        : []
-    ).filter((lead) => !hiddenIds.has(lead.id))
-    .map((lead) =>
-      trainerId && isInquiryFlaggedUnread(trainerId, lead.id)
-        ? { ...lead, unread: true }
-        : lead
-    );
+  const mergedLeads = pendingReview
+    ? DEMO_SPECIALIST_LEADS.slice()
+    : (inquiryLeads.length > 0
+        ? inquiryLeads
+        : useDemoData
+          ? data.newLeads
+          : []
+      )
+        .filter((lead) => !hiddenIds.has(lead.id))
+        .map((lead) =>
+          trainerId && isInquiryFlaggedUnread(trainerId, lead.id)
+            ? { ...lead, unread: true }
+            : lead
+        );
 
   async function handleSignOut() {
     await signOut();
@@ -442,6 +462,6 @@ export function useSpecialistDashboard() {
     handleMarkInquiriesUnread,
     isHydrated,
     inquiriesLoading,
-    showSampleMetrics: useDemoData,
+    showSampleMetrics: previewMockDashboard,
   };
 }

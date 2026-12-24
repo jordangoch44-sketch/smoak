@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { SpecialistLead } from "@/types/specialist-dashboard";
 import { InquiryInboxPanel } from "@/components/inquiry/InquiryInboxPanel";
 import { isDemoInquiryConversationId } from "@/lib/inquiry/inquiry-paths";
@@ -14,6 +15,7 @@ interface SpecialistInquiriesInboxProps {
   onHideLead?: (id: string) => void | Promise<void>;
   onMarkRead?: (ids: string[]) => void | Promise<void>;
   onMarkUnread?: (ids: string[]) => void | Promise<void>;
+  bodyOverlay?: ReactNode;
 }
 
 export function SpecialistInquiriesInbox({
@@ -26,6 +28,7 @@ export function SpecialistInquiriesInbox({
   onHideLead,
   onMarkRead,
   onMarkUnread,
+  bodyOverlay,
 }: SpecialistInquiriesInboxProps) {
   const demoLeads = leads.filter((lead) => isDemoInquiryConversationId(lead.id));
 
@@ -41,6 +44,7 @@ export function SpecialistInquiriesInbox({
         emptyMessage="No inquiries yet. When a client contacts you, their conversation shows up here."
         demoLeads={demoLeads}
         previewLeads={leads}
+        bodyOverlay={bodyOverlay}
         onCloseThread={onCloseThread}
         onHideConversation={onHideLead}
         onMarkConversationsRead={onMarkRead}

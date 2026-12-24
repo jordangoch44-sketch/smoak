@@ -8,17 +8,48 @@ import { useRouter } from "next/navigation";
 
 const INTERVIEW_SLIDE_EASE = [0.22, 1, 0.36, 1] as const;
 
+const INTERVIEW_TRAIL_HIGHLIGHT_MS = 180;
+
+type InterviewCardMotionCustom = {
+  mode: "slide" | "expand";
+  direction: number;
+  originX: number;
+  originY: number;
+};
+
 const interviewCardSlide = {
-  enter: (direction: number) => ({
-    x: direction >= 0 ? "100%" : "-100%",
-    opacity: 0,
-  }),
-  center: { x: 0, opacity: 1 },
-  exit: (direction: number) => ({
-    x: direction >= 0 ? "-100%" : "100%",
-    opacity: 0,
-    pointerEvents: "none" as const,
-  }),
+  enter: (custom: InterviewCardMotionCustom) =>
+    custom.mode === "expand"
+      ? {
+          x: 0,
+          opacity: 0,
+          scale: 0.38,
+          transformOrigin: `${custom.originX}px ${custom.originY}px`,
+        }
+      : {
+          x: custom.direction >= 0 ? "100%" : "-100%",
+          opacity: 0,
+          scale: 1,
+        },
+  center: {
+    x: 0,
+    opacity: 1,
+    scale: 1,
+  },
+  exit: (custom: InterviewCardMotionCustom) =>
+    custom.mode === "expand"
+      ? {
+          x: 0,
+          opacity: 0,
+          scale: 0.96,
+          pointerEvents: "none" as const,
+        }
+      : {
+          x: custom.direction >= 0 ? "-100%" : "100%",
+          opacity: 0,
+          scale: 1,
+          pointerEvents: "none" as const,
+        },
 };
 import {
   AGE_CONFIRMATION_ERROR,
@@ -40,16 +71,24 @@ import {
   findSpecialistApplicationByEmail,
   findSpecialistApplicationByUserId,
   loadSpecialistOnboardingDraftRecord,
+  mergeRemoteSpecialistOnboardingDraft,
   parseSpecialistOnboardingDraftRecord,
   persistSpecialistOnboardingDraft,
 } from "@/lib/specialist-application-storage";
+import { CreateAccountPageSkeleton } from "@/components/auth/CreateAccountPageSkeleton";
+import {
+  normalizeSessionPriceRange,
+  parseSessionPrice,
+} from "@/lib/session-price";
 import { patchAuthSessionAvatarUrl } from "@/lib/profiles/update-profile-avatar";
 import {
   getSpecialistOnboardingAuthGaps,
+  hasSpecialistCoverPhoto,
   type SpecialistOnboardingStep,
 } from "@/lib/specialist-onboarding-validation";
 import {
   firstBeatIdForSection,
+  canEditSpecialistInterviewBeat,
   getSpecialistInterviewBeatError,
   getSpecialistInterviewResumeBeatId,
   isLastAccountInterviewBeat,
@@ -190,6 +229,14 @@ export function SpecialistOnboardingWizard({
     "idle"
   );
   const [slideDirection, setSlideDirection] = useState(1);
+  const [cardMotionMode, setCardMotionMode] = useState<"slide" | "expand">(
+    "slide"
+  );
+  const [expandOrigin, setExpandOrigin] = useState({ x: 0, y: 0 });
+  const [highlightBeatId, setHighlightBeatId] =
+    useState<SpecialistInterviewBeatId | null>(null);
+  const trailHighlightTimerRef = useRef<number | null>(null);
+  const cardViewportRef = useRef<HTMLDivElement>(null);
   const lastAdvanceAtRef = useRef(0);
   const stateRef = useRef(state);
   const remoteSyncInFlightRef = useRef(false);
@@ -216,6 +263,7 @@ export function SpecialistOnboardingWizard({
   }
 
   const accountAlreadyCreated = specialistSessionMatchesEmail(state.email);
+  const needsAgeConfirmation = !accountAlreadyCreated;
 
   useEffect(() => {
     if (accountAlreadyCreated) return;
@@ -239,7 +287,8 @@ export function SpecialistOnboardingWizard({
   const beat = beats[beatIndex] ?? beats[0];
   const currentBeatId = beat?.id ?? "professional-type";
   const step: OnboardingStep = beat?.section ?? 1;
-  const upcomingBeats = beats.slice(beatIndex + 1);
+  const trailBeats = beats.filter((item) => item.id !== currentBeatId);
+  const interviewConfirmPassword = confirmPassword || state.password;
   const progressPercent =
     beats.length <= 1
       ? 0
@@ -310,22 +359,47 @@ export function SpecialistOnboardingWizard({
           remoteState.bio.trim()
       );
       if (!hasProgress) return;
-      setState((localState) => ({
+      const localDraft = loadSpecialistOnboardingDraftRecord();
+      const localState = localDraft?.state ?? stateRef.current;
+      const merged = mergeRemoteSpecialistOnboardingDraft(localState, {
         ...remoteState,
         email: remoteState.email.trim() || session.email || localState.email,
         fullName:
           remoteState.fullName.trim() ||
           session.firstName?.trim() ||
           localState.fullName,
-        password: localState.password || remoteState.password,
-      }));
-      setBeatId(
-        getSpecialistInterviewResumeBeatId(remoteState, {
-          skipPassword: true,
-          savedBeatId: remote.wizardBeatId,
-          savedStep: remote.wizardStep,
-        })
-      );
+      });
+      setState(merged);
+      const localBeat = resolveSpecialistInterviewBeatId(localDraft?.wizardBeatId);
+      const remoteBeat = resolveSpecialistInterviewBeatId(remote.wizardBeatId);
+      const beatsForResume = listSpecialistInterviewBeats({
+        skipPassword: true,
+        serviceType: merged.serviceType,
+      });
+      const localBeatIndex = localBeat
+        ? beatsForResume.findIndex((item) => item.id === localBeat)
+        : -1;
+      const remoteBeatIndex = remoteBeat
+        ? beatsForResume.findIndex((item) => item.id === remoteBeat)
+        : -1;
+      const savedBeatId =
+        localBeatIndex > remoteBeatIndex ? localBeat : remoteBeat ?? localBeat;
+      const resumeBeatId = getSpecialistInterviewResumeBeatId(merged, {
+        skipPassword: true,
+        savedBeatId,
+        savedStep:
+          localBeatIndex > remoteBeatIndex
+            ? localDraft?.wizardStep ?? remote.wizardStep
+            : remote.wizardStep ?? localDraft?.wizardStep ?? null,
+      });
+      setBeatId(resumeBeatId);
+      persistSpecialistOnboardingDraft(merged, {
+        wizardStep:
+          beatsForResume.find((item) => item.id === resumeBeatId)?.section ??
+          remote.wizardStep ??
+          1,
+        wizardBeatId: resumeBeatId,
+      });
       setVerifiedEmail(session.email.trim().toLowerCase());
     });
     return () => {
@@ -686,6 +760,14 @@ export function SpecialistOnboardingWizard({
     return () => window.clearTimeout(timeoutId);
   }, [cardPhase]);
 
+  useEffect(() => {
+    return () => {
+      if (trailHighlightTimerRef.current != null) {
+        window.clearTimeout(trailHighlightTimerRef.current);
+      }
+    };
+  }, []);
+
   function holdCompactThroughAdvance() {
     if (!keyboardOpenRef.current) return;
     holdCompactRef.current = true;
@@ -697,7 +779,10 @@ export function SpecialistOnboardingWizard({
 
   function goToBeat(
     nextId: SpecialistInterviewBeatId,
-    motion: "forward" | "back" = "forward"
+    motion: "forward" | "back" = "forward",
+    options?: {
+      expandFrom?: { x: number; y: number };
+    }
   ) {
     const resolved = resolveSpecialistInterviewBeatId(nextId) ?? nextId;
     holdCompactThroughAdvance();
@@ -709,6 +794,15 @@ export function SpecialistOnboardingWizard({
     setInvalidFieldLabels([]);
     setStackMotion(motion);
     setSlideDirection(motion === "back" ? -1 : 1);
+    if (options?.expandFrom && !reducedMotion) {
+      setCardMotionMode("expand");
+      setExpandOrigin(options.expandFrom);
+    } else {
+      setCardMotionMode("slide");
+    }
+    if (resolved === "email") {
+      setConfirmPassword(stateRef.current.password);
+    }
     setBeatId(resolved);
     if (reducedMotion) {
       setCardPhase("idle");
@@ -718,6 +812,57 @@ export function SpecialistOnboardingWizard({
       return;
     }
     setCardPhase(motion === "back" ? "from-back" : "enter-pop");
+  }
+
+  function readTrailExpandOrigin(
+    event: { clientX: number; clientY: number }
+  ): { x: number; y: number } {
+    const viewport = cardViewportRef.current?.getBoundingClientRect();
+    if (!viewport) {
+      return { x: event.clientX, y: event.clientY };
+    }
+    return {
+      x: event.clientX - viewport.left,
+      y: event.clientY - viewport.top,
+    };
+  }
+
+  function handleTrailEdit(
+    nextId: SpecialistInterviewBeatId,
+    event: { clientX: number; clientY: number }
+  ) {
+    if (submitting || isAdvanceLocked() || highlightBeatId) return;
+    if (
+      !canEditSpecialistInterviewBeat(
+        nextId,
+        currentBeatId,
+        state,
+        interviewContext,
+        interviewConfirmPassword
+      )
+    ) {
+      return;
+    }
+    const origin = readTrailExpandOrigin(event);
+    const openBeat = () => {
+      setHighlightBeatId(null);
+      const nextIndex = beats.findIndex((item) => item.id === nextId);
+      goToBeat(nextId, nextIndex < beatIndex ? "back" : "forward", {
+        expandFrom: origin,
+      });
+    };
+    setHighlightBeatId(nextId);
+    if (trailHighlightTimerRef.current != null) {
+      window.clearTimeout(trailHighlightTimerRef.current);
+    }
+    if (reducedMotion) {
+      openBeat();
+      return;
+    }
+    trailHighlightTimerRef.current = window.setTimeout(() => {
+      trailHighlightTimerRef.current = null;
+      openBeat();
+    }, INTERVIEW_TRAIL_HIGHLIGHT_MS);
   }
 
   function isAdvanceLocked(): boolean {
@@ -756,7 +901,7 @@ export function SpecialistOnboardingWizard({
   }
 
   async function verifyEmailBeforeContinue(): Promise<boolean> {
-    if (!ofAge) {
+    if (needsAgeConfirmation && !ofAge) {
       setError(AGE_CONFIRMATION_ERROR);
       return false;
     }
@@ -864,16 +1009,34 @@ export function SpecialistOnboardingWizard({
           return;
         }
         setPasswordFieldsError(false);
-        setError(beatError);
         if (beat.id === "service-type" || beat.id === "location") {
+          setError(null);
           setInvalidFieldLabels(
             beat.id === "service-type" ? ["Service type"] : ["Primary ZIP code"]
           );
+        } else {
+          setError(beatError);
         }
         return;
       }
       setPasswordFieldsError(false);
       setInvalidFieldLabels([]);
+    }
+
+    if (beat.id === "pricing") {
+      const min = parseSessionPrice(state.pricing?.oneOnOnePriceMin);
+      const max = parseSessionPrice(state.pricing?.oneOnOnePriceMax);
+      const range = normalizeSessionPriceRange(min, max);
+      if (range.min > 0 && range.max > 0 && min > max) {
+        patchState({
+          pricing: {
+            ...state.pricing,
+            oneOnOnePriceMin: String(range.min),
+            oneOnOnePriceMax: String(range.max),
+            oneOnOnePrice: String(range.max),
+          },
+        });
+      }
     }
 
     if (beat.id === "preview") {
@@ -1158,12 +1321,21 @@ export function SpecialistOnboardingWizard({
   const beatRequired = beat
     ? isSpecialistInterviewBeatRequired(beat, state, interviewContext)
     : true;
+  const highlightAgeConfirm =
+    needsAgeConfirmation &&
+    !ofAge &&
+    beat?.id === "photo" &&
+    hasSpecialistCoverPhoto(state.media.trainingVideoUrls);
   const verifyingEmail =
     submitting &&
     Boolean(beat) &&
     beat.id !== "preview" &&
     isLastAccountInterviewBeat(beat.id, interviewContext) &&
     !accountAlreadyCreated;
+
+  if (!draftReady || !isReady) {
+    return <CreateAccountPageSkeleton />;
+  }
 
   return (
     <>
@@ -1206,11 +1378,25 @@ export function SpecialistOnboardingWizard({
             </p>
           </div>
 
-          <div className="interview-card-viewport">
-          <AnimatePresence initial={false} custom={slideDirection} mode="popLayout">
+          <div className="interview-card-viewport" ref={cardViewportRef}>
+          <AnimatePresence
+            initial={false}
+            custom={{
+              mode: cardMotionMode,
+              direction: slideDirection,
+              originX: expandOrigin.x,
+              originY: expandOrigin.y,
+            }}
+            mode="popLayout"
+          >
           <motion.form
             key={currentBeatId}
-            custom={slideDirection}
+            custom={{
+              mode: cardMotionMode,
+              direction: slideDirection,
+              originX: expandOrigin.x,
+              originY: expandOrigin.y,
+            }}
             variants={interviewCardSlide}
             initial={reducedMotion ? false : "enter"}
             animate="center"
@@ -1218,7 +1404,9 @@ export function SpecialistOnboardingWizard({
             transition={
               reducedMotion
                 ? { duration: 0 }
-                : { duration: 0.46, ease: INTERVIEW_SLIDE_EASE }
+                : cardMotionMode === "expand"
+                  ? { duration: 0.42, ease: INTERVIEW_SLIDE_EASE }
+                  : { duration: 0.46, ease: INTERVIEW_SLIDE_EASE }
             }
             className={cn(
               "login-card wizard-card interview-card",
@@ -1236,7 +1424,12 @@ export function SpecialistOnboardingWizard({
           >
             <div className="interview-card__chrome">
               <div className="interview-card__meta">
-                <span className="interview-card__icon-btn interview-card__icon-btn--spacer" />
+                <span
+                  className="interview-step-chip interview-step-chip--card"
+                  aria-label={`Step ${beatIndex + 1}`}
+                >
+                  {beatIndex + 1}
+                </span>
                 <p className="interview-card__count">
                   {progressPercent}% COMPLETE
                 </p>
@@ -1309,7 +1502,7 @@ export function SpecialistOnboardingWizard({
               />
             </div>
 
-            {error ? (
+            {error && !passwordFieldsError && invalidFieldLabels.length === 0 ? (
               <p
                 className="login-card__message login-card__message--error login-card__message--error-visible"
                 role="alert"
@@ -1347,7 +1540,8 @@ export function SpecialistOnboardingWizard({
                   disabled={
                     submitting ||
                     Boolean(
-                      beat &&
+                      needsAgeConfirmation &&
+                        beat &&
                         isLastAccountInterviewBeat(beat.id, interviewContext) &&
                         !ofAge
                     )
@@ -1385,7 +1579,10 @@ export function SpecialistOnboardingWizard({
               ) : null}
               {accountAlreadyCreated ? null : (
                 <LegalAgreementNotice
-                  className="interview-legal"
+                  className={cn(
+                    "interview-legal",
+                    highlightAgeConfirm && "interview-legal--awaiting-age"
+                  )}
                   ofAge={ofAge}
                   onOfAgeChange={setOfAge}
                 />
@@ -1395,7 +1592,7 @@ export function SpecialistOnboardingWizard({
           </AnimatePresence>
           </div>
 
-          {upcomingBeats.length > 0 ? (
+          {trailBeats.length > 0 ? (
             <ol
               key={`${currentBeatId}-trail`}
               className={cn(
@@ -1405,20 +1602,58 @@ export function SpecialistOnboardingWizard({
                   : "interview-trail--from-ahead"
               )}
             >
-              {upcomingBeats.map((item, index) => (
-                <li
-                  key={item.id}
-                  className={`interview-trail__item interview-trail__item--${index + 1}`}
-                >
-                  <span className="interview-trail__icon">
-                    <SpecialistInterviewTrailIcon name={item.trailIcon} />
-                  </span>
-                  <span className="interview-trail__copy">
-                    <span className="interview-trail__title">{item.trailTitle}</span>
-                    <span className="interview-trail__hint">{item.trailHint}</span>
-                  </span>
-                </li>
-              ))}
+              {trailBeats.map((item, index) => {
+                const editable = canEditSpecialistInterviewBeat(
+                  item.id,
+                  currentBeatId,
+                  state,
+                  interviewContext,
+                  interviewConfirmPassword
+                );
+                const highlighted = highlightBeatId === item.id;
+                const stepNumber =
+                  beats.findIndex((beatItem) => beatItem.id === item.id) + 1;
+                const copy = (
+                  <>
+                    <span className="interview-trail__lead">
+                      <span className="interview-step-chip" aria-hidden>
+                        {stepNumber}
+                      </span>
+                      <span className="interview-trail__icon">
+                        <SpecialistInterviewTrailIcon name={item.trailIcon} />
+                      </span>
+                    </span>
+                    <span className="interview-trail__copy">
+                      <span className="interview-trail__title">{item.trailTitle}</span>
+                      <span className="interview-trail__hint">{item.trailHint}</span>
+                    </span>
+                  </>
+                );
+                return (
+                  <li
+                    key={item.id}
+                    className={cn(
+                      "interview-trail__item",
+                      `interview-trail__item--${index + 1}`,
+                      editable && "interview-trail__item--editable",
+                      highlighted && "interview-trail__item--highlight"
+                    )}
+                  >
+                    {editable ? (
+                      <button
+                        type="button"
+                        className="interview-trail__hit"
+                        onClick={(event) => handleTrailEdit(item.id, event)}
+                        aria-label={`Edit ${item.trailTitle}`}
+                      >
+                        {copy}
+                      </button>
+                    ) : (
+                      copy
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           ) : null}
 

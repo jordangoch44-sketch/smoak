@@ -416,6 +416,72 @@ export function loadSpecialistOnboardingDraft(): SpecialistOnboardingState | nul
   return loadSpecialistOnboardingDraftRecord()?.state ?? null;
 }
 
+function preferFilledMediaUrl(remote: string | undefined, local: string | undefined): string {
+  const remoteValue = remote?.trim() ?? "";
+  if (remoteValue) return remoteValue;
+  return local?.trim() ?? "";
+}
+
+/**
+ * Remote progress strips inline profile photos so jsonb stays small.
+ * Keep the local cropped still when the server copy is empty.
+ */
+export function mergeRemoteSpecialistOnboardingDraft(
+  local: SpecialistOnboardingState,
+  remote: SpecialistOnboardingState
+): SpecialistOnboardingState {
+  return {
+    ...remote,
+    email: remote.email.trim() || local.email,
+    fullName: remote.fullName.trim() || local.fullName,
+    password: local.password || remote.password,
+    media: {
+      ...local.media,
+      ...remote.media,
+      profilePhotoUrl: preferFilledMediaUrl(
+        remote.media?.profilePhotoUrl,
+        local.media.profilePhotoUrl
+      ),
+      profilePhotoOriginalUrl: preferFilledMediaUrl(
+        remote.media?.profilePhotoOriginalUrl,
+        local.media.profilePhotoOriginalUrl
+      ),
+      trainingVideoUrls: preferFilledMediaUrl(
+        remote.media?.trainingVideoUrls,
+        local.media.trainingVideoUrls
+      ),
+      transformationPhotoUrls: preferFilledMediaUrl(
+        remote.media?.transformationPhotoUrls,
+        local.media.transformationPhotoUrls
+      ),
+      certificationUploadUrls: preferFilledMediaUrl(
+        remote.media?.certificationUploadUrls,
+        local.media.certificationUploadUrls
+      ),
+      slideshowFramesJson: preferFilledMediaUrl(
+        remote.media?.slideshowFramesJson,
+        local.media.slideshowFramesJson
+      ),
+      profilePhotoCrop:
+        remote.media?.profilePhotoCrop ?? local.media.profilePhotoCrop,
+    },
+  };
+}
+
+export function hasResumableSpecialistOnboardingDraft(): boolean {
+  const draft = loadSpecialistOnboardingDraftRecord();
+  if (!draft) return false;
+  const state = draft.state;
+  return Boolean(
+    state.professionalType ||
+      state.fullName.trim() ||
+      state.displayName.trim() ||
+      state.email.trim() ||
+      state.specialties.length > 0 ||
+      state.bio.trim()
+  );
+}
+
 export function clearSpecialistOnboardingDraft(): void {
   if (typeof window === "undefined") return;
   try {

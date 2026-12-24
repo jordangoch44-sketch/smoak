@@ -6,7 +6,10 @@ import { isValidEmail } from "@/lib/validation/email";
 import { isValidZipCode, normalizeZipCode } from "@/lib/zip-to-marketplace-city";
 import type { SpecialistOnboardingState } from "@/types/specialist-application";
 import type { SpecialistServiceType } from "@/types/specialist-service-area";
-import type { SpecialistOnboardingStep } from "@/lib/specialist-onboarding-validation";
+import {
+  hasSpecialistCoverPhoto,
+  type SpecialistOnboardingStep,
+} from "@/lib/specialist-onboarding-validation";
 
 export type SpecialistInterviewBeatId =
   | "professional-type"
@@ -133,7 +136,7 @@ const ALL_BEATS: readonly SpecialistInterviewBeat[] = [
     section: 2,
     required: true,
     title: "Add a profile photo",
-    subtitle: "A profile photo is required. Cover photos are optional.",
+    subtitle: "A profile photo and cover photos are required*",
     trailTitle: "Profile photo",
     trailHint: "Shown on your marketplace card",
     trailIcon: "camera",
@@ -312,9 +315,10 @@ export function getSpecialistInterviewBeatError(
     case "phone":
       return state.phone.trim() ? null : "Enter your phone number.";
     case "photo":
-      return state.media.profilePhotoUrl.trim()
+      if (!state.media.profilePhotoUrl.trim()) return "Add a profile photo.";
+      return hasSpecialistCoverPhoto(state.media.trainingVideoUrls)
         ? null
-        : "Add a profile photo.";
+        : "Add a cover photo.";
     case "service-type":
       return state.serviceType ? null : "Select in-person, virtual, or both.";
     case "location": {
@@ -411,4 +415,75 @@ export function isLastAccountInterviewBeat(
   if (index < 0) return false;
   if (beats[index]?.section !== 2) return false;
   return !beats.slice(index + 1).some((beat) => beat.section === 2);
+}
+
+export function isSpecialistInterviewBeatComplete(
+  beat: SpecialistInterviewBeat,
+  state: SpecialistOnboardingState,
+  context: SpecialistInterviewContext = {},
+  confirmPassword = ""
+): boolean {
+  return (
+    getSpecialistInterviewBeatError(beat, state, context, confirmPassword) ==
+    null
+  );
+}
+
+function specialistInterviewReadyForPreview(
+  state: SpecialistOnboardingState,
+  context: SpecialistInterviewContext,
+  confirmPassword: string
+): boolean {
+  return listSpecialistInterviewBeats(context).every((beat) => {
+    if (beat.id === "preview") return true;
+    if (!isSpecialistInterviewBeatRequired(beat, state, context)) return true;
+    return isSpecialistInterviewBeatComplete(
+      beat,
+      state,
+      context,
+      confirmPassword
+    );
+  });
+}
+
+/** Last beat the applicant has reached. Incomplete required beats stop the path. */
+export function getSpecialistInterviewReachedBeatIndex(
+  currentBeatId: SpecialistInterviewBeatId,
+  state: SpecialistOnboardingState,
+  context: SpecialistInterviewContext = {},
+  confirmPassword = state.password
+): number {
+  const beats = listSpecialistInterviewBeats(context);
+  if (specialistInterviewReadyForPreview(state, context, confirmPassword)) {
+    return Math.max(0, beats.length - 1);
+  }
+  const currentIndex = beats.findIndex((beat) => beat.id === currentBeatId);
+  return Math.max(0, currentIndex);
+}
+
+/** Trail taps reopen a finished beat. Upcoming or incomplete beats stay locked. */
+export function canEditSpecialistInterviewBeat(
+  beatId: SpecialistInterviewBeatId,
+  currentBeatId: SpecialistInterviewBeatId,
+  state: SpecialistOnboardingState,
+  context: SpecialistInterviewContext = {},
+  confirmPassword = state.password
+): boolean {
+  if (beatId === currentBeatId) return false;
+  const beats = listSpecialistInterviewBeats(context);
+  const index = beats.findIndex((beat) => beat.id === beatId);
+  const beat = index >= 0 ? beats[index] : undefined;
+  if (!beat) return false;
+  if (!isSpecialistInterviewBeatComplete(beat, state, context, confirmPassword)) {
+    return false;
+  }
+  return (
+    index <=
+    getSpecialistInterviewReachedBeatIndex(
+      currentBeatId,
+      state,
+      context,
+      confirmPassword
+    )
+  );
 }
