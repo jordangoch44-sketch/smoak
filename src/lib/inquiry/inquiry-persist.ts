@@ -24,6 +24,7 @@ import {
   inquiryClosedMessage,
   inquiryPairIsBlocked,
 } from "@/lib/trust/inquiry-block";
+import { isSmoacWelcomeConversation } from "@/lib/inquiry/smoac-welcome-thread";
 
 function siteOrigin(): string {
   return getAuthSiteOrigin() ?? "https://smoac.com";
@@ -458,7 +459,7 @@ export async function persistInquiryReply(
         { specialistId: row.specialist_id, specialistUserId }
       );
     }
-  } else {
+  } else if (!isSmoacWelcomeConversation(row)) {
     const clientEmail = row.client_email.trim().toLowerCase();
     if (clientEmail.includes("@")) {
       const specialistUserId =

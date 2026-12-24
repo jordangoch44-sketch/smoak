@@ -27,6 +27,7 @@ Logical grouping for navigation (files stay at current paths until a dedicated m
 - `specialist-intro-video.ts` — Pro / PRO+ “Hi, I'm X” intro clip helpers (form ↔ Trainer)
 - `specialist-profile-welcome.ts` — every specialist login → incomplete tasks + membership/trial/boost prompt
 - `inquiry/specialist-welcome-inquiry.ts` — one-time SMOAC Team welcome thread in Inquiries (new specialists)
+- `inquiry/specialist-welcome-help-server.ts` — specialist help in that thread: in-app ack plus support email with Reply-To
 
 ## Specialist profile edit
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { persistInquiryReply } from "@/lib/inquiry/inquiry-persist";
+import { handleSpecialistWelcomeHelpReply } from "@/lib/inquiry/specialist-welcome-help-server";
+import { isSmoacWelcomeConversation } from "@/lib/inquiry/smoac-welcome-thread";
 import { sendInquiryMessagePush } from "@/lib/push/inquiry-push";
 import { isConsultationDecisionBody } from "@/lib/consultation-request";
 import { validateThreadMessage } from "@/lib/inquiry/inquiry-message-body";
@@ -126,6 +128,15 @@ export async function POST(request: Request) {
 
   if (!result.ok) {
     return NextResponse.json(result, { status: 502 });
+  }
+
+  if (senderRole === "specialist" && isSmoacWelcomeConversation(row)) {
+    await handleSpecialistWelcomeHelpReply({
+      supabase,
+      conversation: row,
+      specialistUserId: user.id,
+      message: validation.message,
+    });
   }
 
   const recipientId =

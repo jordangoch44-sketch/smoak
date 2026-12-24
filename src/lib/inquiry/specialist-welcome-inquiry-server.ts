@@ -44,7 +44,7 @@ async function findAuthUserByEmail(
   return null;
 }
 
-async function resolveSmoacTeamUserId(
+export async function resolveSmoacTeamUserId(
   service: NonNullable<ReturnType<typeof createSupabaseServiceClient>>
 ): Promise<string | null> {
   const configured = process.env.SMOAC_TEAM_USER_ID?.trim();

@@ -5,6 +5,7 @@ import {
 } from "@/lib/auth/marketplace-auth";
 import { trackInquiryEvent } from "@/lib/inquiry/inquiry-analytics";
 import {
+  getLocalInquiryRecord,
   saveLocalInquiry,
   saveLocalReply,
 } from "@/lib/inquiry/inquiry-local-store";
@@ -23,6 +24,11 @@ import {
   inquiryThreadHref,
   isSmoacWelcomeConversationId,
 } from "@/lib/inquiry/inquiry-paths";
+import {
+  SMOAC_TEAM_LOCAL_USER_ID,
+  SMOAC_WELCOME_HELP_ACK_BODY,
+  shouldAcknowledgeSmoacWelcomeHelp,
+} from "@/lib/inquiry/smoac-welcome-thread";
 import {
   validateInquiryDraft,
   type PendingInquiryDraft,
@@ -341,6 +347,23 @@ export async function submitInquiryReply(input: {
         inquiryTopics: [],
       });
     } else {
+      if (
+        input.senderRole === "specialist" &&
+        isSmoacWelcomeConversationId(local.conversationId)
+      ) {
+        const record = getLocalInquiryRecord(local.conversationId);
+        const lastTeamBody = [...(record?.messages ?? [])]
+          .reverse()
+          .find((message) => message.sender_role === "client")?.body;
+        if (shouldAcknowledgeSmoacWelcomeHelp(lastTeamBody)) {
+          saveLocalReply({
+            conversationId: local.conversationId,
+            senderUserId: SMOAC_TEAM_LOCAL_USER_ID,
+            senderRole: "client",
+            message: SMOAC_WELCOME_HELP_ACK_BODY,
+          });
+        }
+      }
       dispatchInquiryUpdated();
     }
     return {
