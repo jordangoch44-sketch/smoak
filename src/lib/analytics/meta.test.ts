@@ -62,6 +62,31 @@ describe("meta attribution capture", () => {
     assert.equal(next.last.fbclid, null);
   });
 
+  it("replaces an untagged first touch when a tagged visit arrives", () => {
+    captureAttribution("");
+    const organic = readStoredAttribution();
+    assert.equal(organic.first.utm_source, null);
+    assert.equal(organic.first.utm_campaign, null);
+
+    captureAttribution(
+      "?utm_source=instagram&utm_medium=paid&utm_campaign=specialist-recruiting"
+    );
+    const tagged = readStoredAttribution();
+    assert.equal(tagged.first.utm_source, "instagram");
+    assert.equal(tagged.first.utm_campaign, "specialist-recruiting");
+    assert.equal(tagged.last.utm_source, "instagram");
+
+    const fields = attributionProfileFields();
+    assert.equal(fields.first_utm_source, "instagram");
+    assert.equal(fields.first_utm_campaign, "specialist-recruiting");
+
+    /* A later tagged visit must not displace the tagged first touch. */
+    captureAttribution("?utm_source=google&utm_medium=cpc&utm_campaign=brand");
+    const after = readStoredAttribution();
+    assert.equal(after.first.utm_source, "instagram");
+    assert.equal(after.last.utm_source, "google");
+  });
+
   it("does not overwrite last-touch on an untagged visit", () => {
     captureAttribution("?utm_source=instagram&utm_campaign=spring");
     captureAttribution("");

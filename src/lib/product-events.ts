@@ -98,9 +98,9 @@ export function trackProductEvent(
   let utmSource: string | null = null;
   let utmCampaign: string | null = null;
   try {
-    const { first } = readStoredAttribution();
-    utmSource = first.utm_source;
-    utmCampaign = first.utm_campaign;
+    const { first, last } = readStoredAttribution();
+    utmSource = first.utm_source ?? last.utm_source;
+    utmCampaign = first.utm_campaign ?? last.utm_campaign;
   } catch {
     /* attribution is best-effort */
   }

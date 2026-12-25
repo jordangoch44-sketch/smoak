@@ -286,7 +286,9 @@ function setLocalFlag(key: string): void {
   }
 }
 
-/** Capture UTMs / fbclid. First-touch is write-once; last-touch updates on tagged visits. */
+/** Capture UTMs / fbclid. First-touch is the first tagged touch: an untagged
+ * first visit is replaced when a tagged visit arrives. Last-touch updates on
+ * tagged visits. */
 export function captureAttribution(search?: string): StoredAttribution | null {
   if (!isBrowser()) return null;
   try {
@@ -336,6 +338,21 @@ export function captureAttribution(search?: string): StoredAttribution | null {
         FIRST_LANDING_KEY,
         clampUrl(`${window.location.pathname}${window.location.search}`)
       );
+    } else if (!touchHasTags(existingFirst) && touchHasTags(incoming)) {
+      /* The stored first touch came from an untagged visit — the first
+       * tagged touch takes over as first-touch so an ad click is not
+       * stuck behind an earlier organic visit. */
+      writeJson(FIRST_KEY, incoming);
+      writeString(FIRST_REFERRER_KEY, currentReferrer());
+      writeString(
+        FIRST_LANDING_KEY,
+        clampUrl(`${window.location.pathname}${window.location.search}`)
+      );
+      try {
+        window.localStorage.setItem(FIRST_SEEN_KEY, now);
+      } catch {
+        /* ignore */
+      }
     }
 
     if (touchHasTags(incoming)) {
