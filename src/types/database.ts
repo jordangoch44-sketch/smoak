@@ -68,6 +68,8 @@ export interface ProfileRow {
   first_fbclid?: string | null;
   last_fbclid?: string | null;
   first_seen_at?: string | null;
+  first_referrer?: string | null;
+  first_landing_page?: string | null;
   created_at: string;
   updated_at: string;
 }
