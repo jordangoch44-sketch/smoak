@@ -19,6 +19,8 @@ const ATTRIBUTION_COLUMNS = [
   "first_fbclid",
   "last_fbclid",
   "first_seen_at",
+  "first_referrer",
+  "first_landing_page",
 ] as const;
 
 function isMissingColumnError(message: string): boolean {
@@ -63,6 +65,8 @@ export async function persistSignupAttribution(
       "first_utm_term",
       "first_fbclid",
       "first_seen_at",
+      "first_referrer",
+      "first_landing_page",
     ] as const;
     for (const key of firstKeys) {
       const already =

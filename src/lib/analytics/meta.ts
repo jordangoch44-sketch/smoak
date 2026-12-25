@@ -28,11 +28,15 @@ export interface StoredAttribution {
   first: AttributionTouch;
   last: AttributionTouch;
   first_seen_at: string;
+  first_referrer: string | null;
+  first_landing_page: string | null;
 }
 
 const FIRST_KEY = "smoac_attr_first";
 const LAST_KEY = "smoac_attr_last";
 const FIRST_SEEN_KEY = "smoac_attr_first_seen_at";
+const FIRST_REFERRER_KEY = "smoac_attr_first_referrer";
+const FIRST_LANDING_KEY = "smoac_attr_first_landing_page";
 const COMPLETE_REG_PREFIX = "smoac_meta_complete_reg:";
 const SIGNUP_STARTED_PREFIX = "smoac_meta_signup_started:";
 const PROFILE_COMPLETED_PREFIX = "smoac_meta_profile_completed:";
@@ -46,6 +50,8 @@ const UTM_KEYS = [
 ] as const;
 
 const MAX_ATTR_LEN = 200;
+const MAX_URL_LEN = 500;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 let lastPageViewKey: string | null = null;
 let lastViewContentKey: string | null = null;
@@ -96,6 +102,41 @@ function clampAttr(value: string | null | undefined): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   return trimmed.slice(0, MAX_ATTR_LEN);
+}
+
+function clampUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, MAX_URL_LEN);
+}
+
+function currentReferrer(): string | null {
+  try {
+    return typeof document !== "undefined"
+      ? clampUrl(document.referrer)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function readString(key: string): string | null {
+  if (!isBrowser()) return null;
+  try {
+    return clampUrl(window.localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function writeString(key: string, value: string | null): void {
+  if (!isBrowser() || !value) return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* storage blocked — attribution is best-effort */
+  }
 }
 
 function publicArea(value: string | null | undefined): string | undefined {
@@ -259,6 +300,25 @@ export function captureAttribution(search?: string): StoredAttribution | null {
     } catch {
       firstSeen = "";
     }
+    if (firstSeen) {
+      const firstSeenMs = Date.parse(firstSeen);
+      if (
+        !Number.isNaN(firstSeenMs) &&
+        Date.now() - firstSeenMs > THIRTY_DAYS_MS
+      ) {
+        /* First touch is stale — clear it and start a fresh first touch. */
+        try {
+          window.localStorage.removeItem(FIRST_KEY);
+          window.localStorage.removeItem(LAST_KEY);
+          window.localStorage.removeItem(FIRST_SEEN_KEY);
+          window.localStorage.removeItem(FIRST_REFERRER_KEY);
+          window.localStorage.removeItem(FIRST_LANDING_KEY);
+        } catch {
+          /* ignore */
+        }
+        firstSeen = "";
+      }
+    }
     if (!firstSeen) {
       firstSeen = now;
       try {
@@ -271,6 +331,11 @@ export function captureAttribution(search?: string): StoredAttribution | null {
     const existingFirst = readTouch(FIRST_KEY);
     if (!existingFirst) {
       writeJson(FIRST_KEY, incoming);
+      writeString(FIRST_REFERRER_KEY, currentReferrer());
+      writeString(
+        FIRST_LANDING_KEY,
+        clampUrl(`${window.location.pathname}${window.location.search}`)
+      );
     }
 
     if (touchHasTags(incoming)) {
@@ -300,6 +365,8 @@ export function readStoredAttribution(): StoredAttribution {
     first,
     last,
     first_seen_at: firstSeen || new Date().toISOString(),
+    first_referrer: readString(FIRST_REFERRER_KEY),
+    first_landing_page: readString(FIRST_LANDING_KEY),
   };
 }
 
@@ -311,6 +378,8 @@ export function attributionProfileFields(): Record<string, string | null> {
         first: emptyTouch(),
         last: emptyTouch(),
         first_seen_at: "",
+        first_referrer: null,
+        first_landing_page: null,
       };
   const hasAny =
     touchHasTags(stored.first) ||
@@ -330,6 +399,8 @@ export function attributionProfileFields(): Record<string, string | null> {
     first_fbclid: stored.first.fbclid,
     last_fbclid: stored.last.fbclid,
     first_seen_at: hasAny && stored.first_seen_at ? stored.first_seen_at : null,
+    first_referrer: stored.first_referrer,
+    first_landing_page: stored.first_landing_page,
   };
 }
 
@@ -376,11 +447,16 @@ export function trackCompleteRegistration(params: {
   const flag = `${COMPLETE_REG_PREFIX}${dedupeId}`;
   if (localFlag(flag)) return;
   setLocalFlag(flag);
-  trackStandard("CompleteRegistration", {
+  const payload: Record<string, unknown> = {
     user_type: params.user_type,
     registration_method: params.registration_method,
     status: true,
-  });
+  };
+  const { first } = readStoredAttribution();
+  if (first.utm_source) payload.utm_source = first.utm_source;
+  if (first.utm_medium) payload.utm_medium = first.utm_medium;
+  if (first.utm_campaign) payload.utm_campaign = first.utm_campaign;
+  trackStandard("CompleteRegistration", payload);
 }
 
 export function trackSpecialistProfileCompleted(params?: {
