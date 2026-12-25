@@ -26,6 +26,7 @@ import {
   saveSpecialistApplicationAsync,
 } from "@/lib/specialist-application-storage";
 import { ensureUniqueApplicationSlug } from "@/lib/specialist-public-slug";
+import { trackProfilePublished } from "@/lib/product-events";
 import type { AdminApplicationStatusLabel } from "@/types/admin";
 import type {
   ProfileStatus,
@@ -368,6 +369,9 @@ export async function activateSpecialistFromApplicationAsync(
   } catch (err) {
     console.warn("[SMOAC EMAIL] Approval email dispatch skipped:", err);
   }
+
+  /* Profile is live on the Marketplace — record the funnel's final stage. */
+  trackProfilePublished();
 
   return { ok: true, application: approved };
 }

@@ -40,6 +40,7 @@ import {
   trackCompleteRegistration,
 } from "@/lib/analytics/meta";
 import { persistSignupAttribution } from "@/lib/analytics/persist-signup-attribution";
+import { trackSignupCompleted } from "@/lib/product-events";
 import { getDashboardPathForRole } from "@/lib/auth-routes";
 import { resetAuthSessionCache, setAuthSession } from "@/lib/auth-session-store";
 import { clearAuthClientState } from "@/lib/auth/clear-auth-client-state";
@@ -62,6 +63,9 @@ function recordSignupConversion(
       registration_method: "email",
       userId,
     });
+    /* Funnel-report event only — registrations are counted from the
+     * pixel / attribution flow above, never from this event. */
+    trackSignupCompleted(metaUserTypeFromRole(role));
   } catch {
     /* never block sign-up */
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CreateAccountPageSkeleton } from "@/components/auth/CreateAccountPageSkeleton";
@@ -42,6 +42,10 @@ import { cn } from "@/lib/utils";
 import { SpecialistOnboardingWizard } from "@/components/auth/specialist/SpecialistOnboardingWizard";
 import { persistFounding50InviteSession } from "@/lib/founding-50-invite";
 import { trackSignupStarted } from "@/lib/analytics/meta";
+import {
+  createOnboardingTracker,
+  type OnboardingTracker,
+} from "@/lib/product-events";
 import { MetaViewContent } from "@/components/analytics/MetaViewContent";
 
 type WizardStep = 1 | 2;
@@ -202,6 +206,11 @@ export function CreateAccountWizardClient({
   const [showSpecialistOnboarding, setShowSpecialistOnboarding] = useState(
     () => initialAccountType === "specialist"
   );
+  const consumerTrackerRef = useRef<OnboardingTracker | null>(null);
+  if (!consumerTrackerRef.current) {
+    consumerTrackerRef.current = createOnboardingTracker("consumer");
+  }
+  const consumerFunnelStartedRef = useRef(false);
 
   useEffect(() => {
     if (!initialFoundingInvite) return;
@@ -290,6 +299,19 @@ export function CreateAccountWizardClient({
     }
     if (step >= 2 && state.accountType === "client") {
       trackSignupStarted("consumer");
+      /* Product analytics: the client path is known once step 2 shows, so
+       * the account-type step is recorded here (viewed + completed, in
+       * order) before the account-details step view. */
+      if (!consumerFunnelStartedRef.current) {
+        consumerFunnelStartedRef.current = true;
+        const tracker = consumerTrackerRef.current;
+        if (tracker) {
+          tracker.start();
+          tracker.viewStep("account-type", 0);
+          tracker.completeCurrentStep();
+          tracker.viewStep("account-details", 1);
+        }
+      }
     }
   }, [showSpecialistOnboarding, step, state.accountType]);
 
@@ -392,6 +414,8 @@ export function CreateAccountWizardClient({
       }
 
       if (signUpResult.ok === true) {
+        consumerTrackerRef.current?.completeCurrentStep();
+        consumerTrackerRef.current?.finish();
         await hydrateClientLocationFromSession(signUpResult.session);
         void sendClientWelcomeEmail({
           to: signUpResult.session.email,

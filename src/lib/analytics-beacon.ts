@@ -3,7 +3,10 @@
  * Keeps anonymous capture intact while avoiding browser→*.supabase.co inserts.
  */
 export function postAnalyticsBeacon(
-  path: "/api/analytics/site-visit" | "/api/analytics/engagement",
+  path:
+    | "/api/analytics/site-visit"
+    | "/api/analytics/engagement"
+    | "/api/analytics/events",
   body: Record<string, unknown>
 ): void {
   if (typeof window === "undefined") return;
@@ -32,3 +35,4 @@ export function postAnalyticsBeacon(
   }
   window.setTimeout(send, 0);
 }
+
