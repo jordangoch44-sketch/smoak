@@ -67,6 +67,10 @@ import { getAuthSessionSnapshot } from "@/lib/auth-session-store";
 import { ApplicationSubmitError } from "@/lib/specialist-application-validation";
 import { submitSpecialistApplication } from "@/lib/specialist-application-submit";
 import {
+  createOnboardingTracker,
+  type OnboardingTracker,
+} from "@/lib/product-events";
+import {
   clearSpecialistOnboardingDraft,
   findSpecialistApplicationByEmail,
   findSpecialistApplicationByUserId,
@@ -236,6 +240,10 @@ export function SpecialistOnboardingWizard({
   const [highlightBeatId, setHighlightBeatId] =
     useState<SpecialistInterviewBeatId | null>(null);
   const trailHighlightTimerRef = useRef<number | null>(null);
+  const onboardingTrackerRef = useRef<OnboardingTracker | null>(null);
+  if (!onboardingTrackerRef.current) {
+    onboardingTrackerRef.current = createOnboardingTracker("specialist");
+  }
   const cardViewportRef = useRef<HTMLDivElement>(null);
   const lastAdvanceAtRef = useRef(0);
   const stateRef = useRef(state);
@@ -680,6 +688,15 @@ export function SpecialistOnboardingWizard({
     return () => window.clearTimeout(timer);
   }, [currentBeatId]);
 
+  /* Product analytics: onboarding start + per-beat views (deduped by the tracker). */
+  useEffect(() => {
+    if (!draftReady) return;
+    const tracker = onboardingTrackerRef.current;
+    if (!tracker) return;
+    tracker.start();
+    tracker.viewStep(currentBeatId, beatIndex);
+  }, [draftReady, currentBeatId, beatIndex]);
+
   /* Each Continue / Back question should land at the heading — not the CTA. */
   useLayoutEffect(() => {
     if (!draftReady || keyboardOpenRef.current) return;
@@ -787,6 +804,9 @@ export function SpecialistOnboardingWizard({
     const resolved = resolveSpecialistInterviewBeatId(nextId) ?? nextId;
     holdCompactThroughAdvance();
     if (resolved === beatId) return;
+    if (motion === "forward") {
+      onboardingTrackerRef.current?.completeCurrentStep();
+    }
     const focused = document.activeElement;
     if (focused instanceof HTMLElement) focused.blur();
     lastAdvanceAtRef.current = performance.now();
@@ -1264,6 +1284,8 @@ export function SpecialistOnboardingWizard({
         zip: state.zipCode,
         userId,
       });
+      onboardingTrackerRef.current?.completeCurrentStep();
+      onboardingTrackerRef.current?.finish();
       void persistSignupAttribution(userId);
 
       showToast({

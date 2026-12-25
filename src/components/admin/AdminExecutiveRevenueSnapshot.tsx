@@ -22,6 +22,10 @@ import type {
   AdminWeeklyCount,
 } from "@/types/admin-platform-pulse";
 import { cn } from "@/lib/utils";
+import type {
+  OnboardingFunnel,
+  ProductAnalyticsReport,
+} from "@/lib/admin-product-analytics";
 
 interface AdminExecutiveRevenueSnapshotProps {
   /** Bump pulse refresh when specialists change in-session */
@@ -726,6 +730,244 @@ function TrafficDeepPanel({
   return createPortal(sheet, document.body);
 }
 
+const FUNNEL_STAGE_LABELS: Record<string, string> = {
+  started: "Started onboarding",
+  completed: "Completed onboarding",
+  profile_published: "Profile published",
+  "professional-type": "Professional type",
+  "full-name": "Name & gender",
+  "business-name": "Business & title",
+  email: "Email & password",
+  phone: "Phone",
+  photo: "Photo",
+  "service-type": "Service type",
+  location: "Location",
+  street: "Facility",
+  "service-area": "Service area",
+  specialties: "Specialties",
+  bio: "Bio",
+  "training-options": "Training options",
+  pricing: "Pricing",
+  preview: "Preview & submit",
+  "account-type": "Account type",
+  "account-details": "Account details",
+};
+
+function funnelStageLabel(stage: string): string {
+  return FUNNEL_STAGE_LABELS[stage] ?? stage;
+}
+
+function formatSeconds(seconds: number | null): string {
+  if (seconds == null) return "—";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return rest > 0 ? `${minutes}m ${rest}s` : `${minutes}m`;
+}
+
+function OnboardingFunnelTable({ funnel }: { funnel: OnboardingFunnel }) {
+  return (
+    <div className="admin-traffic-deep__section">
+      <h4 className="admin-traffic-deep__section-title">
+        {funnel.user_type === "specialist" ? "Specialist" : "Consumer"}{" "}
+        onboarding
+      </h4>
+      {funnel.started === 0 ? (
+        <p className="admin-empty">No onboarding starts in this range yet.</p>
+      ) : (
+        <ul className="admin-traffic-deep__paths">
+          {funnel.stages.map((stage) => {
+            const isWorst =
+              funnel.worst_drop_stage === stage.stage &&
+              stage.stage !== "started";
+            return (
+              <li
+                key={stage.stage}
+                className="admin-traffic-deep__path"
+                style={
+                  isWorst
+                    ? {
+                        background: "rgba(248, 113, 113, 0.14)",
+                        borderRadius: 8,
+                        paddingInline: 8,
+                      }
+                    : undefined
+                }
+              >
+                <code className="admin-traffic-deep__path-code">
+                  {funnelStageLabel(stage.stage)}
+                  {isWorst ? " — biggest drop-off" : ""}
+                </code>
+                <span>
+                  {stage.count.toLocaleString()}
+                  {stage.drop_percent != null && stage.drop_percent > 0
+                    ? ` (−${stage.drop_percent.toFixed(1)}%)`
+                    : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {funnel.user_type === "specialist" && funnel.signup_completed > 0 ? (
+        <p className="admin-traffic-popover__note">
+          {funnel.signup_completed.toLocaleString()} registrations completed in
+          this range.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Onboarding funnel + page analytics, fed by /api/admin/product-analytics.
+ * Lives at the bottom of the Overview snapshot; range pills mirror the
+ * traffic deep dive's 7 / 30 / 90 day windows.
+ */
+function ProductAnalyticsPanel() {
+  const [range, setRange] = useState<AdminTrafficRangeDays>(30);
+  const [report, setReport] = useState<ProductAnalyticsReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(false);
+    void fetch(`/api/admin/product-analytics?days=${range}`, {
+      credentials: "include",
+    })
+      .then(async (res) => {
+        const body = (await res.json()) as {
+          ok?: boolean;
+          analytics?: ProductAnalyticsReport;
+        };
+        if (cancelled) return;
+        if (!res.ok || !body.ok || !body.analytics) {
+          setError(true);
+          return;
+        }
+        setReport(body.analytics);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
+
+  return (
+    <div className="admin-traffic-deep" aria-busy={loading || undefined}>
+      <div className="admin-traffic-deep__section">
+        <h4 className="admin-traffic-deep__section-title">
+          Onboarding &amp; pages
+        </h4>
+        <div
+          className="admin-traffic-range"
+          role="tablist"
+          aria-label="Date range"
+        >
+          {TRAFFIC_RANGES.map((days) => (
+            <button
+              key={days}
+              type="button"
+              role="tab"
+              aria-selected={range === days}
+              className={cn(
+                "admin-traffic-range__option smoac-control",
+                range === days && "is-selected"
+              )}
+              onClick={() => setRange(days)}
+            >
+              {days} days
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error ? (
+        <p className="admin-empty admin-traffic-deep__section">
+          Product analytics could not be loaded.
+        </p>
+      ) : null}
+
+      {!error && report ? (
+        <>
+          {report.onboarding_funnel.map((funnel) => (
+            <OnboardingFunnelTable key={funnel.user_type} funnel={funnel} />
+          ))}
+
+          <div className="admin-traffic-deep__section">
+            <h4 className="admin-traffic-deep__section-title">
+              Onboarding time
+            </h4>
+            <p className="admin-empty">
+              {report.onboarding_time.completions > 0
+                ? `${report.onboarding_time.completions.toLocaleString()} completions · median ${formatSeconds(report.onboarding_time.median_seconds)} · average ${formatSeconds(report.onboarding_time.avg_seconds)}`
+                : "No completed onboardings in this range yet."}
+            </p>
+          </div>
+
+          {report.top_pages.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">Top pages</h4>
+              <ul className="admin-traffic-deep__paths">
+                {report.top_pages.map((row) => (
+                  <li key={row.path} className="admin-traffic-deep__path">
+                    <code className="admin-traffic-deep__path-code">
+                      {row.path}
+                    </code>
+                    <span>
+                      {row.views.toLocaleString()} views ·{" "}
+                      {row.unique_sessions.toLocaleString()} sessions
+                      {row.avg_time_on_page_seconds != null
+                        ? ` · avg ${formatSeconds(row.avg_time_on_page_seconds)}`
+                        : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {report.top_exit_pages.length > 0 ? (
+            <div className="admin-traffic-deep__section">
+              <h4 className="admin-traffic-deep__section-title">
+                Top exit pages
+              </h4>
+              <ul className="admin-traffic-deep__paths">
+                {report.top_exit_pages.map((row) => (
+                  <li key={row.path} className="admin-traffic-deep__path">
+                    <code className="admin-traffic-deep__path-code">
+                      {row.path}
+                    </code>
+                    <span>
+                      {row.exits.toLocaleString()} exits
+                      {row.exit_rate != null
+                        ? ` · ${row.exit_rate.toFixed(1)}% exit rate`
+                        : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {!error && !report && loading ? (
+        <p className="admin-empty admin-traffic-deep__section">
+          Loading product analytics…
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Luxury dark SMOAC Executive Snapshot Overview.
  * Matches exact high-end aesthetic from reference design.
@@ -1352,6 +1594,8 @@ export function AdminExecutiveRevenueSnapshot({
           </div>
         </article>
       </div>
+
+      <ProductAnalyticsPanel />
 
       <TrafficDeepPanel
         open={trafficOpen}

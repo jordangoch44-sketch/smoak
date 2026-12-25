@@ -12,6 +12,14 @@ import {
   listDayKeys,
   zonedDayStart,
 } from "@/lib/specialist-analytics-series";
+import {
+  buildProductAnalyticsReport,
+  type OnboardingFunnel,
+  type OnboardingTimeReport,
+  type ProductEventRow,
+  type TopExitPageRow,
+  type TopPageRow,
+} from "@/lib/admin-product-analytics";
 
 export const ANALYTICS_DEFAULT_DAYS = 30;
 export const ANALYTICS_MIN_DAYS = 1;
@@ -73,6 +81,12 @@ export interface AdminReadonlyAnalytics {
     utm_source: string | null;
     utm_campaign: string | null;
   }>;
+  /** null until the product_events table exists / has data access. */
+  onboarding_funnel: OnboardingFunnel[] | null;
+  top_pages: TopPageRow[];
+  top_exit_pages: TopExitPageRow[];
+  /** null until the product_events table exists / has data access. */
+  onboarding_time: OnboardingTimeReport | null;
 }
 
 export interface RoleSignupRow {
@@ -258,6 +272,13 @@ export function buildReadonlyAnalyticsPayload(input: {
   profiles: ProfileSignupRow[];
   liveSpecialists: LiveSpecialistRow[];
   utmAvailable: boolean;
+  /** Pre-aggregated product_events report; null when unavailable. */
+  productAnalytics?: {
+    onboarding_funnel: OnboardingFunnel[];
+    top_pages: TopPageRow[];
+    top_exit_pages: TopExitPageRow[];
+    onboarding_time: OnboardingTimeReport;
+  } | null;
 }): AdminReadonlyAnalytics {
   const windowStart = zonedDayStart(
     listDayKeys(input.now, input.windowDays)[0] ??
@@ -398,6 +419,10 @@ export function buildReadonlyAnalyticsPayload(input: {
       ),
     },
     recent_signups: recent,
+    onboarding_funnel: input.productAnalytics?.onboarding_funnel ?? null,
+    top_pages: input.productAnalytics?.top_pages ?? [],
+    top_exit_pages: input.productAnalytics?.top_exit_pages ?? [],
+    onboarding_time: input.productAnalytics?.onboarding_time ?? null,
   };
 }
 
@@ -456,6 +481,7 @@ export async function buildAdminReadonlyAnalytics(
     roles,
     profilesResult,
     liveSpecialists,
+    productEventRows,
   ] = await Promise.all([
     countExact(supabase, "profiles"),
     countExact(supabase, "user_roles", (q) => q.eq("role", "specialist")),
@@ -496,6 +522,13 @@ export async function buildAdminReadonlyAnalytics(
       "user_id, neighborhood, zip_code, city, profession",
       (q) => q.eq("status", "approved")
     ),
+    /* Null when the product_events migration has not landed yet. */
+    fetchCappedRows<ProductEventRow>(
+      supabase,
+      "product_events",
+      "occurred_at, event_type, user_type, session_id, path, step_id, step_index, duration_seconds",
+      (q) => q.gte("occurred_at", windowStartIso)
+    ),
   ]);
 
   return buildReadonlyAnalyticsPayload({
@@ -522,5 +555,9 @@ export async function buildAdminReadonlyAnalytics(
     profiles: profilesResult?.rows ?? [],
     liveSpecialists: liveSpecialists ?? [],
     utmAvailable: profilesResult?.utmAvailable ?? false,
+    productAnalytics: productEventRows
+      ? buildProductAnalyticsReport(productEventRows)
+      : null,
   });
 }
+

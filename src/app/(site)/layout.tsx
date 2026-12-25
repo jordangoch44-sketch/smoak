@@ -8,6 +8,7 @@ import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { PullToRefresh } from "@/components/layout/PullToRefresh";
 import { SiteRouteScrollHygiene } from "@/components/layout/SiteRouteScrollHygiene";
 import { SiteVisitTracker } from "@/components/layout/SiteVisitTracker";
+import { ProductAnalyticsTracker } from "@/components/layout/ProductAnalyticsTracker";
 import { SiteLocationGate } from "@/components/layout/SiteLocationGate";
 import { IpLocationHintBoot } from "@/components/layout/IpLocationHintBoot";
 import { AppProviders } from "@/components/providers/AppProviders";
@@ -64,6 +65,7 @@ export default function SiteLayout({
       <ToastProvider>
         <AppProviders supabaseConfigured={isSupabaseConfigured()}>
           <SiteVisitTracker />
+          <ProductAnalyticsTracker />
           <SiteRouteScrollHygiene />
           <PullToRefresh />
           <IpLocationHintBoot />
