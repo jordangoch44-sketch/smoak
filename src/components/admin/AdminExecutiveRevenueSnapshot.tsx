@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AdminDonutChart } from "@/components/admin/charts/AdminDonutChart";
+import { GlidePill, useGlidePillId } from "@/components/ui/GlidePill";
 import { formatBillingCents } from "@/lib/admin-specialist-billing-service";
 import { useBlockingModalOpen } from "@/hooks/useBlockingModalOpen";
 import {
@@ -438,6 +439,7 @@ function TrafficDeepPanel({
 }) {
   useBlockingModalOpen(open);
   const titleId = useId();
+  const rangeGlideId = useGlidePillId();
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -513,7 +515,15 @@ function TrafficDeepPanel({
                     )}
                     onClick={() => onRangeChange(days)}
                   >
-                    {days} days
+                    {range === days ? (
+                      <GlidePill
+                        groupId={rangeGlideId}
+                        className="admin-traffic-range__pill"
+                      />
+                    ) : null}
+                    <span className="admin-traffic-range__label">
+                      {days} days
+                    </span>
                   </button>
                 ))}
               </div>
@@ -823,6 +833,7 @@ function SpecialistOnboardingSummary({
  * funnel and page data are still collected and served by the API.
  */
 function ProductAnalyticsPanel() {
+  const rangeGlideId = useGlidePillId();
   const [range, setRange] = useState<AdminTrafficRangeDays>(30);
   const [report, setReport] = useState<ProductAnalyticsReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -885,7 +896,13 @@ function ProductAnalyticsPanel() {
               )}
               onClick={() => setRange(days)}
             >
-              {days} days
+              {range === days ? (
+                <GlidePill
+                  groupId={rangeGlideId}
+                  className="admin-traffic-range__pill"
+                />
+              ) : null}
+              <span className="admin-traffic-range__label">{days} days</span>
             </button>
           ))}
         </div>
@@ -938,6 +955,7 @@ export function AdminExecutiveRevenueSnapshot({
   const [calendarSpan, setCalendarSpan] = useState<
     typeof ADMIN_CALENDAR_DAYS | typeof ADMIN_CALENDAR_MONTH_DAYS
   >(ADMIN_CALENDAR_DAYS);
+  const calendarGlideId = useGlidePillId();
   const [spanMenuOpen, setSpanMenuOpen] = useState(false);
   const [monthActivity, setMonthActivity] = useState<AdminActivityCalendar | null>(null);
   const [monthLoading, setMonthLoading] = useState(false);
@@ -1339,7 +1357,13 @@ export function AdminExecutiveRevenueSnapshot({
                   aria-pressed={calendarSpan === ADMIN_CALENDAR_DAYS}
                   onClick={() => selectCalendarSpan(ADMIN_CALENDAR_DAYS)}
                 >
-                  10 days
+                  {calendarSpan === ADMIN_CALENDAR_DAYS ? (
+                    <GlidePill
+                      groupId={calendarGlideId}
+                      className="admin-traffic-range__pill"
+                    />
+                  ) : null}
+                  <span className="admin-traffic-range__label">10 days</span>
                 </button>
                 <button
                   type="button"
@@ -1350,7 +1374,13 @@ export function AdminExecutiveRevenueSnapshot({
                   aria-pressed={calendarSpan === ADMIN_CALENDAR_MONTH_DAYS}
                   onClick={() => selectCalendarSpan(ADMIN_CALENDAR_MONTH_DAYS)}
                 >
-                  30 days
+                  {calendarSpan === ADMIN_CALENDAR_MONTH_DAYS ? (
+                    <GlidePill
+                      groupId={calendarGlideId}
+                      className="admin-traffic-range__pill"
+                    />
+                  ) : null}
+                  <span className="admin-traffic-range__label">30 days</span>
                 </button>
               </div>
             ) : (
@@ -1591,3 +1621,4 @@ export function AdminExecutiveRevenueSnapshot({
     </section>
   );
 }
+

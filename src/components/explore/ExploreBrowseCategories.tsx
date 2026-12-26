@@ -17,6 +17,7 @@ import {
 } from "@/lib/explore-browse-categories";
 import type { TrainerFilters } from "@/types";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { GlidePill, useGlidePillId } from "@/components/ui/GlidePill";
 import { cn, withSlashLineBreak } from "@/lib/utils";
 
 const CATEGORY_ICONS: Record<
@@ -51,6 +52,7 @@ export function ExploreBrowseCategories({
   className,
   variant = "page",
 }: ExploreBrowseCategoriesProps) {
+  const glideGroupId = useGlidePillId();
   const isDrawer = variant === "drawer";
 
   return (
@@ -97,6 +99,12 @@ export function ExploreBrowseCategories({
               onActivate={() => onSelect(category)}
               aria-pressed={isActive}
             >
+              {isActive ? (
+                <GlidePill
+                  groupId={glideGroupId}
+                  className="explore-browse__card-pill"
+                />
+              ) : null}
               <span className="explore-browse__card-icon" aria-hidden>
                 <Icon className="explore-browse__card-svg" />
               </span>
@@ -110,3 +118,4 @@ export function ExploreBrowseCategories({
     </section>
   );
 }
+
