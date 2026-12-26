@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { cn } from "@/lib/utils";
 
 export type ProfileSheetTabId =
@@ -30,6 +31,65 @@ const TABS: {
   { id: "faqs", label: "FAQs", ariaLabel: "FAQs" },
 ];
 
+type TabBox = { x: number; width: number };
+
+const GLIDE_MS = 460;
+const GLIDE_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+function measureActiveTab(list: HTMLElement): TabBox | null {
+  const active = list.querySelector<HTMLElement>(
+    '[role="tab"][aria-selected="true"]'
+  );
+  if (!active || active.offsetWidth < 1) return null;
+  return { x: active.offsetLeft, width: active.offsetWidth };
+}
+
+function readPillBox(list: HTMLElement, pill: HTMLElement): TabBox | null {
+  const listBox = list.getBoundingClientRect();
+  const pillBox = pill.getBoundingClientRect();
+  if (pillBox.width < 1) return null;
+  return {
+    x: pillBox.left - listBox.left,
+    width: pillBox.width,
+  };
+}
+
+function paintPill(pill: HTMLElement, box: TabBox) {
+  pill.style.width = `${box.width}px`;
+  pill.style.transform = `translate3d(${box.x}px, 0, 0)`;
+}
+
+function boxesDiffer(a: TabBox, b: TabBox): boolean {
+  return Math.abs(a.x - b.x) > 0.5 || Math.abs(a.width - b.width) > 0.5;
+}
+
+function playPillGlide(pill: HTMLElement, from: TabBox, to: TabBox) {
+  pill.getAnimations().forEach((animation) => animation.cancel());
+  paintPill(pill, to);
+  const scale = to.width > 0 ? from.width / to.width : 1;
+  pill.animate(
+    [
+      {
+        transform: `translate3d(${from.x}px, 0, 0) scaleX(${scale})`,
+      },
+      {
+        transform: `translate3d(${(from.x + to.x) / 2}px, 0, 0) scaleX(${
+          (scale + 1) / 2
+        }) scaleY(0.86)`,
+        offset: 0.42,
+      },
+      {
+        transform: `translate3d(${to.x}px, 0, 0) scaleX(1.04) scaleY(1.04)`,
+        offset: 0.78,
+      },
+      {
+        transform: `translate3d(${to.x}px, 0, 0) scaleX(1) scaleY(1)`,
+      },
+    ],
+    { duration: GLIDE_MS, easing: GLIDE_EASING, fill: "none" }
+  );
+}
+
 interface ProfileSheetTabsProps {
   value: ProfileSheetTabId;
   onChange: (id: ProfileSheetTabId) => void;
@@ -50,11 +110,11 @@ export function ProfileSheetTabs({
   faqs = null,
 }: ProfileSheetTabsProps) {
   const baseId = useId();
+  const reduceMotion = usePrefersReducedMotion();
   const listRef = useRef<HTMLDivElement>(null);
-  const [indicator, setIndicator] = useState<{ x: number; width: number } | null>(
-    null
-  );
-  const [indicatorReady, setIndicatorReady] = useState(false);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const placedRef = useRef(false);
+  const [ready, setReady] = useState(false);
   const panels: Record<ProfileSheetTabId, ReactNode> = {
     overview,
     services,
@@ -96,22 +156,42 @@ export function ProfileSheetTabs({
 
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    const pill = pillRef.current;
+    if (!list || !pill) return;
 
-    const measure = () => {
-      const active = list.querySelector<HTMLElement>(
-        '[role="tab"][aria-selected="true"]'
-      );
-      if (!active) return;
-      setIndicator({ x: active.offsetLeft, width: active.offsetWidth });
-      setIndicatorReady(true);
+    const settle = (animate: boolean) => {
+      const next = measureActiveTab(list);
+      if (!next) return;
+
+      const running = pill
+        .getAnimations()
+        .some((animation) => animation.playState === "running");
+      if (!animate && running) return;
+
+      const from = placedRef.current ? readPillBox(list, pill) : null;
+      const shouldGlide =
+        animate &&
+        !reduceMotion &&
+        from != null &&
+        boxesDiffer(from, next);
+
+      if (shouldGlide && from) {
+        playPillGlide(pill, from, next);
+      } else {
+        pill.getAnimations().forEach((animation) => animation.cancel());
+        paintPill(pill, next);
+      }
+
+      placedRef.current = true;
+      setReady(true);
     };
 
-    measure();
-    const observer = new ResizeObserver(measure);
+    settle(true);
+
+    const observer = new ResizeObserver(() => settle(false));
     observer.observe(list);
     return () => observer.disconnect();
-  }, [value, visibleTabKey]);
+  }, [value, visibleTabKey, reduceMotion]);
 
   return (
     <div className="profile-sheet-tabs">
@@ -121,19 +201,14 @@ export function ProfileSheetTabs({
         role="tablist"
         aria-label="Specialist profile sections"
       >
-        {indicator ? (
-          <span
-            className={cn(
-              "profile-sheet-tabs__indicator",
-              indicatorReady && "profile-sheet-tabs__indicator--ready"
-            )}
-            style={{
-              width: indicator.width,
-              transform: `translate3d(${indicator.x}px, 0, 0)`,
-            }}
-            aria-hidden
-          />
-        ) : null}
+        <span
+          ref={pillRef}
+          className={cn(
+            "profile-sheet-tabs__indicator",
+            ready && "profile-sheet-tabs__indicator--ready"
+          )}
+          aria-hidden
+        />
         {visibleTabs.map((tab) => {
           const selected = value === tab.id;
           return (

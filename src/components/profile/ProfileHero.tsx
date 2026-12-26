@@ -17,6 +17,8 @@ import {
 } from "@/lib/specialist-profile-style";
 import { isTrainerVerified } from "@/lib/trainer-sponsorship";
 import { SessionPrice } from "@/components/ui/SessionPrice";
+import { ProfileRevealName } from "@/components/profile/ProfileRevealName";
+import { useProfileCardReveal } from "@/hooks/useProfileCardReveal";
 import { VerifiedBadgeMark } from "@/components/ui/VerifiedBadgeMark";
 import {
   FREE_FIRST_SESSION_CLAIM_LABEL,
@@ -114,6 +116,7 @@ export function ProfileHero({
   );
   const showFreeSession = isTrainerFreeFirstSessionEligible(trainer);
   const showPricing = showSessionPrice || showFreeSession;
+  const cardReveal = useProfileCardReveal(trainer, !isSpecialistLive);
   const leaveReview =
     !isSpecialistLive && canLeaveReview && onLeaveReview
       ? onLeaveReview
@@ -227,7 +230,7 @@ export function ProfileHero({
                         `profile-hero__name--font-${style.nameFont}`
                       )}
                     >
-                      {trainer.name}
+                      <ProfileRevealName name={trainer.name} phase={cardReveal} />
                     </h1>
                   </div>
                   <TrainerProfessionLabel
@@ -305,6 +308,9 @@ export function ProfileHero({
                           trainer={trainer}
                           variant="hero"
                           className="profile-hero__meta-price shrink-0"
+                          reveal={
+                            cardReveal === "idle" ? undefined : cardReveal
+                          }
                         />
                       ) : null}
                       {showFreeSession ? (

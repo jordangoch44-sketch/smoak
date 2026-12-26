@@ -6,6 +6,7 @@ import {
   rememberProfileSheetListingScroll,
   trackProfileSheetReturnPath,
 } from "@/lib/profile-sheet-return";
+import { markProfileCardReveal } from "@/lib/profile-card-reveal";
 import { TABLET_MAX_WIDTH_QUERY } from "@/lib/viewport";
 
 let queuedDesktopProfileHref: string | null = null;
@@ -43,6 +44,7 @@ export function openMarketplaceProfileSheet(
     Partial<Pick<AppRouterInstance, "replace">>,
   options?: { replace?: boolean }
 ): void {
+  markProfileCardReveal(href);
   if (
     isDesktopMarketplaceViewport() &&
     !isExplorePath(window.location.pathname) &&

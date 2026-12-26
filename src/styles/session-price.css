@@ -20,6 +20,40 @@
   color: #8fd4b0;
 }
 
+.session-price__odometer {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.session-price__odometer-digit {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+  line-height: 1;
+}
+
+.session-price__odometer-reel {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.session-price__odometer-face {
+  display: block;
+  height: 1em;
+  line-height: 1;
+}
+
+.session-price__odometer-symbol {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-price__odometer-reel {
+    transition: none;
+  }
+}
+
 /* Mobile compact card footer — smaller than name (15px) */
 .session-price--compact {
   font-size: 0.6875rem;
