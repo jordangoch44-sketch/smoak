@@ -3457,6 +3457,7 @@ body.location-selector-open .explore-map__recenter--hero {
 }
 
 .explore-browse__card {
+  position: relative;
   display: flex;
   min-height: 3.75rem;
   align-items: center;
@@ -3512,6 +3513,14 @@ body.location-selector-open .explore-map__recenter--hero {
 
 .explore-browse__card--active {
   border-color: rgba(var(--nebula-green-neon-rgb), 0.95);
+}
+
+/* Gliding selection pill (GlidePill) — carries the active card's fill and
+   glow so it can slide/resize between cards; content stays above it. */
+.explore-browse__card-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
   background:
     radial-gradient(
       circle at 18% 12%,
@@ -3528,10 +3537,14 @@ body.location-selector-open .explore-map__recenter--hero {
     0 0 22px rgba(var(--nebula-green-neon-rgb), 0.55),
     0 0 44px rgba(var(--nebula-green-neon-rgb), 0.32),
     0 0 64px rgba(var(--nebula-green-mid-rgb), 0.28);
+  pointer-events: none;
 }
 
 .explore-browse__card--active:hover {
   border-color: rgba(var(--nebula-green-neon-rgb), 0.95);
+}
+
+.explore-browse__card--active:hover .explore-browse__card-pill {
   background:
     radial-gradient(
       circle at 18% 12%,
@@ -3551,6 +3564,7 @@ body.location-selector-open .explore-map__recenter--hero {
 }
 
 .explore-browse__card-icon {
+  position: relative;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -3574,6 +3588,7 @@ body.location-selector-open .explore-map__recenter--hero {
 }
 
 .explore-browse__card-label {
+  position: relative;
   min-width: 0;
   font-size: 0.9rem;
   font-weight: 600;
@@ -4942,4 +4957,5 @@ body.location-selector-open .explore-map__recenter--hero {
     background-position: -100% 0;
   }
 }
+
 

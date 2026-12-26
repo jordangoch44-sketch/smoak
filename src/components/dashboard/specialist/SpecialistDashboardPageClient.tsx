@@ -25,6 +25,7 @@ import { SpecialistLockedOverview } from "@/components/dashboard/specialist/Spec
 import { SpecialistReviewScrollOverlay } from "@/components/dashboard/specialist/SpecialistReviewScrollOverlay";
 import { AuroraPageHeader } from "@/components/ui/AuroraPageHeader";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
+import { GlidePill, useGlidePillId } from "@/components/ui/GlidePill";
 import { useSpecialistDashboard } from "@/hooks/useSpecialistDashboard";
 import { DEMO_SPECIALIST_ID } from "@/constants/specialist-dashboard-mock";
 import { getDemoSpecialistDashboardData } from "@/data/dashboard-mock";
@@ -151,6 +152,8 @@ function hrefForDashboardTab(tab: FreeDashboardTab | PremiumDashboardTab): strin
 
 export function SpecialistDashboardPageClient() {
   const router = useRouter();
+  const freeTabsGlideId = useGlidePillId();
+  const premiumTabsGlideId = useGlidePillId();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const conversationParam = searchParams.get("c")?.trim() || "";
@@ -906,7 +909,15 @@ export function SpecialistDashboardPageClient() {
                   )}
                   onActivate={() => replaceDashboardTab(tab.id)}
                 >
-                  {tab.label}
+                  {freeTab === tab.id ? (
+                    <GlidePill
+                      groupId={freeTabsGlideId}
+                      className="specialist-dash-tabs__pill"
+                    />
+                  ) : null}
+                  <span className="specialist-dash-tabs__label">
+                    {tab.label}
+                  </span>
                 </FastActivateButton>
               ))}
             </div>
@@ -1099,7 +1110,15 @@ export function SpecialistDashboardPageClient() {
                   )}
                   onActivate={() => replaceDashboardTab(tab.id)}
                 >
-                  {tab.label}
+                  {premiumTab === tab.id ? (
+                    <GlidePill
+                      groupId={premiumTabsGlideId}
+                      className="specialist-dash-tabs__pill"
+                    />
+                  ) : null}
+                  <span className="specialist-dash-tabs__label">
+                    {tab.label}
+                  </span>
                 </FastActivateButton>
               ))}
             </div>
@@ -1223,3 +1242,4 @@ export function SpecialistDashboardPageClient() {
     </>
   );
 }
+

@@ -870,6 +870,7 @@
 }
 
 .admin-traffic-range__option {
+  position: relative;
   border: 0;
   background: transparent;
   color: #a1a1aa;
@@ -882,8 +883,21 @@
 }
 
 .admin-traffic-range__option.is-selected {
-  background: rgba(139, 92, 246, 0.32);
   color: #fff;
+}
+
+/* Gliding selection pill (GlidePill) — carries the selected option's fill
+   so it can slide/resize between options; the label stays above it. */
+.admin-traffic-range__pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.32);
+  pointer-events: none;
+}
+
+.admin-traffic-range__label {
+  position: relative;
 }
 
 .admin-traffic-range__option:hover:not(.is-selected) {
@@ -8260,6 +8274,7 @@ button.admin-email-tool:disabled {
     gap: 0.25rem;
   }
 }
+
 
 
 

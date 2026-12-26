@@ -7315,10 +7315,23 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
 
 .specialist-dash-tabs__btn--active {
   color: #fff;
+}
+
+/* Gliding selection pill (GlidePill) — carries the active tab's fill so it
+   can slide/resize between tabs; the label stays above it. */
+.specialist-dash-tabs__pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
   background: rgba(var(--accent-glow-rgb), 0.18);
   box-shadow:
     inset 0 0 0 1px rgba(var(--accent-glow-rgb), 0.35),
     0 0 18px rgba(var(--accent-glow-rgb), 0.14);
+  pointer-events: none;
+}
+
+.specialist-dash-tabs__label {
+  position: relative;
 }
 
 .specialist-dash-tabs__count {
@@ -13932,8 +13945,11 @@ a.ig-profile-edit__row {
 }
 
 .dashboard-page--specialist .specialist-dash-tabs__btn--active {
-  background: var(--smoac-color);
   color: #fff;
+}
+
+.dashboard-page--specialist .specialist-dash-tabs__pill {
+  background: var(--smoac-color);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     var(--smoac-color-glow);
@@ -14660,3 +14676,4 @@ html.native-app
   background: rgba(255, 255, 255, 0.06);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
 }
+
