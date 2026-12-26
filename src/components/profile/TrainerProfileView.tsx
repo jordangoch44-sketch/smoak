@@ -135,7 +135,7 @@ export function TrainerProfileView({
 
   return (
     <div
-      className="profile-page--styled"
+      className="profile-page--styled skeleton-handoff-in"
       style={pageStyle}
       data-profile-accent={profileStyle.accent}
       data-profile-name-font={profileStyle.nameFont}

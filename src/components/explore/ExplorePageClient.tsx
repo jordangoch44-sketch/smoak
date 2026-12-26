@@ -227,7 +227,7 @@ export function ExplorePageClient({
   return (
     <div
       className={cn(
-        "explore-page explore-page--results",
+        "explore-page explore-page--results skeleton-handoff-in",
         isMobile && "explore-page--map-hero explore-page--map-shell",
         searchHalf && "explore-page--search-half",
         isDesktopSplit && "explore-page--desktop-split"

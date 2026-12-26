@@ -1,4 +1,5 @@
 import { ExploreMapVeil } from "@/components/explore/ExploreMapVeil";
+import { TrainerCardSkeletonList } from "@/components/trainers/TrainerCardSkeleton";
 import { FilterIcon, SearchIcon } from "@/components/ui/icons";
 import { EXPLORE_SEARCH_PLACEHOLDER } from "@/lib/explore-search-prompts";
 
@@ -91,12 +92,21 @@ export function ExploreRouteLoading() {
             </aside>
             <div className="explore-page__results-rail">
               <main className="explore-page__results">
+                <span className="sr-only" role="status">
+                  Loading specialists
+                </span>
                 <div className="explore-results-heading">
                   <div className="explore-results-heading__copy">
                     <h2 className="explore-results-heading__title">
                       Top experts near you
                     </h2>
                   </div>
+                </div>
+                <div className="explore-results-stack explore-results-stack--split">
+                  <TrainerCardSkeletonList
+                    count={6}
+                    className="trainer-card-list--split-rail"
+                  />
                 </div>
               </main>
             </div>
