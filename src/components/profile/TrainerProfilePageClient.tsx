@@ -14,7 +14,7 @@ import type { TrainerCityRanking } from "@/data/city-rankings";
 import { useHydrated } from "@/hooks/useHydrated";
 import { useTrainerWithOverrides } from "@/hooks/useTrainerWithOverrides";
 import { peekPrimedTrainer } from "@/lib/primed-trainer-profile";
-import { PageWaitState } from "@/components/brand/PageWaitState";
+import { TrainerProfileSkeleton } from "./TrainerProfileSkeleton";
 import { ConsultationBookSheet, ProfileInquiryAction } from "@/components/inquiry";
 import {
   getApprovedSpecialistProfilesHydratedServerSnapshot,
@@ -161,7 +161,7 @@ export function TrainerProfilePageClient({
 
   if (!trainer) {
     return (
-      <PageWaitState label="Loading specialist profile" />
+      <TrainerProfileSkeleton />
     );
   }
 

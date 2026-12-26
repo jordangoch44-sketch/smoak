@@ -1,5 +1,5 @@
-import { PageWaitState } from "@/components/brand/PageWaitState";
+import { TrainerProfileSkeleton } from "@/components/profile/TrainerProfileSkeleton";
 
 export default function TrainerProfileLoading() {
-  return <PageWaitState label="Loading specialist profile" />;
+  return <TrainerProfileSkeleton />;
 }

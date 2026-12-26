@@ -1,0 +1,75 @@
+/*
+ * Skeleton handoff — layout-matched placeholders that hold the exact box of
+ * the real content while it loads, then hand off in place (the real content
+ * fades in over ~300ms, no layout shift).
+ *
+ * Shimmer treatment follows the house style already used by
+ * .explore-loading__bar / .profile-media-shimmer: a light band sweeping a
+ * translucent field, 1.4s ease-in-out infinite.
+ */
+
+.smoac-skeleton-bar {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 0.45rem;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.11),
+    rgba(255, 255, 255, 0.05)
+  );
+  background-size: 200% 100%;
+  animation: smoac-skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+.smoac-skeleton-fill {
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0.04),
+    rgba(255, 255, 255, 0.04) 36%,
+    rgba(255, 255, 255, 0.1) 50%,
+    rgba(255, 255, 255, 0.04) 64%,
+    rgba(255, 255, 255, 0.04)
+  );
+  background-size: 220% 100%;
+  animation: smoac-skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+/* Media wells inside skeleton cards keep the real media box; the fill is the
+   shimmer itself (the compact media element is the well; the grid media is a
+   positioned stage, so its fill is absolutely placed). */
+.trainer-card-skeleton__media-fill {
+  position: absolute;
+  inset: 0;
+}
+
+/* Real content mounting after a skeleton — soft crossfade, no movement. */
+.skeleton-handoff-in {
+  animation: skeleton-handoff-in 0.3s ease both;
+}
+
+@keyframes smoac-skeleton-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes skeleton-handoff-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smoac-skeleton-bar,
+  .smoac-skeleton-fill,
+  .skeleton-handoff-in {
+    animation: none;
+  }
+}
