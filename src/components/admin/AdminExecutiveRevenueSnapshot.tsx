@@ -757,72 +757,70 @@ function funnelStageLabel(stage: string): string {
   return FUNNEL_STAGE_LABELS[stage] ?? stage;
 }
 
-function formatSeconds(seconds: number | null): string {
-  if (seconds == null) return "—";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.round(seconds % 60);
-  return rest > 0 ? `${minutes}m ${rest}s` : `${minutes}m`;
-}
+/**
+ * Summary-only view of the specialist onboarding funnel: starts, finishes,
+ * completion rate, and the single biggest drop-off step. The full per-step
+ * breakdown is intentionally not rendered here.
+ */
+function SpecialistOnboardingSummary({
+  funnel,
+}: {
+  funnel: OnboardingFunnel;
+}) {
+  const started = funnel.started;
+  const finished = funnel.signup_completed;
+  const completionRate = started > 0 ? (finished / started) * 100 : null;
+  const worstStage =
+    funnel.worst_drop_stage != null
+      ? funnel.stages.find((stage) => stage.stage === funnel.worst_drop_stage)
+      : undefined;
+  const dropped = worstStage?.drop_from_previous ?? null;
+  const dropShare =
+    dropped != null && started > 0 ? (dropped / started) * 100 : null;
 
-function OnboardingFunnelTable({ funnel }: { funnel: OnboardingFunnel }) {
+  if (started === 0) {
+    return (
+      <p className="admin-empty">No onboarding starts in this range yet.</p>
+    );
+  }
+
   return (
-    <div className="admin-traffic-deep__section">
-      <h4 className="admin-traffic-deep__section-title">
-        {funnel.user_type === "specialist" ? "Specialist" : "Consumer"}{" "}
-        onboarding
-      </h4>
-      {funnel.started === 0 ? (
-        <p className="admin-empty">No onboarding starts in this range yet.</p>
-      ) : (
-        <ul className="admin-traffic-deep__paths">
-          {funnel.stages.map((stage) => {
-            const isWorst =
-              funnel.worst_drop_stage === stage.stage &&
-              stage.stage !== "started";
-            return (
-              <li
-                key={stage.stage}
-                className="admin-traffic-deep__path"
-                style={
-                  isWorst
-                    ? {
-                        background: "rgba(248, 113, 113, 0.14)",
-                        borderRadius: 8,
-                        paddingInline: 8,
-                      }
-                    : undefined
-                }
-              >
-                <code className="admin-traffic-deep__path-code">
-                  {funnelStageLabel(stage.stage)}
-                  {isWorst ? " — biggest drop-off" : ""}
-                </code>
-                <span>
-                  {stage.count.toLocaleString()}
-                  {stage.drop_percent != null && stage.drop_percent > 0
-                    ? ` (−${stage.drop_percent.toFixed(1)}%)`
-                    : ""}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {funnel.user_type === "specialist" && funnel.signup_completed > 0 ? (
-        <p className="admin-traffic-popover__note">
-          {funnel.signup_completed.toLocaleString()} registrations completed in
-          this range.
-        </p>
-      ) : null}
-    </div>
+    <ul className="admin-traffic-deep__paths">
+      <li className="admin-traffic-deep__path">
+        <code className="admin-traffic-deep__path-code">Started</code>
+        <span>{started.toLocaleString()}</span>
+      </li>
+      <li className="admin-traffic-deep__path">
+        <code className="admin-traffic-deep__path-code">Finished</code>
+        <span>{finished.toLocaleString()}</span>
+      </li>
+      <li className="admin-traffic-deep__path">
+        <code className="admin-traffic-deep__path-code">Completion rate</code>
+        <span>
+          {completionRate != null ? `${completionRate.toFixed(1)}%` : "—"}
+        </span>
+      </li>
+      <li className="admin-traffic-deep__path">
+        <code className="admin-traffic-deep__path-code">Biggest drop-off</code>
+        <span>
+          {worstStage && dropped != null
+            ? `${funnelStageLabel(worstStage.stage)} — ${dropped.toLocaleString()} dropped${
+                dropShare != null
+                  ? ` (${dropShare.toFixed(1)}% of starters)`
+                  : ""
+              }`
+            : "—"}
+        </span>
+      </li>
+    </ul>
   );
 }
 
 /**
- * Onboarding funnel + page analytics, fed by /api/admin/product-analytics.
+ * Specialist onboarding summary, fed by /api/admin/product-analytics.
  * Lives at the bottom of the Overview snapshot; range pills mirror the
- * traffic deep dive's 7 / 30 / 90 day windows.
+ * traffic deep dive's 7 / 30 / 90 day windows. Summary only — the full
+ * funnel and page data are still collected and served by the API.
  */
 function ProductAnalyticsPanel() {
   const [range, setRange] = useState<AdminTrafficRangeDays>(30);
@@ -860,11 +858,15 @@ function ProductAnalyticsPanel() {
     };
   }, [range]);
 
+  const specialistFunnel = report?.onboarding_funnel.find(
+    (funnel) => funnel.user_type === "specialist"
+  );
+
   return (
     <div className="admin-traffic-deep" aria-busy={loading || undefined}>
       <div className="admin-traffic-deep__section">
         <h4 className="admin-traffic-deep__section-title">
-          Onboarding &amp; pages
+          Specialist onboarding
         </h4>
         <div
           className="admin-traffic-range"
@@ -896,67 +898,15 @@ function ProductAnalyticsPanel() {
       ) : null}
 
       {!error && report ? (
-        <>
-          {report.onboarding_funnel.map((funnel) => (
-            <OnboardingFunnelTable key={funnel.user_type} funnel={funnel} />
-          ))}
-
-          <div className="admin-traffic-deep__section">
-            <h4 className="admin-traffic-deep__section-title">
-              Onboarding time
-            </h4>
+        <div className="admin-traffic-deep__section">
+          {specialistFunnel ? (
+            <SpecialistOnboardingSummary funnel={specialistFunnel} />
+          ) : (
             <p className="admin-empty">
-              {report.onboarding_time.completions > 0
-                ? `${report.onboarding_time.completions.toLocaleString()} completions · median ${formatSeconds(report.onboarding_time.median_seconds)} · average ${formatSeconds(report.onboarding_time.avg_seconds)}`
-                : "No completed onboardings in this range yet."}
+              No specialist onboarding in this range yet.
             </p>
-          </div>
-
-          {report.top_pages.length > 0 ? (
-            <div className="admin-traffic-deep__section">
-              <h4 className="admin-traffic-deep__section-title">Top pages</h4>
-              <ul className="admin-traffic-deep__paths">
-                {report.top_pages.map((row) => (
-                  <li key={row.path} className="admin-traffic-deep__path">
-                    <code className="admin-traffic-deep__path-code">
-                      {row.path}
-                    </code>
-                    <span>
-                      {row.views.toLocaleString()} views ·{" "}
-                      {row.unique_sessions.toLocaleString()} sessions
-                      {row.avg_time_on_page_seconds != null
-                        ? ` · avg ${formatSeconds(row.avg_time_on_page_seconds)}`
-                        : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {report.top_exit_pages.length > 0 ? (
-            <div className="admin-traffic-deep__section">
-              <h4 className="admin-traffic-deep__section-title">
-                Top exit pages
-              </h4>
-              <ul className="admin-traffic-deep__paths">
-                {report.top_exit_pages.map((row) => (
-                  <li key={row.path} className="admin-traffic-deep__path">
-                    <code className="admin-traffic-deep__path-code">
-                      {row.path}
-                    </code>
-                    <span>
-                      {row.exits.toLocaleString()} exits
-                      {row.exit_rate != null
-                        ? ` · ${row.exit_rate.toFixed(1)}% exit rate`
-                        : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </>
+          )}
+        </div>
       ) : null}
 
       {!error && !report && loading ? (
