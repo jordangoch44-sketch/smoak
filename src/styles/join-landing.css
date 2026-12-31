@@ -1,0 +1,806 @@
+/* Public specialist recruiting landing at /join */
+
+body:has(.join-landing) {
+  background: #050506 !important;
+  background-image: none !important;
+}
+
+body:has(.join-landing) #root.app-shell,
+body:has(.join-landing) .app-shell {
+  padding-top: 0 !important;
+}
+
+body:has(.join-landing) #site-header,
+body:has(.join-landing) .site-footer,
+body:has(.join-landing) .mobile-bottom-nav,
+body:has(.join-landing) .site-page-backdrop {
+  display: none !important;
+}
+
+body:has(.join-landing) .app-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 !important;
+  /* Match site scroll: clip does not trap position:fixed; hidden/auto does. */
+  overflow-x: clip;
+  overflow-y: visible;
+  background: #050506;
+}
+
+.join-landing {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 100dvh;
+  color: #fff;
+  background: #050506;
+  padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.join-landing__aurora {
+  pointer-events: none;
+  position: fixed;
+  inset: 0 0 auto;
+  height: 42vh;
+  z-index: 0;
+  background:
+    radial-gradient(
+      ellipse 90% 70% at 50% -10%,
+      rgba(var(--smoac-color-violet-rgb), 0.28) 0%,
+      rgba(var(--smoac-color-indigo-rgb), 0.1) 42%,
+      transparent 72%
+    );
+}
+
+.join-landing__top,
+.join-landing__main,
+.join-landing__legal {
+  position: relative;
+  z-index: 1;
+}
+
+.join-landing__top {
+  width: min(100%, 40rem);
+  margin: 0 auto;
+  padding: max(1.15rem, env(safe-area-inset-top, 0px)) 1.25rem 0;
+}
+
+.join-landing__logo {
+  width: 1.85rem;
+  height: auto;
+}
+
+.join-landing__main {
+  width: min(100%, 40rem);
+  margin: 0 auto;
+  padding: 1.75rem 1.25rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3.25rem;
+}
+
+.join-landing__hero,
+.join-landing__section,
+.join-landing__live,
+.join-landing__money,
+.join-landing__close {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.95rem;
+}
+
+.join-landing__eyebrow {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(196, 181, 214, 0.72);
+}
+
+.join-landing__title {
+  margin: 0;
+  font-family: var(--font-profile-editorial), "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(2.55rem, 11vw, 3.6rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  color: #fff;
+}
+
+.join-landing__grad {
+  background: linear-gradient(
+    105deg,
+    var(--smoac-color-rose) 0%,
+    var(--smoac-color-violet) 52%,
+    var(--smoac-color-cool) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.join-landing__subhead {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.45;
+  color: #fff;
+}
+
+.join-landing__device {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin: 0.55rem 0 0;
+  padding: 1.15rem 0 0;
+  overflow: hidden;
+  background: #050506;
+}
+
+.join-landing__device-glow {
+  pointer-events: none;
+  position: absolute;
+  top: -1.1rem;
+  left: 50%;
+  z-index: 0;
+  width: min(16rem, 78%);
+  height: 10.5rem;
+  transform: translateX(-50%);
+  background:
+    radial-gradient(
+      ellipse 72% 64% at 50% 28%,
+      rgba(var(--smoac-color-violet-rgb), 0.36) 0%,
+      rgba(var(--smoac-color-indigo-rgb), 0.14) 44%,
+      transparent 74%
+    );
+}
+
+.join-landing__device-crop {
+  position: relative;
+  z-index: 1;
+  width: min(13.6rem, 62vw);
+  /* Top ~60% of a 780×1688 phone, plus room for side buttons. */
+  aspect-ratio: 13.6 / 17.1;
+  overflow: hidden;
+}
+
+.join-landing__iphone {
+  --iphone-radius: 2.05rem;
+  --iphone-frame: 0.22rem;
+  --iphone-bezel: 0.32rem;
+  position: relative;
+  width: calc(100% - 0.55rem);
+  margin: 0 auto;
+  aspect-ratio: 780 / 1688;
+  filter: drop-shadow(0 1.15rem 1.25rem rgba(0, 0, 0, 0.62))
+    drop-shadow(0 0.28rem 0.42rem rgba(0, 0, 0, 0.45));
+}
+
+.join-landing__iphone-frame {
+  height: 100%;
+  padding: var(--iphone-frame);
+  border-radius: var(--iphone-radius);
+  background:
+    linear-gradient(
+      180deg,
+      #f4f5f7 0%,
+      #d5d8de 7%,
+      #a7adb6 16%,
+      #7b818a 38%,
+      #555b63 68%,
+      #2f3339 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset -1px 0 0 rgba(0, 0, 0, 0.28);
+}
+
+.join-landing__iphone-bezel {
+  height: 100%;
+  padding: var(--iphone-bezel);
+  border-radius: calc(var(--iphone-radius) - var(--iphone-frame));
+  background: #050506;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 0 0.55rem rgba(0, 0, 0, 0.85);
+}
+
+.join-landing__iphone-screen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: calc(
+    var(--iphone-radius) - var(--iphone-frame) - var(--iphone-bezel)
+  );
+  background: #000;
+}
+
+.join-landing__iphone-map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.join-landing__iphone-island {
+  position: absolute;
+  top: 0.46rem;
+  left: 50%;
+  z-index: 2;
+  width: 32%;
+  height: 0.92rem;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #000;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.join-landing__iphone-lens {
+  position: absolute;
+  top: 50%;
+  right: 0.26rem;
+  width: 0.28rem;
+  height: 0.28rem;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 30%, #6d7ea3 0%, #1a2438 42%, #07090e 72%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.join-landing__iphone-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: linear-gradient(
+    128deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.05) 16%,
+    transparent 36%
+  );
+}
+
+.join-landing__iphone-btn {
+  position: absolute;
+  z-index: 2;
+  width: 0.2rem;
+  border-radius: 0.07rem;
+  background: linear-gradient(
+    180deg,
+    #eceef1 0%,
+    #b7bcc4 28%,
+    #7d838c 62%,
+    #4e535a 100%
+  );
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.35);
+}
+
+.join-landing__iphone-btn--silent {
+  top: 17.4%;
+  left: -0.13rem;
+  height: 0.82rem;
+}
+
+.join-landing__iphone-btn--vol-up {
+  top: 24.6%;
+  left: -0.14rem;
+  width: 0.18rem;
+  height: 1.42rem;
+}
+
+.join-landing__iphone-btn--vol-down {
+  top: 34.4%;
+  left: -0.14rem;
+  width: 0.18rem;
+  height: 1.42rem;
+}
+
+.join-landing__iphone-btn--power {
+  top: 27.2%;
+  right: -0.14rem;
+  width: 0.18rem;
+  height: 1.95rem;
+}
+
+.join-landing__device-fade {
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  height: 58%;
+  background: linear-gradient(
+    180deg,
+    rgba(5, 5, 6, 0) 0%,
+    rgba(5, 5, 6, 0.38) 34%,
+    rgba(5, 5, 6, 0.82) 68%,
+    #050506 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .join-landing__iphone,
+  .join-landing__iphone-map,
+  .join-landing__device-glow {
+    animation: none;
+    transition: none;
+  }
+}
+
+.join-landing__lede,
+.join-landing__section-lede,
+.join-landing__live-foot {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.64);
+}
+
+.join-landing__offer {
+  display: grid;
+  gap: 0.45rem;
+  width: 100%;
+  margin: 0.15rem 0 0.1rem;
+  padding: 0.85rem 0.95rem;
+  list-style: none;
+  border: 1px solid rgba(143, 212, 176, 0.34);
+  border-radius: 1.05rem;
+  background: rgba(143, 212, 176, 0.1);
+}
+
+.join-landing__offer li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: #e7f8ef;
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.join-landing__offer svg,
+.join-landing__offer-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: 1.15rem;
+  height: 1.15rem;
+  max-width: 1.15rem;
+  max-height: 1.15rem;
+  color: #8fd4b0;
+}
+
+.join-landing__heading {
+  margin: 0;
+  font-family: var(--font-profile-display), "Syne", system-ui, sans-serif;
+  font-size: clamp(1.45rem, 5vw, 1.85rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.45;
+  padding-bottom: 0.18em;
+  overflow: visible;
+  color: #fff;
+}
+
+.join-landing__live-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  column-gap: 0.4rem;
+  width: auto;
+  max-width: 100%;
+  line-height: 1.5;
+  padding-bottom: 0.22em;
+  overflow: visible;
+}
+
+.join-landing__live-heading-text {
+  display: inline;
+  overflow: visible;
+}
+
+.join-landing__live-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 0.58rem;
+  height: 0.58rem;
+  margin: 0;
+  border-radius: 999px;
+  background: #39ff87;
+  box-shadow: 0 0 10px rgba(57, 255, 135, 0.7);
+  vertical-align: 0.12em;
+  animation: join-landing-live-pulse 1.35s ease-out infinite;
+}
+
+@keyframes join-landing-live-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(57, 255, 135, 0.55);
+  }
+  70% {
+    transform: scale(0.92);
+    opacity: 0.45;
+    box-shadow: 0 0 0 0.42rem rgba(57, 255, 135, 0);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(57, 255, 135, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .join-landing__live-dot {
+    animation: none;
+  }
+}
+
+.join-landing__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.05rem;
+  padding: 0.85rem 1.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--smoac-color);
+  color: #09090b;
+  font-size: 0.95rem;
+  font-weight: 650;
+  text-decoration: none;
+  box-shadow: var(--smoac-color-glow);
+}
+
+.join-landing__swipe {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 0.85rem;
+  width: calc(100% + 1.25rem);
+  max-width: none;
+  margin: 0.35rem -1.25rem 0 0;
+  padding: 0.15rem 1.25rem 0.35rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 0;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.join-landing__swipe::-webkit-scrollbar {
+  display: none;
+}
+
+.join-landing__live-slide {
+  flex: 0 0 62%;
+  width: 62%;
+  min-width: 62%;
+  scroll-snap-align: start;
+}
+
+.join-landing__live-card {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1.15rem;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.07) 0%,
+      rgba(255, 255, 255, 0.025) 100%
+    );
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+  color: inherit;
+  text-decoration: none;
+}
+
+.join-landing__live-photo {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: #111114;
+}
+
+.join-landing__live-photo::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 38%;
+  background: linear-gradient(180deg, transparent, rgba(12, 12, 16, 0.96));
+  pointer-events: none;
+}
+
+.join-landing__live-pill {
+  position: absolute;
+  top: 0.8rem;
+  left: 0.8rem;
+  z-index: 1;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(8, 8, 12, 0.42);
+  backdrop-filter: blur(12px);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #fff;
+}
+
+.join-landing__live-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.75rem 0.85rem 0.85rem;
+}
+
+.join-landing__live-name {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.join-landing__live-meta {
+  margin: 0;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.join-landing__live-price-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  margin-top: 0.4rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.join-landing__live-price {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: #8fd4b0;
+  white-space: nowrap;
+}
+
+.join-landing__live-view {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+}
+
+.join-landing__dots {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  margin-top: 0.15rem;
+}
+
+.join-landing__dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.join-landing__dot--active {
+  background: rgba(255, 255, 255, 0.88);
+}
+
+.join-landing__steps,
+.join-landing__benefits,
+.join-landing__fit {
+  width: 100%;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.join-landing__steps,
+.join-landing__benefits {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.join-landing__step,
+.join-landing__benefit,
+.join-landing__money,
+.join-landing__close,
+.join-landing__faq-item,
+.join-landing__fit li {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1.2rem;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.02) 100%
+    );
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+}
+
+.join-landing__step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  padding: 1.05rem 1.05rem 1.1rem;
+}
+
+.join-landing__step-n {
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  color: rgba(196, 181, 214, 0.78);
+}
+
+.join-landing__step-title,
+.join-landing__benefit-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.join-landing__step-body,
+.join-landing__benefit-body {
+  margin: 0.35rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.join-landing__benefit,
+.join-landing__money,
+.join-landing__close {
+  padding: 1.15rem 1.1rem 1.2rem;
+}
+
+.join-landing__fit {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.join-landing__fit li {
+  padding: 0.9rem 1rem;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.join-landing__faq {
+  display: grid;
+  gap: 0.65rem;
+  width: 100%;
+}
+
+.join-landing__faq-item {
+  padding: 0.15rem 1.05rem;
+}
+
+.join-landing__faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.95rem 0;
+  font-weight: 600;
+}
+
+.join-landing__faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.join-landing__faq-item p {
+  margin: 0 0 1rem;
+  color: rgba(255, 255, 255, 0.64);
+  line-height: 1.55;
+}
+
+.join-landing__legal {
+  display: flex;
+  justify-content: center;
+  gap: 1.15rem;
+  padding: 0 1.25rem 1.35rem;
+  font-size: 0.75rem;
+}
+
+.join-landing__legal a {
+  color: rgba(255, 255, 255, 0.42);
+  text-decoration: none;
+}
+
+.join-landing__sticky {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  padding: 0.8rem 1.25rem calc(0.8rem + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, transparent, rgba(5, 5, 6, 0.94) 30%);
+  /* No translateZ layer — resampling on scroll reads as vibration. Portaled to body. */
+}
+
+.join-landing__sticky .join-landing__cta {
+  width: 100%;
+  transition:
+    min-height 0.28s ease,
+    padding 0.28s ease,
+    font-size 0.28s ease,
+    box-shadow 0.28s ease;
+}
+
+.join-landing__sticky--expanded {
+  padding-top: 1rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+.join-landing__sticky--expanded .join-landing__cta {
+  min-height: 4.15rem;
+  padding: 1.2rem 1.7rem;
+  font-size: 1.15rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .join-landing__sticky .join-landing__cta {
+    transition: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .join-landing {
+    padding-bottom: 2.5rem;
+  }
+
+  .join-landing__top,
+  .join-landing__main {
+    width: min(100%, 48rem);
+    padding-inline: 1.5rem;
+  }
+
+  .join-landing__swipe {
+    width: 100%;
+    margin-right: 0;
+    padding-right: 0;
+    overflow-x: visible;
+    scroll-snap-type: none;
+  }
+
+  .join-landing__live-slide {
+    flex: 0 0 13.75rem;
+    width: 13.75rem;
+    min-width: 13.75rem;
+  }
+
+  .join-landing__dots {
+    display: none;
+  }
+
+  .join-landing__benefits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .join-landing__sticky {
+    display: none;
+  }
+
+  .join-landing__device-crop {
+    width: min(15.4rem, 42vw);
+    aspect-ratio: 15.4 / 19.35;
+  }
+
+  .join-landing__iphone {
+    --iphone-radius: 2.28rem;
+  }
+}

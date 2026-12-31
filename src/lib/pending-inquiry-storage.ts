@@ -1,3 +1,4 @@
+import { validateConsultationRequestTiming } from "@/lib/consultation-request";
 import {
   INQUIRY_MESSAGE_MAX_LENGTH,
   isInquiryActionId,
@@ -33,7 +34,8 @@ export function validateInquiryDraft(
   draft: Pick<
     PendingInquiryDraft,
     "inquiryAction" | "inquiryTopics" | "message" | "specialistId"
-  >
+  >,
+  options?: { now?: Date; timeZone?: string }
 ): { ok: true } | { ok: false; message: string } {
   if (!draft.specialistId.trim()) {
     return { ok: false, message: "Missing specialist." };
@@ -48,6 +50,13 @@ export function validateInquiryDraft(
       ok: false,
       message: "Add a question or choose at least one topic.",
     };
+  }
+  if (draft.inquiryAction === "book_consultation") {
+    return validateConsultationRequestTiming(
+      message,
+      options?.now,
+      options?.timeZone
+    );
   }
   return { ok: true };
 }

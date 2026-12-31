@@ -8,6 +8,7 @@ import {
 } from "@/lib/security/form-rate-limit";
 import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import { sendNewInquiryPush } from "@/lib/push/inquiry-push";
+import { sanitizeConsultationTimeZone } from "@/lib/consultation-request";
 import {
   sanitizeInquiryMessage,
   validateInquiryDraft,
@@ -30,6 +31,7 @@ interface InquirySubmitBody {
   /** Optional display name hint — server prefers profiles.first_name */
   clientFirstName?: string;
   idempotencyKey?: string;
+  clientTimeZone?: string;
 }
 
 /**
@@ -125,12 +127,26 @@ export async function POST(request: Request) {
     );
   }
 
-  const validation = validateInquiryDraft({
-    specialistId,
-    inquiryAction,
-    inquiryTopics,
-    message,
-  });
+  const timeZone = sanitizeConsultationTimeZone(body.clientTimeZone);
+  if (inquiryAction === "book_consultation" && !timeZone) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Could not confirm the consultation time. Try again.",
+      } satisfies SubmitInquiryResult,
+      { status: 400 }
+    );
+  }
+
+  const validation = validateInquiryDraft(
+    {
+      specialistId,
+      inquiryAction,
+      inquiryTopics,
+      message,
+    },
+    { timeZone }
+  );
   if (!validation.ok) {
     return NextResponse.json(validation satisfies SubmitInquiryResult, {
       status: 400,

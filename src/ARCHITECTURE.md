@@ -16,6 +16,7 @@ src/
 │   │   ├── trainers/[id]/
 │   │   ├── saved/, login/, rankings/, create-account/
 │   │   ├── pricing/, contact/, faq/, safety/, … (footer legal pages)
+│   │   ├── for-specialists/    # Hidden specialist ads funnel — no marketplace chrome
 │   │   ├── client-dashboard/, specialist-dashboard/
 │   │   └── admin/              # Owner + Staff (not public marketplace)
 │   └── (diagnostics)/

@@ -12,6 +12,8 @@ const EVENT_TYPES = new Set([
   "onboarding_completed",
   "profile_published",
   "signup_completed",
+  "specialist_landing_view",
+  "specialist_landing_cta_click",
 ]);
 
 function clamp(value: unknown, max: number): string | null {

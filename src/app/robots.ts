@@ -20,6 +20,7 @@ export default function robots(): MetadataRoute.Robots {
         "/founding-100",
         "/founding-50",
         "/founding-trainers",
+        "/for-specialists",
         "/saved",
         "/profile",
         "/tap-test",

@@ -142,19 +142,19 @@ function HoldToDeleteButton({
   const label = busy
     ? "Deleting…"
     : holding || progress > 0
-      ? "Hold to delete…"
-      : "Delete permanently";
+      ? "Keep holding…"
+      : "Hold to delete";
 
   return (
     <button
       type="button"
-      className={className}
+      className={["trust-delete__hold", className].filter(Boolean).join(" ")}
       disabled={busy}
-      aria-label="Delete permanently. Press and hold for two seconds to confirm."
+      aria-label="Hold to delete. Press and hold for two seconds to confirm."
       style={{
         position: "relative",
         overflow: "hidden",
-        borderRadius: "0.25rem",
+        borderRadius: "0.55rem",
         touchAction: "none",
         userSelect: "none",
         WebkitUserSelect: "none",
@@ -193,7 +193,6 @@ interface DeleteAccountButtonProps {
 
 export function DeleteAccountButton({ role, className }: DeleteAccountButtonProps) {
   const { signOut } = useAuthSession();
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -225,18 +224,6 @@ export function DeleteAccountButton({ role, className }: DeleteAccountButtonProp
     }
   }
 
-  if (!confirming) {
-    return (
-      <button
-        type="button"
-        className={className}
-        onClick={() => setConfirming(true)}
-      >
-        Delete account
-      </button>
-    );
-  }
-
   return (
     <div className="trust-delete">
       <p className="trust-delete__copy">
@@ -246,14 +233,6 @@ export function DeleteAccountButton({ role, className }: DeleteAccountButtonProp
       </p>
       {error ? <p className="trust-delete__error">{error}</p> : null}
       <div className="trust-delete__actions">
-        <button
-          type="button"
-          className={className}
-          disabled={busy}
-          onClick={() => setConfirming(false)}
-        >
-          Cancel
-        </button>
         <HoldToDeleteButton
           className={className}
           busy={busy}

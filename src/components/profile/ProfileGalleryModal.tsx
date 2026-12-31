@@ -91,6 +91,8 @@ export function ProfileGalleryModal({
   const { index, goTo, count } = useCarousel(media.length);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoMuted, setVideoMuted] = useState(true);
+  const videoMutedRef = useRef(true);
+  videoMutedRef.current = videoMuted;
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -242,6 +244,7 @@ export function ProfileGalleryModal({
       setIsClosing(false);
       setMediaReady(false);
       setMediaAspect(null);
+      videoMutedRef.current = true;
       setVideoMuted(true);
       setVideoTime(0);
       setVideoDuration(0);
@@ -383,11 +386,11 @@ export function ProfileGalleryModal({
     if (!visible || isClosing || !activeVideoUrl) return;
     const video = videoRef.current;
     if (!video) return;
-    video.defaultMuted = true;
-    video.muted = true;
+    video.defaultMuted = videoMutedRef.current;
+    video.muted = videoMutedRef.current;
     const start = () => {
       if (videoRef.current !== video) return;
-      video.muted = true;
+      video.muted = videoMutedRef.current;
       const play = video.play();
       if (!play) return;
       play
@@ -415,8 +418,12 @@ export function ProfileGalleryModal({
   const handleToggleMute = useCallback(() => {
     const video = videoRef.current;
     const next = !videoMuted;
+    videoMutedRef.current = next;
     setVideoMuted(next);
-    if (video) video.muted = next;
+    if (video) {
+      video.defaultMuted = next;
+      video.muted = next;
+    }
   }, [videoMuted]);
 
   const handleMediaReady = useCallback(() => {
@@ -539,8 +546,6 @@ export function ProfileGalleryModal({
                           ref={(node) => {
                             videoRef.current = node;
                             if (!node) return;
-                            node.defaultMuted = true;
-                            node.muted = true;
                             node.setAttribute("playsinline", "");
                             node.setAttribute("webkit-playsinline", "");
                           }}

@@ -704,13 +704,15 @@ export function SpecialistIgStyleProfileEditor({
             onClick={onSignOut}
           />
         ) : null}
+        {isMonetizationEnabled() ? null : (
+          <div className="ig-profile-edit__delete">
+            <DeleteAccountButton
+              role="specialist"
+              className="ig-profile-edit__delete-btn"
+            />
+          </div>
+        )}
       </div>
-
-      {isMonetizationEnabled() ? null : (
-        <div className="ig-profile-edit__footer">
-          <DeleteAccountButton role="specialist" />
-        </div>
-      )}
 
       <WalkthroughAskDialog
         open={walkthroughAskOpen}

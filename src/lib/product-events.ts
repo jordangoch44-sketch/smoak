@@ -17,7 +17,9 @@ export type ProductEventType =
   | "onboarding_step_completed"
   | "onboarding_completed"
   | "profile_published"
-  | "signup_completed";
+  | "signup_completed"
+  | "specialist_landing_view"
+  | "specialist_landing_cta_click";
 
 const SESSION_KEY = "smoac_analytics_session";
 const MAX_STEP_DURATION_SECONDS = 3600;

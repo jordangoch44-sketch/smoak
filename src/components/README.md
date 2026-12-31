@@ -21,6 +21,7 @@ Feature-first folders. **UI primitives** live in `ui/`; **global chrome** in `la
 | `dashboard/` | `/client-dashboard`, `/specialist-dashboard` |
 | `brand/` | Wordmark, saving mark |
 | `rankings/` | `/rankings` — `RankingsHero` + board |
+| `specialist-funnel/` | `/for-specialists` — hidden ads landing for specialist recruiting |
 | `dev/` | Development-only — not used in production UX paths |
 
 ## Conventions

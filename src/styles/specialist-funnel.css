@@ -1,0 +1,389 @@
+/* Hidden specialist ads landing — no marketplace chrome */
+
+body:has(.specialist-funnel) {
+  background: #050506 !important;
+  background-image: none !important;
+}
+
+body:has(.specialist-funnel) #root.app-shell,
+body:has(.specialist-funnel) .app-shell {
+  padding-top: 0 !important;
+}
+
+body:has(.specialist-funnel) #site-header,
+body:has(.specialist-funnel) .site-footer,
+body:has(.specialist-funnel) .mobile-bottom-nav,
+body:has(.specialist-funnel) .site-page-backdrop {
+  display: none !important;
+}
+
+body:has(.specialist-funnel) .app-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0 !important;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #050506;
+}
+
+.specialist-funnel {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 100dvh;
+  color: rgba(255, 255, 255, 0.92);
+  background: #050506;
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.specialist-funnel__backdrop {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(
+      ellipse 80% 50% at 50% -8%,
+      rgba(var(--smoac-color-violet-rgb), 0.28) 0%,
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 50% 40% at 100% 20%,
+      rgba(var(--smoac-color-rose-rgb), 0.12) 0%,
+      transparent 50%
+    ),
+    #050506;
+}
+
+.specialist-funnel__top,
+.specialist-funnel__main,
+.specialist-funnel__legal,
+.specialist-funnel__sticky {
+  position: relative;
+  z-index: 1;
+}
+
+.specialist-funnel__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: min(100%, 68rem);
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top, 0px)) 1.25rem 0.5rem;
+}
+
+.specialist-funnel__logo {
+  width: 2rem;
+  height: auto;
+}
+
+.specialist-funnel__main {
+  width: min(100%, 68rem);
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2.75rem;
+}
+
+.specialist-funnel__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  max-width: 38rem;
+  padding-top: 0.75rem;
+}
+
+.specialist-funnel__eyebrow {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(248, 226, 186, 0.7);
+}
+
+.specialist-funnel__title {
+  margin: 0;
+  font-family: var(--font-profile-editorial), "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(2.4rem, 8vw, 4.25rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  color: #fff;
+}
+
+.specialist-funnel__lede,
+.specialist-funnel__section-lede,
+.specialist-funnel__hint {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.specialist-funnel__hint {
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.46);
+}
+
+.specialist-funnel__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.8rem 1.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--smoac-color);
+  color: #09090b;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  box-shadow: var(--smoac-color-glow);
+}
+
+.specialist-funnel__cta:hover,
+.specialist-funnel__cta:focus-visible {
+  filter: brightness(1.06);
+}
+
+.specialist-funnel__cta--compact {
+  min-height: 2.35rem;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.75rem;
+}
+
+.specialist-funnel__section,
+.specialist-funnel__money,
+.specialist-funnel__close {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.specialist-funnel__heading {
+  margin: 0;
+  font-family: var(--font-profile-display), "Syne", system-ui, sans-serif;
+  font-size: clamp(1.35rem, 3vw, 1.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+
+.specialist-funnel__proof {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.specialist-funnel__proof-card,
+.specialist-funnel__proof-fallback {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 1.15rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.specialist-funnel__proof-photo {
+  aspect-ratio: 4 / 5;
+  background: #111114;
+}
+
+.specialist-funnel__proof-copy,
+.specialist-funnel__proof-fallback {
+  padding: 0.9rem 1rem 1rem;
+}
+
+.specialist-funnel__proof-name {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.specialist-funnel__proof-meta {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.specialist-funnel__steps,
+.specialist-funnel__benefits,
+.specialist-funnel__fit {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.specialist-funnel__steps {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.specialist-funnel__step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.specialist-funnel__step-n {
+  font-family: var(--font-profile-display), "Syne", system-ui, sans-serif;
+  font-size: 0.8125rem;
+  letter-spacing: 0.12em;
+  color: rgba(248, 226, 186, 0.72);
+}
+
+.specialist-funnel__step-title,
+.specialist-funnel__benefit-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.specialist-funnel__step-body,
+.specialist-funnel__benefit-body {
+  margin: 0.3rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.specialist-funnel__benefits {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.specialist-funnel__benefit {
+  padding: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.specialist-funnel__money,
+.specialist-funnel__close {
+  padding: 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.specialist-funnel__fit {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.specialist-funnel__fit li {
+  padding: 0.8rem 0.95rem;
+  border-radius: 0.85rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.specialist-funnel__faq {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.specialist-funnel__faq-item {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.95rem;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 0.15rem 1rem;
+}
+
+.specialist-funnel__faq-item summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.85rem 0;
+  font-weight: 600;
+  color: #fff;
+}
+
+.specialist-funnel__faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.specialist-funnel__faq-item p {
+  margin: 0 0 0.95rem;
+  color: rgba(255, 255, 255, 0.64);
+  line-height: 1.55;
+}
+
+.specialist-funnel__legal {
+  display: flex;
+  justify-content: center;
+  gap: 1.1rem;
+  padding: 0 1.25rem 1.25rem;
+  font-size: 0.75rem;
+}
+
+.specialist-funnel__legal a {
+  color: rgba(255, 255, 255, 0.42);
+  text-decoration: none;
+}
+
+.specialist-funnel__legal a:hover {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.specialist-funnel__sticky {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  padding: 0.75rem 1.25rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, transparent, rgba(5, 5, 6, 0.92) 28%);
+}
+
+.specialist-funnel__sticky .specialist-funnel__cta {
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .specialist-funnel {
+    padding-bottom: 2rem;
+  }
+
+  .specialist-funnel__top,
+  .specialist-funnel__main {
+    padding-inline: 2rem;
+  }
+
+  .specialist-funnel__proof,
+  .specialist-funnel__benefits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .specialist-funnel__benefits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .specialist-funnel__sticky {
+    display: none;
+  }
+
+  .specialist-funnel__cta--compact {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 767px) {
+  .specialist-funnel__top .specialist-funnel__cta--compact {
+    display: none;
+  }
+}

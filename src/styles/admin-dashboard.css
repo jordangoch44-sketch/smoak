@@ -894,10 +894,12 @@
   border-radius: 999px;
   background: rgba(139, 92, 246, 0.32);
   pointer-events: none;
+  z-index: 0;
 }
 
 .admin-traffic-range__label {
   position: relative;
+  z-index: 1;
 }
 
 .admin-traffic-range__option:hover:not(.is-selected) {

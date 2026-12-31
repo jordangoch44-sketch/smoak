@@ -39,6 +39,10 @@ export const SITE_ROUTES = {
   calorieCalculator: "/calorie-calculator",
   /** Hidden Founding 100 invite — not linked from public chrome */
   founding50: "/founding-100",
+  /** Hidden specialist ads landing — not linked from public chrome */
+  specialistFunnel: "/for-specialists",
+  /** Public specialist recruiting landing for paid ads */
+  specialistJoinLanding: "/join",
 } as const;
 
 /** Desktop header text links (saved uses heart control) */

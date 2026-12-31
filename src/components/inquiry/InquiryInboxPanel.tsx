@@ -9,7 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import type { InquiryThreadPayload } from "@/types/inquiry";
+import type {
+  InquiryThreadMessage,
+  InquiryThreadPayload,
+} from "@/types/inquiry";
 import type { SpecialistLead } from "@/types/specialist-dashboard";
 import {
   loadInquiryThread,
@@ -27,7 +30,11 @@ import {
   smoacTeamClientPreview,
 } from "@/lib/inquiry/smoac-welcome-thread";
 import { isPersistableInquiryId } from "@/lib/inquiry/inquiry-inbox-state";
-import { parseConsultationDecision } from "@/lib/consultation-request";
+import {
+  parseConsultationDecision,
+  parseConsultationProposal,
+  parseConsultationProposalDecision,
+} from "@/lib/consultation-request";
 import { displayInquiryMessageBody } from "@/lib/inquiry/inquiry-message-body";
 import { submitInquiryReply } from "@/lib/inquiry/inquiry-submit";
 import { lockOverlayDocumentScroll } from "@/lib/lock-overlay-scroll";
@@ -44,6 +51,7 @@ import {
   InquiryDeleteConfirmModal,
 } from "./InquiryClientPreviewModal";
 import { InquiryThreadView } from "./InquiryThreadView";
+import "@/styles/inquiry.css";
 import "@/styles/inquiry-thread.css";
 
 const INQUIRY_LOADING_ROWS = [0, 1, 2, 3, 4, 5, 6];
@@ -496,22 +504,67 @@ export function InquiryInboxPanel({
     setError(null);
     const decision =
       viewer === "specialist" ? parseConsultationDecision(message) : null;
+    const proposal =
+      viewer === "specialist" ? parseConsultationProposal(message) : null;
+    const proposalDecision =
+      viewer === "client" ? parseConsultationProposalDecision(message) : null;
     const optimistic: InquiryThreadPayload = {
       ...thread,
       messages: [
-        ...thread.messages.map((item) =>
-          decision &&
-          item.consultation &&
-          item.id === decision.aboutMessageId
-            ? {
-                ...item,
-                consultation: {
-                  ...item.consultation,
-                  status: decision.status,
+        ...thread.messages.map((item): InquiryThreadMessage => {
+          if (!item.consultation) return item;
+          if (decision && item.id === decision.aboutMessageId) {
+            return {
+              ...item,
+              consultation: {
+                ...item.consultation,
+                status: decision.status,
+                proposal: item.consultation.proposal
+                  ? { ...item.consultation.proposal, status: "declined" }
+                  : undefined,
+              },
+            };
+          }
+          if (proposal && item.id === proposal.aboutMessageId) {
+            return {
+              ...item,
+              consultation: {
+                ...item.consultation,
+                proposal: {
+                  date: proposal.date,
+                  time: proposal.time,
+                  messageId: `local-proposal-${Date.now()}`,
+                  status: "pending",
                 },
-              }
-            : item
-        ),
+              },
+            };
+          }
+          if (
+            proposalDecision &&
+            item.id === proposalDecision.aboutMessageId &&
+            item.consultation.proposal
+          ) {
+            const accepted = proposalDecision.status === "accepted";
+            return {
+              ...item,
+              consultation: {
+                ...item.consultation,
+                date: accepted
+                  ? item.consultation.proposal.date
+                  : item.consultation.date,
+                time: accepted
+                  ? item.consultation.proposal.time
+                  : item.consultation.time,
+                status: accepted ? "accepted" : "declined",
+                proposal: {
+                  ...item.consultation.proposal,
+                  status: proposalDecision.status,
+                },
+              },
+            };
+          }
+          return item;
+        }),
         {
           id: `local-${Date.now()}`,
           senderRole: viewer,

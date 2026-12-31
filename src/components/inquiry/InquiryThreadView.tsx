@@ -11,11 +11,18 @@ import {
   type ReactNode,
 } from "react";
 import type { InquiryThreadMessage, InquiryThreadPayload } from "@/types/inquiry";
-import { composeConsultationDecisionBody } from "@/lib/consultation-request";
+import {
+  composeConsultationDecisionBody,
+  composeConsultationProposalBody,
+  composeConsultationProposalDecisionBody,
+  formatConsultationDay,
+  formatConsultationTime,
+} from "@/lib/consultation-request";
 import { INQUIRY_MESSAGE_MAX_LENGTH } from "@/lib/inquiry-options";
 import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { ChevronLeftIcon, SendIcon } from "@/components/ui/icons";
 import { InquiryAvatar } from "./InquiryAvatar";
+import { ConsultationAlternateTime } from "./ConsultationAlternateTime";
 import { TrustActionSheet } from "@/components/trust/TrustActionSheet";
 import { cn } from "@/lib/utils";
 
@@ -79,47 +86,153 @@ function ConsultationDecision({
   >;
   onSend: (message: string) => void;
 }) {
+  const [pickingAlternate, setPickingAlternate] = useState(false);
+  const proposalPending = consultation.proposal?.status === "pending";
+  const proposedDay = consultation.proposal
+    ? formatConsultationDay(consultation.proposal.date)
+    : "";
+  const proposedTime = consultation.proposal
+    ? formatConsultationTime(consultation.proposal.time)
+    : "";
+
+  function decide(status: "accepted" | "declined") {
+    const body = composeConsultationDecisionBody({
+      status,
+      aboutMessageId: messageId,
+      type: consultation.type,
+      date: consultation.date,
+      time: consultation.time,
+    });
+    if (!body) return;
+    onSend(body);
+  }
+
+  function decideProposal(status: "accepted" | "declined") {
+    if (!consultation.proposal) return;
+    const body = composeConsultationProposalDecisionBody({
+      status,
+      aboutMessageId: messageId,
+      type: consultation.type,
+      date: consultation.proposal.date,
+      time: consultation.proposal.time,
+    });
+    if (!body) return;
+    onSend(body);
+  }
+
+  if (consultation.status === "pending" && proposalPending && viewer === "client") {
+    return (
+      <div className="inquiry-thread__decision">
+        <p className="inquiry-thread__decision-status inquiry-thread__decision-status--pending">
+          <span className="inquiry-thread__pending-icon" aria-hidden />
+          Pending Approval from Specialist
+        </p>
+        <p className="inquiry-thread__decision-note">
+          {proposedDay && proposedTime
+            ? `They proposed ${proposedDay} at ${proposedTime}.`
+            : "They proposed a different time."}
+        </p>
+        {canReply ? (
+          <div className="inquiry-thread__decision-actions">
+            <FastActivateButton
+              className="smoac-control inquiry-thread__decision-accept"
+              disabled={sending}
+              onActivate={() => decideProposal("accepted")}
+            >
+              Accept
+            </FastActivateButton>
+            <FastActivateButton
+              className="smoac-control inquiry-thread__decision-decline"
+              disabled={sending}
+              onActivate={() => decideProposal("declined")}
+            >
+              Decline
+            </FastActivateButton>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   if (viewer === "specialist" && consultation.status === "pending" && canReply) {
-    function decide(status: "accepted" | "declined") {
-      const body = composeConsultationDecisionBody({
-        status,
-        aboutMessageId: messageId,
-        type: consultation.type,
-        date: consultation.date,
-        time: consultation.time,
-      });
-      if (!body) return;
-      onSend(body);
+    if (pickingAlternate) {
+      return (
+        <div className="inquiry-thread__decision">
+          <ConsultationAlternateTime
+            sending={sending}
+            onCancel={() => setPickingAlternate(false)}
+            onPropose={(date, time) => {
+              const body = composeConsultationProposalBody({
+                aboutMessageId: messageId,
+                type: consultation.type,
+                date,
+                time,
+              });
+              if (!body) return;
+              setPickingAlternate(false);
+              onSend(body);
+            }}
+          />
+        </div>
+      );
     }
 
     return (
       <div className="inquiry-thread__decision">
+        {proposalPending ? (
+          <p className="inquiry-thread__decision-note">
+            Waiting for the client to accept {proposedDay} at {proposedTime}.
+          </p>
+        ) : (
+          <p className="inquiry-thread__decision-status inquiry-thread__decision-status--pending">
+            <span className="inquiry-thread__pending-icon" aria-hidden />
+            Pending Approval from Specialist
+          </p>
+        )}
         <div className="inquiry-thread__decision-actions">
           <FastActivateButton
             className="smoac-control inquiry-thread__decision-accept"
             disabled={sending}
             onActivate={() => decide("accepted")}
           >
-            Accept
+            Approve
           </FastActivateButton>
           <FastActivateButton
             className="smoac-control inquiry-thread__decision-decline"
             disabled={sending}
             onActivate={() => decide("declined")}
           >
-            Decline
+            Deny
           </FastActivateButton>
         </div>
+        <FastActivateButton
+          className="smoac-control inquiry-thread__decision-alternate"
+          disabled={sending}
+          onActivate={() => setPickingAlternate(true)}
+        >
+          Choose another time
+        </FastActivateButton>
         <p className="inquiry-thread__decision-note">
-          Message them if you need a different day or time.
+          You can also send a message below.
         </p>
       </div>
     );
   }
 
-  if (consultation.status === "pending") return null;
+  if (consultation.status === "pending") {
+    return (
+      <div className="inquiry-thread__decision">
+        <p className="inquiry-thread__decision-status inquiry-thread__decision-status--pending">
+          <span className="inquiry-thread__pending-icon" aria-hidden />
+          Pending Approval from Specialist
+        </p>
+      </div>
+    );
+  }
 
   const accepted = consultation.status === "accepted";
+  const agreedDay = formatConsultationDay(consultation.date);
+  const agreedTime = formatConsultationTime(consultation.time);
   return (
     <div className="inquiry-thread__decision">
       <p
@@ -130,8 +243,13 @@ function ConsultationDecision({
             : "inquiry-thread__decision-status--declined"
         )}
       >
-        {accepted ? "Accepted" : "Declined"}
+        {accepted ? "Approved" : "Denied"}
       </p>
+      {accepted && agreedDay && agreedTime ? (
+        <p className="inquiry-thread__decision-note">
+          {agreedDay} at {agreedTime}
+        </p>
+      ) : null}
       {viewer === "specialist" && accepted ? (
         <p className="inquiry-thread__decision-note">
           You can still message them with a phone number, a link, or where to meet.

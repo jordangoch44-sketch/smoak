@@ -257,9 +257,10 @@ html.inquiry-keyboard-open .inquiry-sheet__backdrop {
   max-width: none;
 }
 
-.inquiry-sheet__title--done {
+.inquiry-sheet__title--done,
+.inquiry-sheet__title--pending {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
   width: 100%;
@@ -274,6 +275,30 @@ html.inquiry-keyboard-open .inquiry-sheet__backdrop {
 .inquiry-sheet__title-check svg {
   width: 1.35rem;
   height: 1.35rem;
+}
+
+.inquiry-sheet__title-pending {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: 0.18rem;
+  border: 2px solid rgba(196, 181, 253, 0.28);
+  border-top-color: #cbbdf8;
+  border-radius: 999px;
+  animation: inquiry-pending-spin 0.8s linear infinite;
+}
+
+@keyframes inquiry-pending-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inquiry-sheet__title-pending {
+    animation: none;
+  }
 }
 
 .inquiry-sheet__identity .inquiry-sheet__subtitle {

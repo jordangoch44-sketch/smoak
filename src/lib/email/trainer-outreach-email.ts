@@ -72,6 +72,7 @@ export function isTrainerDiscoveryOutreach(
   return (
     hay.includes("san diego") ||
     hay.includes("create-account") ||
+    hay.includes("for-specialists") ||
     hay.includes("founding")
   );
 }
@@ -79,7 +80,7 @@ export function isTrainerDiscoveryOutreach(
 /** Signup button target. Uses the link in the saved message when there is one. */
 export function trainerOutreachSignupUrl(body: string): string {
   const match = body.match(URL_RE);
-  const raw = match?.[0]?.replace(/[).,]+$/g, "") ?? "/create-account";
+  const raw = match?.[0]?.replace(/[).,]+$/g, "") ?? "/for-specialists";
   return emailAbsoluteUrl(raw);
 }
 

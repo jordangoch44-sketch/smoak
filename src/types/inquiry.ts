@@ -53,6 +53,8 @@ export interface SubmitInquiryInput {
   clientAvatarUrl?: string;
   /** Optional client-side idempotency token to block double-submit */
   idempotencyKey?: string;
+  /** IANA zone used to interpret a consultation day and time. */
+  clientTimeZone?: string;
 }
 
 export interface SubmitInquiryReplyInput {
@@ -69,6 +71,15 @@ export type SubmitInquiryReplyResult =
     }
   | { ok: false; message: string };
 
+export interface InquiryConsultationProposal {
+  /** Local calendar day, YYYY-MM-DD. */
+  date: string;
+  /** 24-hour HH:mm. */
+  time: string;
+  messageId: string;
+  status: "pending" | "accepted" | "declined";
+}
+
 export interface InquiryConsultationDetails {
   type: "in_person" | "phone" | "zoom_facetime";
   /** Local calendar day, YYYY-MM-DD. */
@@ -76,6 +87,8 @@ export interface InquiryConsultationDetails {
   /** 24-hour HH:mm. */
   time: string;
   status: "pending" | "accepted" | "declined";
+  /** Present after the specialist offers a different day or time. */
+  proposal?: InquiryConsultationProposal;
 }
 
 export interface InquiryThreadMessage {

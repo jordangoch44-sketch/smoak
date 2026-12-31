@@ -49,7 +49,7 @@ export function ExploreRouteLoading() {
   return (
     <>
       <div
-        className="explore-page explore-page--results explore-page--map-hero explore-page--map-shell explore-page--loading explore-loading-shell explore-loading-shell--phone"
+        className="explore-page explore-page--results explore-page--map-hero explore-page--map-shell explore-page--search-half explore-page--loading explore-loading-shell explore-loading-shell--phone"
         aria-busy="true"
       >
         <div className="explore-page__content explore-page__content--map-hero">
@@ -59,15 +59,11 @@ export function ExploreRouteLoading() {
               <ExploreLoadingSearchRow />
             </div>
           </section>
-          <div className="explore-split">
-            <div className="explore-split__cta-dock">
-              <div className="explore-split__cta">
-                <span className="explore-split__cta-label">See results</span>
-                <span className="explore-split__cta-chevron" aria-hidden>
-                  ⌃
-                </span>
-              </div>
-            </div>
+          <div className="explore-search-half__results">
+            <span className="sr-only" role="status">
+              Loading specialists
+            </span>
+            <TrainerCardSkeletonList count={4} />
           </div>
         </div>
       </div>

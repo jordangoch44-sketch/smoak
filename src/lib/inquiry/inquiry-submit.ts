@@ -30,6 +30,11 @@ import {
   shouldAcknowledgeSmoacWelcomeHelp,
 } from "@/lib/inquiry/smoac-welcome-thread";
 import {
+  deviceConsultationTimeZone,
+  isConsultationProposalDecisionBody,
+  isSpecialistConsultationActionBody,
+} from "@/lib/consultation-request";
+import {
   validateInquiryDraft,
   type PendingInquiryDraft,
 } from "@/lib/pending-inquiry-storage";
@@ -112,6 +117,7 @@ async function submitInquiryViaApi(
       message: input.message,
       clientFirstName: input.clientFirstName,
       idempotencyKey: input.idempotencyKey,
+      clientTimeZone: input.clientTimeZone || deviceConsultationTimeZone(),
     }),
   });
 
@@ -145,6 +151,7 @@ export async function submitSpecialistInquiry(
     clientEmail: input.clientEmail.trim().toLowerCase(),
     clientFirstName: input.clientFirstName.trim(),
     specialistId: input.specialistId.trim(),
+    clientTimeZone: input.clientTimeZone || deviceConsultationTimeZone(),
   };
 
   if (input.idempotencyKey) {
@@ -296,6 +303,25 @@ export async function submitInquiryReply(input: {
   if (!validation.ok) {
     return validation;
   }
+  if (
+    input.senderRole !== "specialist" &&
+    isSpecialistConsultationActionBody(validation.message)
+  ) {
+    return {
+      ok: false,
+      message:
+        "Only the specialist can approve, deny, or propose another consultation time.",
+    };
+  }
+  if (
+    input.senderRole !== "client" &&
+    isConsultationProposalDecisionBody(validation.message)
+  ) {
+    return {
+      ok: false,
+      message: "Only the client can accept or decline a proposed consultation time.",
+    };
+  }
 
   try {
     const useRemote =
@@ -311,6 +337,7 @@ export async function submitInquiryReply(input: {
         body: JSON.stringify({
           conversationId: input.conversationId,
           message: validation.message,
+          clientTimeZone: deviceConsultationTimeZone(),
         }),
       });
       const data = (await response.json().catch(() => null)) as

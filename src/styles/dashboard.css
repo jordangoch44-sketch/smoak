@@ -7328,10 +7328,12 @@ body.profile-edit-keyboard-open .mobile-bottom-nav {
     inset 0 0 0 1px rgba(var(--accent-glow-rgb), 0.35),
     0 0 18px rgba(var(--accent-glow-rgb), 0.14);
   pointer-events: none;
+  z-index: 0;
 }
 
 .specialist-dash-tabs__label {
   position: relative;
+  z-index: 1;
 }
 
 .specialist-dash-tabs__count {
@@ -13184,6 +13186,34 @@ a.ig-profile-edit__row {
 
 .ig-profile-edit__footer {
   padding: 0.25rem 0.125rem 1.25rem;
+}
+
+.ig-profile-edit__delete {
+  padding: 0.85rem 0.875rem 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ig-profile-edit__delete-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f0a8a0;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ig-profile-edit__delete .trust-delete {
+  margin-top: 0;
+}
+
+.ig-profile-edit__delete .trust-delete__actions {
+  flex-wrap: wrap;
 }
 
 .ig-profile-edit__hint {

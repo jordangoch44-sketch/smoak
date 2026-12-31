@@ -1190,6 +1190,8 @@ export function PercentIcon({ className = "h-4 w-4" }: IconProps) {
   return (
     <svg
       className={className}
+      width={16}
+      height={16}
       fill="none"
       viewBox="0 0 24 24"
       stroke="currentColor"
@@ -1215,6 +1217,46 @@ export function PinIcon({ className = "h-4 w-4" }: IconProps) {
       aria-hidden
     >
       <path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a6 6 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a6 6 0 0 1 1.013.16l3.134-3.133a2.8 2.8 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146" />
+    </svg>
+  );
+}
+
+export function TagIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={16}
+      height={16}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M3.75 12.75V5.25A1.5 1.5 0 0 1 5.25 3.75h7.5L20.25 11.25a1.5 1.5 0 0 1 0 2.12l-6.88 6.88a1.5 1.5 0 0 1-2.12 0L3.75 12.75Z" />
+      <circle cx="8.25" cy="8.25" r="1.15" />
+    </svg>
+  );
+}
+
+export function CoinIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg
+      className={className}
+      width={16}
+      height={16}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="M12 7.5v9M14.4 9.15h-3.15a1.7 1.7 0 0 0 0 3.4h1.5a1.7 1.7 0 0 1 0 3.4H9.6" />
     </svg>
   );
 }

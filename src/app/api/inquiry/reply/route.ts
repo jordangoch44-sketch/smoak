@@ -4,7 +4,15 @@ import { persistInquiryReply } from "@/lib/inquiry/inquiry-persist";
 import { handleSpecialistWelcomeHelpReply } from "@/lib/inquiry/specialist-welcome-help-server";
 import { isSmoacWelcomeConversation } from "@/lib/inquiry/smoac-welcome-thread";
 import { sendInquiryMessagePush } from "@/lib/push/inquiry-push";
-import { isConsultationDecisionBody } from "@/lib/consultation-request";
+import {
+  CONSULTATION_LEAD_TIME_MESSAGE,
+  isConsultationProposalBody,
+  isConsultationProposalDecisionBody,
+  isSpecialistConsultationActionBody,
+  parseConsultationProposal,
+  sanitizeConsultationTimeZone,
+  isConsultationSlotBookable,
+} from "@/lib/consultation-request";
 import { validateThreadMessage } from "@/lib/inquiry/inquiry-message-body";
 import { resolveSpecialistUserId } from "@/lib/specialist-notify-email";
 import type { InquiryConversationRow, SubmitInquiryReplyResult } from "@/types/inquiry";
@@ -14,6 +22,7 @@ export const runtime = "nodejs";
 interface ReplyBody {
   conversationId?: string;
   message?: string;
+  clientTimeZone?: string;
 }
 
 /**
@@ -108,15 +117,51 @@ export async function POST(request: Request) {
 
   if (
     senderRole !== "specialist" &&
-    isConsultationDecisionBody(validation.message)
+    isSpecialistConsultationActionBody(validation.message)
   ) {
     return NextResponse.json(
       {
         ok: false,
-        message: "Only the specialist can accept or decline this consultation.",
+        message: "Only the specialist can approve, deny, or propose another consultation time.",
       } satisfies SubmitInquiryReplyResult,
       { status: 403 }
     );
+  }
+
+  if (
+    senderRole !== "client" &&
+    isConsultationProposalDecisionBody(validation.message)
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Only the client can accept or decline a proposed consultation time.",
+      } satisfies SubmitInquiryReplyResult,
+      { status: 403 }
+    );
+  }
+
+  if (isConsultationProposalBody(validation.message)) {
+    const proposal = parseConsultationProposal(validation.message);
+    const timeZone = sanitizeConsultationTimeZone(body.clientTimeZone);
+    if (!proposal || !timeZone) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: "Could not confirm the consultation time. Try again.",
+        } satisfies SubmitInquiryReplyResult,
+        { status: 400 }
+      );
+    }
+    if (!isConsultationSlotBookable(proposal.date, proposal.time, new Date(), timeZone)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: CONSULTATION_LEAD_TIME_MESSAGE,
+        } satisfies SubmitInquiryReplyResult,
+        { status: 400 }
+      );
+    }
   }
 
   const result = await persistInquiryReply(supabase, {

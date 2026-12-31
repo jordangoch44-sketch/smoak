@@ -9,7 +9,6 @@ import { FastActivateButton } from "@/components/ui/FastActivateButton";
 import { HeaderChromeLink } from "@/components/layout/HeaderChromeLink";
 import {
   CalendarIcon,
-  CheckIcon,
   ClockIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -44,11 +43,15 @@ import { setAuthSession } from "@/lib/auth-session-store";
 import {
   buildConsultationCalendar,
   composeConsultationRequestBody,
-  CONSULTATION_TIME_OPTIONS,
+  CONSULTATION_LEAD_TIME_MESSAGE,
   CONSULTATION_TYPES,
+  consultationTimesForDay,
   consultationTypeLabel,
+  earliestBookableConsultationMonth,
   formatConsultationRequestSentence,
   formatConsultationTime,
+  isConsultationDayBookable,
+  isConsultationSlotBookable,
   isoDate,
   parseIsoDate,
   shiftConsultationMonth,
@@ -119,10 +122,9 @@ export function ConsultationBookSheet({
   const [mounted, setMounted] = useState(false);
   const [step, setStep] = useState<Step>("type");
   const [typeId, setTypeId] = useState<ConsultationTypeId | null>(null);
-  const [month, setMonth] = useState(() => {
-    const today = new Date();
-    return new Date(today.getFullYear(), today.getMonth(), 1);
-  });
+  const [month, setMonth] = useState(() =>
+    earliestBookableConsultationMonth(new Date())
+  );
   const [dateIso, setDateIso] = useState("");
   const [time, setTime] = useState("");
   const [comment, setComment] = useState("");
@@ -146,7 +148,7 @@ export function ConsultationBookSheet({
     setSyncedOpenKey(openKey);
     setStep("type");
     setTypeId(null);
-    setMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setMonth(earliestBookableConsultationMonth(today));
     setDateIso("");
     setTime("");
     setComment("");
@@ -161,13 +163,20 @@ export function ConsultationBookSheet({
     setSyncedOpenKey("");
   }
 
-  const todayIso = isoDate(new Date());
+  const now = new Date();
+  const todayIso = isoDate(now);
   const calendar = buildConsultationCalendar(month);
-  const currentMonth = new Date().getMonth();
-  const currentYear = new Date().getFullYear();
+  const firstBookableMonth = earliestBookableConsultationMonth(now);
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
   const atFirstMonth =
-    month.getFullYear() === currentYear && month.getMonth() === currentMonth;
+    month.getFullYear() === firstBookableMonth.getFullYear() &&
+    month.getMonth() === firstBookableMonth.getMonth();
   const horizon = new Date(currentYear, currentMonth + 5, 1);
+  const dayTimeOptions = dateIso ? consultationTimesForDay(dateIso, now) : [];
+  const selectedSlotBookable = Boolean(
+    dateIso && time && isConsultationSlotBookable(dateIso, time, now)
+  );
   const atLastMonth =
     month.getFullYear() > horizon.getFullYear() ||
     (month.getFullYear() === horizon.getFullYear() &&
@@ -307,6 +316,7 @@ export function ConsultationBookSheet({
     const validation = validateInquiryDraft(draft);
     if (!validation.ok) {
       setError(validation.message);
+      setStep("day");
       return;
     }
     writePendingInquiryDraft(draft);
@@ -339,7 +349,7 @@ export function ConsultationBookSheet({
     const validation = validateInquiryDraft(draft);
     if (!validation.ok) {
       setError(validation.message);
-      setStep("confirm");
+      setStep("day");
       return;
     }
     submittingRef.current = true;
@@ -389,6 +399,12 @@ export function ConsultationBookSheet({
     if (submittingRef.current) return;
     const draft = buildDraft();
     if (!draft) return;
+    const validation = validateInquiryDraft(draft);
+    if (!validation.ok) {
+      setError(validation.message);
+      setStep("day");
+      return;
+    }
     submittingRef.current = true;
     setSending(true);
     setError(null);
@@ -496,14 +512,19 @@ export function ConsultationBookSheet({
                       size="md"
                     />
                     <div className="inquiry-sheet__identity-copy">
-                      {step === "type" || step === "day" || step === "confirm" ? (
-                        <p className="inquiry-sheet__eyebrow">Book a consultation</p>
+                      {step === "type" ||
+                      step === "day" ||
+                      step === "confirm" ||
+                      step === "success" ? (
+                        <p className="inquiry-sheet__eyebrow">
+                          Consultation request
+                        </p>
                       ) : null}
                       <h2
                         id={titleId}
                         className={cn(
                           "inquiry-sheet__title",
-                          step === "success" && "inquiry-sheet__title--done"
+                          step === "success" && "inquiry-sheet__title--pending"
                         )}
                       >
                         {step === "type"
@@ -518,21 +539,27 @@ export function ConsultationBookSheet({
                                   ? "Sign in to send"
                                   : step === "awaiting_email"
                                     ? "Check your email"
-                                    : "You're all set"}
+                                    : "Pending Approval from Specialist"}
                         {step === "signup" ? (
                           <span className="inquiry-sheet__title-send" aria-hidden>
                             <SendIcon />
                           </span>
                         ) : null}
                         {step === "success" ? (
-                          <span className="inquiry-sheet__title-check" aria-hidden>
-                            <CheckIcon />
-                          </span>
+                          <span
+                            className="inquiry-sheet__title-pending"
+                            aria-hidden
+                          />
                         ) : null}
                       </h2>
                       {step === "type" ? (
                         <p className="inquiry-sheet__subtitle">
                           How should this consultation happen?
+                        </p>
+                      ) : null}
+                      {step === "day" ? (
+                        <p className="inquiry-sheet__subtitle">
+                          Choose a time at least 24 hours from now.
                         </p>
                       ) : null}
                       {step === "signup" ? (
@@ -662,11 +689,17 @@ export function ConsultationBookSheet({
                             cell.iso === dateIso && "inquiry-calendar__day--selected",
                             cell.iso === todayIso && "inquiry-calendar__day--today"
                           )}
-                          disabled={cell.iso < todayIso}
+                          disabled={!isConsultationDayBookable(cell.iso, now)}
                           aria-pressed={cell.iso === dateIso}
                           aria-label={cell.iso}
                           onActivate={() => {
                             setDateIso(cell.iso);
+                            if (
+                              time &&
+                              !isConsultationSlotBookable(cell.iso, time, now)
+                            ) {
+                              setTime("");
+                            }
                             setError(null);
                           }}
                         >
@@ -687,7 +720,7 @@ export function ConsultationBookSheet({
                         onChange={(event) => chooseTime(event.target.value)}
                       >
                         <option value="">Choose a time</option>
-                        {CONSULTATION_TIME_OPTIONS.map((option) => (
+                        {dayTimeOptions.map((option) => (
                           <option key={option.value} value={option.value}>
                             {option.label}
                           </option>
@@ -741,10 +774,12 @@ export function ConsultationBookSheet({
               {step === "success" ? (
                 <div className="inquiry-sheet__state">
                   <p className="inquiry-sheet__success">
-                    Sent to {specialistName}. They’ll reply in your Messages.
+                    Your consultation request was sent to {specialistName}. It is
+                    waiting for their approval.
                   </p>
                   <p className="inquiry-sheet__support">
-                    Your consultation request is saved in your SMOAC account.
+                    You’ll get a message when they approve, deny, or propose
+                    another time.
                   </p>
                   <HeaderChromeLink
                     href={`${CLIENT_DASHBOARD_PATH}?tab=messages`}
@@ -781,10 +816,15 @@ export function ConsultationBookSheet({
                   </FastActivateButton>
                 ) : null}
 
-                {step === "day" && dateIso && time ? (
+                {step === "day" && selectedSlotBookable ? (
                   <FastActivateButton
                     className="smoac-control inquiry-sheet__submit"
                     onActivate={() => {
+                      if (!isConsultationSlotBookable(dateIso, time)) {
+                        setError(CONSULTATION_LEAD_TIME_MESSAGE);
+                        setTime("");
+                        return;
+                      }
                       setError(null);
                       setStep("confirm");
                     }}
